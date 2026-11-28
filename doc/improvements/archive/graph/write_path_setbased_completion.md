@@ -1,9 +1,9 @@
 ---
 title: "Write-path set-based completion — convert wrapped per-row write lanes to UNNEST"
-status: proposed
+status: executed
 filed: "2026-11-28"
-executed: null
-completed_md: null
+executed: "2026-11-28"
+completed_md: "578"
 area: "helpers/maintenance/audit_per_row_writes.py (new) + helpers/core/vec_search.py, helpers/maintenance/exchange_sync.py, helpers/maintenance/index_sync.py, helpers/maintenance/ingest_nse_xbrl.py, helpers/maintenance/harvest_conversations.py"
 ---
 
@@ -13,7 +13,7 @@ area: "helpers/maintenance/audit_per_row_writes.py (new) + helpers/core/vec_sear
      archival, flip status/executed/completed_md in the same change. -->
 # Write-path set-based completion — convert wrapped per-row write lanes to UNNEST
 
-**Date:** 2026-11-28 · **Status:** PROPOSED ·
+**Date:** 2026-11-28 · **Status:** EXECUTED ·
 **Area:** write-path bulk writers (`helpers/core/vec_search.py`,
 `helpers/maintenance/exchange_sync.py`, `helpers/maintenance/index_sync.py`,
 `helpers/maintenance/ingest_nse_xbrl.py`, `helpers/maintenance/harvest_conversations.py`) + new
@@ -49,7 +49,9 @@ The set-based pattern is proven in-repo: `bhavcopy_repin.py:73-79`
 
 ## 2. Evidence (measured 2026-11-28, this box)
 
-Benchmark `/mnt/data/tmp/opencode/arc577_writebench.py` replicates the four
+Benchmark `doc/local/perf/write_path_setbased/arc577_writebench.py`
+(durable repo lane, promoted from `/mnt/data/tmp/opencode/`; see
+`doc/local/perf/write_path_setbased/README.md`) replicates the four
 lane shapes (exchange_listings 52k, vec mirror 19k, index 14k, ingest 3k)
 comparing per-row-in-txn vs single-statement UNNEST:
 
@@ -65,7 +67,7 @@ noise (≤0.2 s even at 52k rows). Adopt set-based UNNEST for the wrapped
 lanes; keep the transaction wrapper unchanged.
 
 Non-goal lane shapes (the deliberately-kept per-row sites from §6) were
-benchmarked with the same harness (`/mnt/data/tmp/opencode/arc577_nongoal_bench.py`)
+benchmarked with the same harness (`doc/local/perf/write_path_setbased/arc577_nongoal_bench.py`)
 and also show large set-based wins — so the conversion was extended to them
 (§6 now records what was converted, not what was kept):
 
@@ -130,6 +132,33 @@ and also show large set-based wins — so the conversion was extended to them
   is a DuckDB reserved word and is now quoted in both branches). ≤10² tail kept as
   loops (21× ≈ 56 ms on 100 rows = noise). Validated: duckdb smoke (all lanes OK,
   idempotent reruns) + `pytest` 147 passed + lint-audit/static-checks/md-lint green.
+- **S6 — high-row-count per-row sites (done).**  Ranked all 199 loop-write sites by
+  *live row volume* (full table counts via `COUNT(*)` on `memory/research.duckdb`)
+  and converted the four genuinely-large per-row writers with the same engine-aware
+  pattern:
+  - `enrich_relations._persist_gf_resolutions` — `company_metrics` DELETE-per-slug +
+    INSERT-per-(slug×attr) → one `DELETE … WHERE EXISTS(SELECT … unnest(?::VARCHAR[]) …)`
+    + one set-based INSERT (8 arrays); `entity_gf_map` `INSERT OR REPLACE` per
+    resolved outcome → one batched statement. Largest sink: ~75k-row `company_metrics`.
+  - `extract_relations._insert_edge_batch` — `INSERT OR IGNORE` per edge → one
+    `INSERT OR IGNORE … SELECT unnest(?::VARCHAR[]) ×5, unnest(?::BIGINT[]),
+    unnest(?::DATE[])`; on DuckDB failure, falls back to the per-row loop
+    (keeps `skipped_fk`/`skipped_suppressed` accounting; `dry_run` unchanged).
+  - `derive_indices.reopen_current` — per-row reopen UPDATEs at :624/:632 → one
+    `UPDATE graph_edges SET valid_to=NULL, valid_from=CAST(u.reopen_on AS DATE),
+    properties=json_set(CAST(properties AS JSON),'$.as_of', to_json(u.reopen_on))
+    FROM (SELECT unnest(?::VARCHAR[]) AS source, unnest(?::VARCHAR[]) AS target,
+    unnest(?::VARCHAR[]) AS reopen_on) u WHERE edge_type=? AND
+    graph_edges.source=u.source AND graph_edges.target=u.target` (reintegrated
+    variant) + plain `UPDATE … SET valid_to=NULL FROM (SELECT unnest(?::VARCHAR[])
+    AS source, unnest(?::VARCHAR[]) AS target) u`; `max_reopen` guard preserved.
+  - `related_party_sync.apply_pairs` / `apply_rating_pairs` — per-edge
+    `graph_edges` upsert → one batched `INSERT … ON CONFLICT(source,target,edge_type)
+    DO UPDATE SET …` per call with `"symmetric"` quoted; `n_written` preserved.
+  Validated: `s6_duckdb_smoke.py` all lanes OK (incl. ghost-FK fallback, reopen
+  semantics, idempotent reruns) + `pytest` 203 passed + lint-audit
+  (C901 refactors: `_insert_edge_batch_duckdb`, `_persist_gf_metrics_duckdb`,
+  `_upsert_rated_by_edges` extracted) + static-checks green.
 
 ## 4. Acceptance criteria & shakedown
 
@@ -164,12 +193,31 @@ and also show large set-based wins — so the conversion was extended to them
   `derive_indices.close_superseded`, and `shareholding_sync` `apply_candidates`
   (entities + `graph_edges` upsert). The ≤10² tail lanes are kept as loops
   (21× on 100 rows ≈ 56 ms saved — noise; conversion would add engine-aware
-  branches for no measurable run cost).
+  branches for no measurable run cost). S6 then converted the high-row-count
+  sites (see §3 S6) — the remaining per-row loops are low-volume/census-tagged
+  sqlite fallbacks.
 - Engine-aware fallback: each converted lane keeps its per-row loop for SQLite
   connections (`is_duckdb_conn(conn)` → set-based; else loop). `symmetric` is a
   DuckDB reserved word — the shareholding `graph_edges` column is quoted
   (`"symmetric"`) in both branches; the old unquoted SQL would not have parsed
   on DuckDB.
+- **Remaining per-row sites (final census, 2026-11-28 after S6):** 184 sites /
+  52 files; **0 duckdb-branch** loops (the DuckDB path has no per-row write
+  loops left), 10 sqlite-fallback loops (non-DuckDB connections only), 13
+  executemany-batched sites. The remaining unguarded per-row loops are
+  low-volume or chunked by design: `gate_query.py` (18 sites — legs/artifacts
+  per gate run, dozens of rows), `derive_hyperedges.py` (14 sites — chunked
+  via `_SQL_CHUNK`, rare prune DELETEs), `name_dedup.py` (9 sites — per-variant
+  but multi-row DELETE/UPDATE per pair), `enrich_relations.py` (9 sites —
+  residual read-side loops), plus 20 files with a single low-volume loop
+  (fuzzy_match, vec_search prefix DELETE, _edge_writer, algorithms:1419
+  [sqlite], derive_cited_in, derive_countries, derive_insights, derive_themes,
+  embeddings, triage_pending_relations, backfill_metric_labels,
+  backfill_sidecar_temporal, date_edges, exchange_sync:872, ingest_nse_xbrl:246,
+  maint_timing, purge_stranded_companies, reconcile_newsletter_metrics,
+  snapshot_db:1832, seed_concepts:436). None clear the volume bar that made the
+  S5/S6 conversions worthwhile (≥10³ rows per run); converting them would add
+  engine-aware branches for noise-level wall savings.
 
 ## Appendix — raw measurement log
 
@@ -177,6 +225,7 @@ and also show large set-based wins — so the conversion was extended to them
 |---|---|---|---|
 | 2026-11-28 | census (audit_per_row_writes.py) | 191 sites / 54 files; 13 batched | baseline |
 | 2026-11-28 | arc577_writebench.py | listings 171.7×; vec 164.4×; index 167.6×; ingest 193.1× | background shell sh_2221fa34d001qwdLf2rQjQ3Z3D |
+| 2026-11-28 | arc577_writebench.py (repo lane rerun) | listings 179.2×; vec 210.1×; index 150.5×; ingest 152.1× | `doc/local/perf/write_path_setbased/arc577_writebench.py`; all lanes ≥150× confirms reproducibility |
 | 2026-11-28 | census after S2 | 185 sites / 52 files; 13 batched | -6 sites: fold/add/apply_rows/Store.commit/vec del loop; sqlite fallback loop retained (engine-aware) |
 | 2026-11-28 | census engine-aware tagging | 185 sites / 52 files; 6 sqlite-fallback, 0 duckdb-branch | `audit_per_row_writes.py` now marks loops under `is_duckdb_conn` guards: `[sqlite]` fallback (per-row, non-DuckDB only), `[duckdb]` guarded-branch; UNNEST batch loops in the duckdb branch are excluded from per-row count. Tagged: seed_nic2008:683, derive_indices:308, extract_relations:3719, shareholding_sync:905/963, algorithms:1419 |
 | 2026-11-28 | pytest lane suites | 89 passed | exchange_sync/index_sync/vec_search/ingest_nse_xbrl/harvest tables/bili/verbose/zcode_rollout; incl duckdb set-based idempotency test |
@@ -184,3 +233,6 @@ and also show large set-based wins — so the conversion was extended to them
 | 2026-11-28 | nongoal_smoke.py (duckdb) | all OK | set-based branches: D5 update-by-id, converge_scheme depth-layer insert (2067 rows, idempotent ×2, no orphan broader_id), apply_candidates entities+upsert (written=3, rerun idempotent), close_superseded (closed=3, rerun 0) |
 | 2026-11-28 | pytest non-goal suites | 113 passed | test_shareholding_sync / test_seed_nic2008 / test_derive_indices |
 | 2026-11-28 | pytest extract_relations suites | 34 passed | test_extract_relations_v2 / test_extract_relations_apply |
+| 2026-11-28 | live table volume census | big tables: graph_edges 86,944; company_metrics 75,457; entity_identifiers 8,485; entities 32,129; graph_analytics 244,436; convo_search 264,258 | ranked S6 targets by real row volume (not site count) |
+| 2026-11-28 | s6_duckdb_smoke.py | all OK | extract batch (9 checks incl ghost-FK fallback), derive reopen (6 checks), enrich map+metrics (7 checks), rps batched upsert stmt1/stmt2 |
+| 2026-11-28 | pytest S6 suites | 203 passed | test_related_party_sync / test_derive_indices / test_extract_relations_apply / test_extract_relations_v2 / test_enrich_relations; C901 refactors extracted |

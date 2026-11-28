@@ -603,6 +603,8 @@ def reopen_current(  # noqa: C901 — revival mirrors plan_close; the symmetry I
             "WHERE edge_type = ? AND valid_to IS NOT NULL",
             (EDGE_TYPE,),
         ).fetchall()
+        with_reopen: list[tuple[str, str, str]] = []
+        plain_reopen: list[tuple[str, str]] = []
         for source, target, props in rows:
             try:
                 symbol = (json.loads(props).get("symbol") or "").strip().upper()
@@ -621,6 +623,41 @@ def reopen_current(  # noqa: C901 — revival mirrors plan_close; the symmetry I
                 )
             if apply:
                 if reopen_on:
+                    with_reopen.append((source, target, reopen_on))
+                else:
+                    plain_reopen.append((source, target))
+        if apply:
+            if is_duckdb_conn(conn):
+                if with_reopen:
+                    conn.execute(
+                        "UPDATE graph_edges "
+                        "SET valid_to = NULL, valid_from = CAST(u.reopen_on AS DATE), "
+                        "properties = json_set(CAST(properties AS JSON), '$.as_of', to_json(u.reopen_on)) "
+                        "FROM (SELECT unnest(?::VARCHAR[]) AS source, unnest(?::VARCHAR[]) AS target, "
+                        "unnest(?::VARCHAR[]) AS reopen_on) u "
+                        "WHERE edge_type = ? AND graph_edges.source = u.source "
+                        "AND graph_edges.target = u.target",
+                        (
+                            [r[0] for r in with_reopen],
+                            [r[1] for r in with_reopen],
+                            [r[2] for r in with_reopen],
+                            EDGE_TYPE,
+                        ),
+                    )
+                if plain_reopen:
+                    conn.execute(
+                        "UPDATE graph_edges SET valid_to = NULL "
+                        "FROM (SELECT unnest(?::VARCHAR[]) AS source, unnest(?::VARCHAR[]) AS target) u "
+                        "WHERE edge_type = ? AND graph_edges.source = u.source "
+                        "AND graph_edges.target = u.target",
+                        (
+                            [r[0] for r in plain_reopen],
+                            [r[1] for r in plain_reopen],
+                            EDGE_TYPE,
+                        ),
+                    )
+            else:
+                for source, target, reopen_on in with_reopen:
                     conn.execute(
                         "UPDATE graph_edges "
                         "SET valid_to = NULL, valid_from = ?, "
@@ -628,13 +665,12 @@ def reopen_current(  # noqa: C901 — revival mirrors plan_close; the symmetry I
                         "WHERE edge_type = ? AND source = ? AND target = ?",
                         (reopen_on, reopen_on, EDGE_TYPE, source, target),
                     )
-                else:
+                for source, target in plain_reopen:
                     conn.execute(
                         "UPDATE graph_edges SET valid_to = NULL "
                         "WHERE edge_type = ? AND source = ? AND target = ?",
                         (EDGE_TYPE, source, target),
                     )
-        if apply:
             conn.commit()
     finally:
         if own:

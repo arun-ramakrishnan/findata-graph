@@ -86,6 +86,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from helpers.core import jsonio  # noqa: E402  (orjson parse cutover; dumps stay stdlib per db_scaling_tuning §6.3 criteria)
 from helpers.core.db import connect, utc_now, utc_today_iso  # noqa: E402  (W8: utc_now for audit stamps)
+from helpers.core.db_engine import is_duckdb_conn  # noqa: E402
 from helpers.core.vocab import (  # noqa: E402
     RESOLUTION_STATUS_VALUES,
     TERMINAL_TICKER_STATUS_VALUES,
@@ -2373,6 +2374,64 @@ def append_gf_report_section(
         f.write("\n".join(lines) + "\n")
 
 
+def _persist_gf_metrics_duckdb(conn, gf_only: list[GfOutcome], values: dict, now: str) -> int:
+    """DuckDB set-based company_metrics write: DELETE stale prefixes, INSERT batch."""
+    delete_prefixes = [f"googlefinance:{o.slug}:%" for o in gf_only]
+    metric_rows = []
+    for o in gf_only:
+        for attr in GF_ATTRIBUTES:
+            v = values.get((o.slug or "", attr))
+            if v is None:
+                continue
+            label, unit, conv = GF_METRIC_SPEC[attr]
+            v = _convert_metric(v, conv)
+            metric_rows.append(
+                (
+                    o.entity,
+                    label,
+                    f"{v:g}",
+                    v,
+                    unit,
+                    f'GOOGLEFINANCE("{o.slug}","{attr}")',
+                    f"googlefinance:{o.slug}:{attr}",
+                    json.dumps(
+                        {"fetched_at": now, "slug": o.slug, "via": "sheets"},
+                        sort_keys=True,
+                    ),
+                )
+            )
+    if delete_prefixes:
+        with conn:
+            conn.execute(
+                "DELETE FROM company_metrics WHERE EXISTS ("
+                "SELECT 1 FROM (SELECT unnest(?::VARCHAR[]) AS pat) p "
+                "WHERE company_metrics.source_ref LIKE p.pat)",
+                [delete_prefixes],
+            )
+    if not metric_rows:
+        return 0
+    with conn:
+        conn.execute(
+            "INSERT INTO company_metrics "
+            "(entity, metric_label, value_raw, value_num, unit,"
+            " source_quote, source_ref, properties) "
+            "SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), "
+            "unnest(?::DOUBLE[]), unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), "
+            "unnest(?::VARCHAR[]), unnest(?::VARCHAR[])",
+            (
+                [r[0] for r in metric_rows],
+                [r[1] for r in metric_rows],
+                [r[2] for r in metric_rows],
+                [r[3] for r in metric_rows],
+                [r[4] for r in metric_rows],
+                [r[5] for r in metric_rows],
+                [r[6] for r in metric_rows],
+                [r[7] for r in metric_rows],
+            ),
+        )
+    return len(metric_rows)
+
+
 def _persist_gf_resolutions(
     conn: sqlite3.Connection,
     outcomes: list[GfOutcome],
@@ -2393,15 +2452,41 @@ def _persist_gf_resolutions(
     resolved = [o for o in outcomes if o.outcome.startswith("resolved")]
     gf_only = [o for o in resolved if o.outcome != "resolved yahoo-candidate"]
     now = utc_now()
-    with conn:
-        for o in resolved:
-            kind = "yahoo_mapped_back" if o.outcome == "resolved yahoo-candidate" else "gf_only"
+    map_rows = [
+        (
+            o.entity,
+            o.slug or "",
+            "yahoo_mapped_back" if o.outcome == "resolved yahoo-candidate" else "gf_only",
+            now,
+            o.parsed_name or "",
+        )
+        for o in resolved
+    ]
+    if is_duckdb_conn(conn) and map_rows:
+        with conn:
             conn.execute(
                 "INSERT OR REPLACE INTO entity_gf_map "
                 "(entity_name, gf_slug, kind, resolved_at, verified_name) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (o.entity, o.slug or "", kind, now, o.parsed_name or ""),
+                "SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), "
+                "unnest(?::VARCHAR[]), unnest(?::VARCHAR[])",
+                (
+                    [r[0] for r in map_rows],
+                    [r[1] for r in map_rows],
+                    [r[2] for r in map_rows],
+                    [r[3] for r in map_rows],
+                    [r[4] for r in map_rows],
+                ),
             )
+    else:
+        with conn:
+            for o in resolved:
+                kind = "yahoo_mapped_back" if o.outcome == "resolved yahoo-candidate" else "gf_only"
+                conn.execute(
+                    "INSERT OR REPLACE INTO entity_gf_map "
+                    "(entity_name, gf_slug, kind, resolved_at, verified_name) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (o.entity, o.slug or "", kind, now, o.parsed_name or ""),
+                )
 
     n_metrics = 0
     if not gf_only:
@@ -2414,6 +2499,8 @@ def _persist_gf_resolutions(
         metrics_fn = fetch_gf_metrics
     requests = [(o.slug or "", attr) for o in gf_only for attr in GF_ATTRIBUTES]
     values = metrics_fn(requests)
+    if is_duckdb_conn(conn):
+        return len(resolved), _persist_gf_metrics_duckdb(conn, gf_only, values, now)
     with conn:
         for o in gf_only:
             conn.execute(

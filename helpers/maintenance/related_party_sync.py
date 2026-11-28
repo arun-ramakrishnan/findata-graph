@@ -48,6 +48,7 @@ SOURCE_REF_PREFIX = "vigil:rpt"
 _NAME_DEDUP_PLAN = Path(__file__).resolve().parents[2] / "findata" / "Misc" / "_name_merge_plan.txt"
 
 from helpers.core import jsonio  # noqa: E402  (orjson parse cutover; dumps stay stdlib per db_scaling_tuning §6.3 criteria)
+from helpers.core.db_engine import is_duckdb_conn  # noqa: E402
 from helpers.misc.duckdb_lock import connect_with_lock_retry  # noqa: E402  (post-bootstrap)
 from helpers.maintenance.shareholding_sync import (  # noqa: E402  (post-bootstrap)
     _normalize,
@@ -902,23 +903,44 @@ def apply_pairs(  # noqa: C901  # the filer/subject/counter/edge-class resolutio
                     "normalized_name, file_path) VALUES (?, 'company', ?, NULL)",
                     (display, norm),
                 )
-            for e in edges:
-                cur = conn.execute(
-                    "INSERT INTO graph_edges (source, target, edge_type, weight, "
-                    "properties, source_ref, symmetric, source_tier) "
-                    "VALUES (?, ?, ?, 1.0, ?, ?, ?, 'external') "
-                    "ON CONFLICT(source, target, edge_type) DO UPDATE SET "
-                    "properties=excluded.properties, source_ref=excluded.source_ref",
-                    (
-                        e["src"],
-                        e["dst"],
-                        e["etype"],
-                        e["props"],
-                        e["source_ref"],
-                        e["symm"],
-                    ),
-                )
-                n_written += cur.rowcount
+            if edges:
+                if is_duckdb_conn(conn):
+                    cur = conn.execute(
+                        "INSERT INTO graph_edges (source, target, edge_type, weight, "
+                        'properties, source_ref, "symmetric", source_tier) '
+                        "SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), "
+                        "unnest(?::VARCHAR[]), 1.0, unnest(?::VARCHAR[]), "
+                        "unnest(?::VARCHAR[]), unnest(?::BIGINT[]), 'external' "
+                        "ON CONFLICT(source, target, edge_type) DO UPDATE SET "
+                        "properties=excluded.properties, source_ref=excluded.source_ref",
+                        (
+                            [e["src"] for e in edges],
+                            [e["dst"] for e in edges],
+                            [e["etype"] for e in edges],
+                            [e["props"] for e in edges],
+                            [e["source_ref"] for e in edges],
+                            [1 if e["symm"] else 0 for e in edges],
+                        ),
+                    )
+                    n_written += cur.rowcount
+                else:
+                    for e in edges:
+                        cur = conn.execute(
+                            "INSERT INTO graph_edges (source, target, edge_type, weight, "
+                            "properties, source_ref, symmetric, source_tier) "
+                            "VALUES (?, ?, ?, 1.0, ?, ?, ?, 'external') "
+                            "ON CONFLICT(source, target, edge_type) DO UPDATE SET "
+                            "properties=excluded.properties, source_ref=excluded.source_ref",
+                            (
+                                e["src"],
+                                e["dst"],
+                                e["etype"],
+                                e["props"],
+                                e["source_ref"],
+                                e["symm"],
+                            ),
+                        )
+                        n_written += cur.rowcount
     return (
         len(new_entities),
         len(edges),
@@ -1331,6 +1353,69 @@ def build_rating_pairs(con: duckdb.DuckDBPyConnection) -> list[dict]:
     ]
 
 
+def _upsert_rated_by_edges(conn, edges: list[tuple[str, str, dict]]) -> int:
+    """Insert/upsert rated_by edges; returns rows written (engine-aware)."""
+    n_written = 0
+    if is_duckdb_conn(conn):
+        cur = conn.execute(
+            "INSERT INTO graph_edges (source, target, edge_type, weight, "
+            'properties, source_ref, "symmetric", source_tier) '
+            "SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), "
+            "'rated_by', 1.0, unnest(?::VARCHAR[]), "
+            "unnest(?::VARCHAR[]), 0, 'external' "
+            "ON CONFLICT(source, target, edge_type) DO UPDATE SET "
+            "properties=excluded.properties, source_ref=excluded.source_ref",
+            (
+                [f for f, _, _ in edges],
+                [a for _, a, _ in edges],
+                [
+                    json.dumps(
+                        {
+                            "rating": p["rating"],
+                            "action": p["action"],
+                            "outlook": p["outlook"],
+                            "date_of_rating": p["date"],
+                            "instrument": p["instrument"],
+                            "xbrl_url": p["xbrl_url"],
+                            "red_flag_reason": p["red_flag"],
+                        },
+                        sort_keys=True,
+                    )
+                    for _, _, p in edges
+                ],
+                [f"vigil:ratings:{p['symbol']}" for _, _, p in edges],
+            ),
+        )
+        return cur.rowcount
+    for filer, ag_ent, p in edges:
+        cur = conn.execute(
+            "INSERT INTO graph_edges (source, target, edge_type, weight, "
+            "properties, source_ref, symmetric, source_tier) "
+            "VALUES (?, ?, 'rated_by', 1.0, ?, ?, 0, 'external') "
+            "ON CONFLICT(source, target, edge_type) DO UPDATE SET "
+            "properties=excluded.properties, source_ref=excluded.source_ref",
+            (
+                filer,
+                ag_ent,
+                json.dumps(
+                    {
+                        "rating": p["rating"],
+                        "action": p["action"],
+                        "outlook": p["outlook"],
+                        "date_of_rating": p["date"],
+                        "instrument": p["instrument"],
+                        "xbrl_url": p["xbrl_url"],
+                        "red_flag_reason": p["red_flag"],
+                    },
+                    sort_keys=True,
+                ),
+                f"vigil:ratings:{p['symbol']}",
+            ),
+        )
+        n_written += cur.rowcount
+    return n_written
+
+
 def apply_rating_pairs(
     conn: sqlite3.Connection,
     pairs: list[dict],
@@ -1373,32 +1458,8 @@ def apply_rating_pairs(
                     "normalized_name, file_path) VALUES (?, 'institution', ?, NULL)",
                     (d, _normalize(d)),
                 )
-            for filer, ag_ent, p in edges:
-                cur = conn.execute(
-                    "INSERT INTO graph_edges (source, target, edge_type, weight, "
-                    "properties, source_ref, symmetric, source_tier) "
-                    "VALUES (?, ?, 'rated_by', 1.0, ?, ?, 0, 'external') "
-                    "ON CONFLICT(source, target, edge_type) DO UPDATE SET "
-                    "properties=excluded.properties, source_ref=excluded.source_ref",
-                    (
-                        filer,
-                        ag_ent,
-                        json.dumps(
-                            {
-                                "rating": p["rating"],
-                                "action": p["action"],
-                                "outlook": p["outlook"],
-                                "date_of_rating": p["date"],
-                                "instrument": p["instrument"],
-                                "xbrl_url": p["xbrl_url"],
-                                "red_flag_reason": p["red_flag"],
-                            },
-                            sort_keys=True,
-                        ),
-                        f"vigil:ratings:{p['symbol']}",
-                    ),
-                )
-                n_written += cur.rowcount
+            if edges:
+                n_written += _upsert_rated_by_edges(conn, edges)
     return len(new_agencies), len(edges), n_written
 
 

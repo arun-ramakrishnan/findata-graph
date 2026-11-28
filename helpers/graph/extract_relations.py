@@ -2844,6 +2844,85 @@ def _load_existing_edges(conn) -> set[tuple[str, str, str]]:
     }
 
 
+def _insert_one_edge(conn, e: Edge, props_json: str) -> int:
+    """Single-row ``INSERT OR IGNORE``; returns inserted count, raises on integrity error."""
+    cur = conn.execute(
+        """
+        INSERT OR IGNORE INTO graph_edges
+            (source, target, edge_type, properties, source_ref,
+             "symmetric", valid_from)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            e.source,
+            e.target,
+            e.edge_type,
+            props_json,
+            e.source_ref,
+            1 if e.symmetric else 0,
+            e.valid_from,
+        ),
+    )
+    return cur.rowcount
+
+
+def _insert_edge_batch_duckdb(conn, edges: Iterable[Edge]) -> tuple[int, int, int]:
+    """DuckDB set-based batch insert (fallback to per-row on failure).
+
+    Returns (inserted, skipped_fk, skipped_suppressed).
+    """
+    inserted = 0
+    skipped_fk = 0
+    skipped_suppressed = 0
+    srcs, tgts, etys, props, refs, symms, vfs = [], [], [], [], [], [], []
+    for e in edges:
+        if (e.source, e.target, e.edge_type) in _SUPPRESSED_EDGES:
+            skipped_suppressed += 1
+            continue
+        srcs.append(e.source)
+        tgts.append(e.target)
+        etys.append(e.edge_type)
+        props.append(json.dumps(e.properties, ensure_ascii=False, sort_keys=True))
+        refs.append(e.source_ref)
+        symms.append(1 if e.symmetric else 0)
+        vfs.append(e.valid_from)
+    try:
+        with conn:
+            cur = conn.execute(
+                """
+                INSERT OR IGNORE INTO graph_edges
+                    (source, target, edge_type, properties, source_ref,
+                     "symmetric", valid_from)
+                SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]),
+                       unnest(?::VARCHAR[]), unnest(?::VARCHAR[]),
+                       unnest(?::VARCHAR[]), unnest(?::BIGINT[]),
+                       unnest(?::DATE[])
+                """,
+                (srcs, tgts, etys, props, refs, symms, vfs),
+            )
+            inserted += cur.rowcount
+    except Exception as exc:
+        print(
+            f"warning: batched edge insert failed ({type(exc).__name__}: {exc}); retrying per-row",
+            file=sys.stderr,
+        )
+        with conn:
+            for e in edges:
+                if (e.source, e.target, e.edge_type) in _SUPPRESSED_EDGES:
+                    continue
+                props_json = json.dumps(e.properties, ensure_ascii=False, sort_keys=True)
+                try:
+                    inserted += _insert_one_edge(conn, e, props_json)
+                except Exception as exc_row:
+                    print(
+                        f"warning: skipped edge {e.source} → {e.target} "
+                        f"({e.edge_type}): {type(exc_row).__name__}: {exc_row}",
+                        file=sys.stderr,
+                    )
+                    skipped_fk += 1
+    return inserted, skipped_fk, skipped_suppressed
+
+
 def _insert_edge_batch(
     conn,
     edges: Iterable[Edge],
@@ -2854,6 +2933,8 @@ def _insert_edge_batch(
     inserted = 0
     skipped_fk = 0
     skipped_suppressed = 0
+    if not dry_run and is_duckdb_conn(conn) and edges:
+        return _insert_edge_batch_duckdb(conn, edges)
     with conn:
         for e in edges:
             if (e.source, e.target, e.edge_type) in _SUPPRESSED_EDGES:
@@ -2865,24 +2946,7 @@ def _insert_edge_batch(
                 continue
             props_json = json.dumps(e.properties, ensure_ascii=False, sort_keys=True)
             try:
-                cur = conn.execute(
-                    """
-                    INSERT OR IGNORE INTO graph_edges
-                        (source, target, edge_type, properties, source_ref,
-                         symmetric, valid_from)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        e.source,
-                        e.target,
-                        e.edge_type,
-                        props_json,
-                        e.source_ref,
-                        1 if e.symmetric else 0,
-                        e.valid_from,
-                    ),
-                )
-                inserted += cur.rowcount
+                inserted += _insert_one_edge(conn, e, props_json)
             except Exception as exc:
                 print(
                     f"warning: skipped edge {e.source} → {e.target} "

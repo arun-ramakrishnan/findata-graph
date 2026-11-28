@@ -129,6 +129,18 @@ commit, referenced by nothing). Entry numbers point at
 - [`security_route_skeleton.md`](security/security_route_skeleton.md) — Route skeleton — `ast`-derived inventory of `app.py`'s 38 routes published to `doc/security/routes.json` and checked by `static_checks.py`; the emitted advisory is shape agreement, explicitly not a security verdict — completed.md #311
 
 ## graph/ — Graph layer — algorithms, DuckPGQ retirement, Onager, knowledge-model design
+- [`write_path_setbased_completion.md`](graph/write_path_setbased_completion.md) —
+  write-path set-based completion: advisory census tool `audit_per_row_writes.py`
+  (+ `make write-census`, 2.949 s) with engine-aware tagging (0 duckdb-branch,
+  10 sqlite-fallback of 184 sites / 52 files); S2 converted the five
+  write_txn-wrapped per-row lanes to single-statement `UNNEST(?::TYPE[])`
+  (exchange_sync._fold_one 171.7×, vec_search._write_mirror 164.4×, index_sync
+  167.6×, ingest_nse_xbrl.apply_rows 193.1×, harvest Store.commit multi-row
+  VALUES); S5 non-goal lanes (extract_relations D5 140.6×, seed_nic2008
+  depth-layer 82.5×, shareholding apply_candidates 226.6×, close_superseded
+  10.2×); S6 high-row-count sites (enrich_relations company_metrics/entity_gf_map,
+  extract_relations._insert_edge_batch, derive_indices.reopen_current,
+  related_party_sync apply_pairs/apply_rating_pairs) — completed.md #578
 - [`harvest_promotions_and_census_writeup.md`](graph/harvest_promotions_and_census_writeup.md) —
   the 2026-11-20 estate-hunt harvest (#550): U5 SQL motif census
   **REJECTED** (1,258,775 triples at k≤40; 17.0% mult≥2 — edition panel
@@ -827,6 +839,15 @@ commit, referenced by nothing). Entry numbers point at
 
 ## pipeline/ — Data pipeline — parsing, PDF conversion hardening, enrichment, corpus audit
 
+- [`company_composite_query.md`](pipeline/company_composite_query.md) —
+  read-only composite company analytics helper `helpers/research/company_query.py`:
+  one query string (ticker / ISIN / FIGI / CIN / taxonomy label / family label /
+  relation phrase / plain name) with `snapshot`/`group`/`bulk`/`digest` verbs
+  across DuckDB live stores + parquet snapshots; 6-step resolver key order,
+  candidates listed-first max 10; opt-in typed-key `master_query --legs company`
+  digest leg; live-first wire resolution with `{v}` view placeholder fix; SBI
+  CIN correction via `mca_cin_manual.csv` manual-wins + surgical backfill;
+  `bulk --summary` numeric aggregates; 104 tests — completed.md #579
 - [`exchange_ticker_data_update.md`](pipeline/exchange_ticker_data_update.md) —
   exchange/ticker data update: full scriptable-lane refresh
   (`exchange_listings=52353`), JPX `data_e.xlsx` + KOSPI 200 lanes, SEC CIK,

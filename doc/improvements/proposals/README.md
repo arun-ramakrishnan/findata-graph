@@ -45,18 +45,20 @@ entry number and stale DONE pointers):
   per-row autocommit wraps, two triage-found bug fixes, clean 38-leg battery
   record + budget bumps).
 
-- `company_composite_query.md` — filed 2026-11-27; read-only composite
-  company analytics helper taking one query string (company name,
-  sector/super_sector, ticker, ISIN or FIGI) with `snapshot`/`group`/`bulk`
-  verbs across DuckDB snapshots + live sources; S5 adds an opt-in typed-key
-  `master_query --legs company` digest leg (measured no-go as a default leg).
+- *(archived 2026-11-28)* — `company_composite_query` (pipeline/, filed
+  2026-11-27, executed 2026-11-28, completed.md #579 — read-only composite
+  company analytics helper `helpers/research/company_query.py`: one query
+  string (ticker/ISIN/FIGI/CIN/taxonomy/family label/relation phrase/plain
+  name) with `snapshot`/`group`/`bulk`/`digest` verbs across DuckDB
+  snapshots + live sources; opt-in typed-key `master_query --legs company`
+  digest leg, `bulk --summary`, live-first wire resolution; 104 tests).
 
-- `write_path_setbased_completion.md` — filed 2026-11-28; S1 census tool
-  (`helpers/maintenance/audit_per_row_writes.py` + `make write-census`)
-  landed; S2 converts the five write_txn-wrapped per-row lanes
-  (exchange_sync._fold_one, vec_search._write_mirror, index_sync fold,
-  ingest_nse_xbrl.apply_rows, harvest Store.commit) to single-statement
-  UNNEST inserts; S3 optional advisory-gate wiring.
+- *(archived 2026-11-28)* — `write_path_setbased_completion` (graph/, filed +
+  executed 2026-11-28, completed.md #578 — write-path set-based completion:
+  census tool + five write_txn-wrapped lane conversions to single-statement
+  UNNEST, engine-aware census tagging, non-goal lane conversions, S6
+  high-row-count site conversions; final census 184 sites/52 files with 0
+  duckdb-branch per-row loops).
 
 - `exchange/ticker data` update executed 2026-11-27 as completed.md
   #576 (see the pipeline archive); the static-checks single-pass/cache sweep
