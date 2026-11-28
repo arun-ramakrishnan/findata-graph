@@ -458,6 +458,12 @@ GATES: dict[str, Gate] = {
             # (L2/L3/L4) shows up here instead of unnoticed. Cheap: one
             # RO connect per store, 4 queries × 3 runs.
             Step("perf-smoke", (_PY, "helpers/maintenance/perf_smoke.py")),
+            # write-census (write_path_setbased_completion S1/S3,
+            # 2026-11-28): advisory AST census of per-row write execute()
+            # sites in helpers/ — the reviewer checklist for the #577
+            # "every raw bulk writer must run inside write_txn" rule.
+            # Always exits 0 (report-only); no writes.
+            Step("write-census", (_PY, "helpers/maintenance/audit_per_row_writes.py")),
             # swap-prep-census (duckdb_research_swap_steps.md Step 0, 2026-11-17):
             # read-only census of the research.db SQLite→DuckDB swap surface
             # (tables/schema_version/FK clauses/PRAGMA+connect sites/writer

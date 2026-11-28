@@ -69,6 +69,26 @@ def test_apply_rows_idempotent():
     assert n1 > 0 and n2 == 0
 
 
+def test_apply_rows_duckdb_setbased_idempotent():
+    import duckdb
+
+    conn = duckdb.connect(":memory:")
+    conn.execute(
+        "create table company_metrics (entity varchar, metric_label varchar,"
+        " value_raw varchar, value_num double, unit varchar, period varchar,"
+        " source_ref varchar not null, source_tier varchar,"
+        " properties json, consolidated boolean)"
+    )
+    rows = nx.filing_to_rows(FakeFiling(), "Reliance Industries")
+    n1 = nx.apply_rows(conn, rows)
+    n2 = nx.apply_rows(conn, rows)
+    assert n1 > 0 and n2 == 0
+    got = conn.execute(
+        "select entity, metric_label, value_num, consolidated from company_metrics"
+    ).fetchall()
+    assert ("Reliance Industries", "q_revenue", 311850.0, True) in got
+
+
 def test_targets_ns_only():
     conn = sqlite3.connect(":memory:")
     conn.execute("create table entities (name text, ticker text, file_path text, entity_type text)")

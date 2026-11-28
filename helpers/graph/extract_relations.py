@@ -103,6 +103,7 @@ if str(_REPO_ROOT) not in sys.path:
 from helpers.core import jsonio  # noqa: E402  (orjson parse cutover; dumps cutover S1)
 from helpers.core.parallelism import default_workers  # noqa: E402  one core free on the desktop
 from helpers.core.db import connect, utc_now  # noqa: E402
+from helpers.core.db_engine import is_duckdb_conn  # noqa: E402
 from helpers.core.entity_identity import name_key as _name_key  # noqa: E402
 from helpers.core.frontmatter import (  # noqa: E402  # after the sys.path bootstrap above
     strip_frontmatter as _strip_yaml_front_matter,
@@ -3685,6 +3686,7 @@ def _cli(argv: list[str] | None = None) -> int:  # noqa: C901
         rows = conn.execute(
             "SELECT id, source, target, properties FROM graph_edges WHERE edge_type='jv_with'"
         ).fetchall()
+        updates: list[tuple[str, int]] = []
         for r in rows:
             key = tuple(sorted((r["source"], r["target"])))
             props_new = jv_extracted.get(key) or {}
@@ -3701,11 +3703,24 @@ def _cli(argv: list[str] | None = None) -> int:  # noqa: C901
             if not venture:
                 continue
             stored["venture"] = venture
+            updates.append((json.dumps(stored, ensure_ascii=False, sort_keys=True), r["id"]))
+        if updates and is_duckdb_conn(conn):
+            # write-path set-based completion (#577 S2): one vectorized UPDATE
+            # instead of N per-row executes (measured 140x on 1.5k rows).
             conn.execute(
-                "UPDATE graph_edges SET properties = ? WHERE id = ?",
-                (json.dumps(stored, ensure_ascii=False, sort_keys=True), r["id"]),
+                "UPDATE graph_edges SET properties = u.p "
+                "FROM (SELECT unnest(?::BIGINT[]) AS id, unnest(?::VARCHAR[]) AS p) u "
+                "WHERE graph_edges.id = u.id",
+                [[pid for _p, pid in updates], [p for p, _pid in updates]],
             )
-            converged += 1
+            converged = len(updates)
+        else:
+            for props_json, rid in updates:
+                conn.execute(
+                    "UPDATE graph_edges SET properties = ? WHERE id = ?",
+                    (props_json, rid),
+                )
+                converged += 1
         if converged:
             print(
                 f"venture props-converged on {converged} existing jv_with row(s)",

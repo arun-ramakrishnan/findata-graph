@@ -51,6 +51,13 @@ entry number and stale DONE pointers):
   verbs across DuckDB snapshots + live sources; S5 adds an opt-in typed-key
   `master_query --legs company` digest leg (measured no-go as a default leg).
 
+- `write_path_setbased_completion.md` — filed 2026-11-28; S1 census tool
+  (`helpers/maintenance/audit_per_row_writes.py` + `make write-census`)
+  landed; S2 converts the five write_txn-wrapped per-row lanes
+  (exchange_sync._fold_one, vec_search._write_mirror, index_sync fold,
+  ingest_nse_xbrl.apply_rows, harvest Store.commit) to single-statement
+  UNNEST inserts; S3 optional advisory-gate wiring.
+
 - `exchange/ticker data` update executed 2026-11-27 as completed.md
   #576 (see the pipeline archive); the static-checks single-pass/cache sweep
   executed 2026-11-26 as completed.md #575 (see the tooling archive); the

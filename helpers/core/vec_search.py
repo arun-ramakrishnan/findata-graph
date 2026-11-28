@@ -468,10 +468,11 @@ def _write_mirror(  # noqa: C901  # copy-on-write: incremental vs fresh branches
                 # file store); a failure mid-delta must also leave the temp
                 # copy pristine for the unlink-and-return-0 path below.
                 with write_txn(con):
-                    for row_key in delete_paths:
+                    if delete_paths:
                         con.execute(
-                            f"DELETE FROM {VEC_TABLE} WHERE row_key = ?",  # noqa: S608  # VEC_TABLE is a module constant
-                            (row_key,),
+                            f"DELETE FROM {VEC_TABLE} "  # noqa: S608  # VEC_TABLE is a module constant
+                            "WHERE row_key IN (SELECT unnest(?::varchar[]))",
+                            (list(delete_paths),),
                         )
                     for fp in delete_files:
                         # Prefix delete via starts_with -- LIKE would treat '_' in
@@ -487,15 +488,18 @@ def _write_mirror(  # noqa: C901  # copy-on-write: incremental vs fresh branches
                     # an upsert whose new embedding is None/invalid must drop the
                     # stale vector (searchable-but-unembeddable), not leave it
                     # serving KNN.
-                    for row_key, _embedding_json in upsert_rows:
+                    if upsert_rows:
                         con.execute(
-                            f"DELETE FROM {VEC_TABLE} WHERE row_key = ?",  # noqa: S608  # VEC_TABLE is a module constant
-                            (row_key,),
+                            f"DELETE FROM {VEC_TABLE} "  # noqa: S608  # VEC_TABLE is a module constant
+                            "WHERE row_key IN (SELECT unnest(?::varchar[]))",
+                            ([rk for rk, _embedding_json in upsert_rows],),
                         )
                     if ready:
-                        con.executemany(
-                            f"INSERT INTO {VEC_TABLE} (row_key, embedding) VALUES (?, ?)",  # noqa: S608  # VEC_TABLE is a module constant
-                            [(rk, v) for rk, v in ready],
+                        cols = list(zip(*ready, strict=True))
+                        con.execute(
+                            f"INSERT INTO {VEC_TABLE} (row_key, embedding) "  # noqa: S608  # VEC_TABLE is a module constant
+                            f"SELECT unnest(?::varchar[]), unnest(?::float[{int(dims)}][])",
+                            cols,
                         )
                         written = len(ready)
             else:
@@ -507,12 +511,17 @@ def _write_mirror(  # noqa: C901  # copy-on-write: incremental vs fresh branches
                         payload.append((row_key, vec))
                 written = len(payload)
                 if payload:
-                    # Raw executemany commits PER ROW outside a transaction —
-                    # one txn turns a full re-mirror into a single commit.
+                    # One transaction turns a full re-mirror into a single
+                    # commit; one set-based insert replaces ~19k per-row
+                    # statements (sql_duckdb_perf_audit addendum measured
+                    # ~950x per-row→set-based; write_path_setbased_completion
+                    # S2).
+                    cols = list(zip(*payload, strict=True))
                     with write_txn(con):
-                        con.executemany(
-                            f"INSERT INTO {VEC_TABLE} (row_key, embedding) VALUES (?, ?)",  # noqa: S608  # VEC_TABLE is a module constant
-                            payload,
+                        con.execute(
+                            f"INSERT INTO {VEC_TABLE} (row_key, embedding) "  # noqa: S608  # VEC_TABLE is a module constant
+                            f"SELECT unnest(?::varchar[]), unnest(?::float[{int(dims)}][])",
+                            cols,
                         )
             # NO HNSW index (removed 2026-11-22 — see _create_schema docstring).
             # Reopen trigger: a bounded top-k note-vector consumer appears

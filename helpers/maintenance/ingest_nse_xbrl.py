@@ -51,6 +51,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 from helpers.core import jsonio  # noqa: E402  (orjson parse cutover; dumps stay stdlib per db_scaling_tuning §6.3 criteria)
 from helpers.core.db import connect  # noqa: E402  (post-bootstrap: entry point, lazy-import convention)
+from helpers.core.db_engine import is_duckdb_conn  # noqa: E402  (engine-aware set-based insert in apply_rows)
 
 # FilingResult fields worth persisting (see nse_xbrl docs; §7.5.1)
 Q_FIELDS = (
@@ -193,12 +194,55 @@ def apply_rows(conn: sqlite3.Connection, rows: list[dict]) -> int:
     # a filing run inserts 10²-10³ metric rows and per-statement autocommit
     # on the DuckDB file store is one fsync each; a mid-batch failure also
     # now writes nothing. The trailing commit() stays (no-op after the
-    # block) for the sqlite-legacy engine.
+    # block) for the sqlite-legacy engine. On the DuckDB path the insert is
+    # one set-based statement (UNNEST; write_path_setbased_completion S2).
+    fresh = [
+        r
+        for r in rows
+        if (r["entity"], r["metric_label"], r["period"], r["source_ref"]) not in keys
+    ]
+    if is_duckdb_conn(conn):
+        if not fresh:
+            return 0
+        cols = list(
+            zip(
+                *(
+                    (
+                        r["entity"],
+                        r["metric_label"],
+                        r["value_raw"],
+                        r["value_num"],
+                        r["unit"],
+                        r["period"],
+                        r["source_ref"],
+                        r["source_tier"],
+                        r["properties"],
+                        r.get("consolidated"),
+                    )
+                    for r in fresh
+                ),
+                strict=True,
+            )
+        )
+        sql = (
+            "insert into company_metrics (entity, metric_label, value_raw,"
+            " value_num, unit, period, source_ref, source_tier, properties, consolidated)"
+            " select unnest(?::varchar[]), unnest(?::varchar[]), unnest(?::varchar[]),"
+            " unnest(?::double[]), unnest(?::varchar[]), unnest(?::varchar[]),"
+            " unnest(?::varchar[]), unnest(?::varchar[]), unnest(?::json[]),"
+            " unnest(?::boolean[])"
+        )
+        conn.execute("BEGIN")
+        try:
+            conn.execute(sql, cols)
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+        conn.execute("COMMIT")
+        return len(fresh)
     with conn:
-        for r in rows:
+        for r in fresh:
             k = (r["entity"], r["metric_label"], r["period"], r["source_ref"])
-            if k in keys:
-                continue
             conn.execute(
                 "insert into company_metrics (entity, metric_label, value_raw,"
                 " value_num, unit, period, source_ref, source_tier, properties, consolidated)"

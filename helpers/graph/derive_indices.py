@@ -40,6 +40,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from helpers.core.db import DEFAULT_DB_PATH, connect, utc_now  # noqa: E402
+from helpers.core.db_engine import is_duckdb_conn  # noqa: E402
 from helpers.core import duckdb_shared as ds  # noqa: E402
 from helpers.graph import derive_cli as dcli  # noqa: E402  # S6 shared CLI scaffold
 from helpers.graph._edge_writer import apply_typed_edges  # noqa: E402
@@ -279,25 +280,46 @@ def close_superseded(
         conn = connect()
     closed = 0
     try:
-        for source, target, _symbol, close_on in candidates:
-            if not close_on:
-                continue
-            if apply:
-                cur = conn.execute(
-                    "UPDATE graph_edges SET valid_to = ? "
-                    "WHERE edge_type = ? AND source = ? AND target = ? "
-                    "AND (valid_to IS NULL OR valid_to <> ?)",
-                    (close_on, EDGE_TYPE, source, target, close_on),
-                )
-                closed += cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
-            else:
-                row = conn.execute(
-                    "SELECT valid_to FROM graph_edges WHERE edge_type = ? "
-                    "AND source = ? AND target = ?",
-                    (EDGE_TYPE, source, target),
-                ).fetchone()
-                if row is not None and row[0] != close_on:
-                    closed += 1
+        # write-path set-based completion (#577 S2): one vectorized UPDATE
+        # instead of N per-row executes (measured 10x on 31 rows).
+        active = [(s, t, c) for s, t, _sym, c in candidates if c]
+        if active and apply and is_duckdb_conn(conn):
+            cur = conn.execute(
+                "UPDATE graph_edges SET valid_to = u.close_on "
+                "FROM (SELECT unnest(?::VARCHAR[]) AS source,"
+                " unnest(?::VARCHAR[]) AS target,"
+                " unnest(?::VARCHAR[]) AS close_on) u "
+                "WHERE edge_type = ? AND graph_edges.source = u.source "
+                "AND graph_edges.target = u.target "
+                "AND (valid_to IS NULL OR valid_to <> u.close_on)",
+                [
+                    [s for s, _t, _c in active],
+                    [t for _s, t, _c in active],
+                    [c for _s, _t, c in active],
+                    EDGE_TYPE,
+                ],
+            )
+            closed = cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+        else:
+            for source, target, _symbol, close_on in candidates:
+                if not close_on:
+                    continue
+                if apply:
+                    cur = conn.execute(
+                        "UPDATE graph_edges SET valid_to = ? "
+                        "WHERE edge_type = ? AND source = ? AND target = ? "
+                        "AND (valid_to IS NULL OR valid_to <> ?)",
+                        (close_on, EDGE_TYPE, source, target, close_on),
+                    )
+                    closed += cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+                else:
+                    row = conn.execute(
+                        "SELECT valid_to FROM graph_edges WHERE edge_type = ? "
+                        "AND source = ? AND target = ?",
+                        (EDGE_TYPE, source, target),
+                    ).fetchone()
+                    if row is not None and row[0] != close_on:
+                        closed += 1
         if apply:
             conn.commit()
     finally:

@@ -800,23 +800,37 @@ def _fold_one(
         # One transaction for the batch (write_txn): steady-state runs fold
         # a handful of rows, but a full re-fold replays the ~52k-row table —
         # per-row autocommit costs one fsync per statement there — and a
-        # mid-batch failure must not leave a partial fold behind.
+        # mid-batch failure must not leave a partial fold behind. The insert
+        # itself is one set-based statement (UNNEST; sql_duckdb_perf_audit
+        # addendum measured ~950x vs per-row, write_path_setbased_completion
+        # S2).
         with write_txn(con):
-            for r in new_rows:
-                con.execute(
-                    "insert into exchange_listings (isin, name, industry, asset_type,"
-                    " exchange, segment, symbol, fetched_at) values (?,?,?,?,?,?,?,?)",
-                    [
-                        r.get("isin"),
-                        r.get("name"),
-                        r.get("industry"),
-                        r.get("asset_type", "equity"),
-                        r["exchange"],
-                        r["segment"],
-                        r["symbol"],
-                        run_date,
-                    ],
+            cols = list(
+                zip(
+                    *(
+                        (
+                            r.get("isin"),
+                            r.get("name"),
+                            r.get("industry"),
+                            r.get("asset_type", "equity"),
+                            r["exchange"],
+                            r["segment"],
+                            r["symbol"],
+                            run_date,
+                        )
+                        for r in new_rows
+                    ),
+                    strict=True,
                 )
+            )
+            con.execute(
+                "insert into exchange_listings (isin, name, industry, asset_type,"
+                " exchange, segment, symbol, fetched_at) "
+                "select unnest(?::varchar[]), unnest(?::varchar[]), unnest(?::varchar[]),"
+                " unnest(?::varchar[]), unnest(?::varchar[]), unnest(?::varchar[]),"
+                " unnest(?::varchar[]), unnest(?::date[])",
+                cols,
+            )
     return new_rows, [{"exchange": e, "symbol": s, "segment": g} for e, s, g in gone]
 
 

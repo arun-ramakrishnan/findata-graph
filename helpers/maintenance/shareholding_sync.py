@@ -52,6 +52,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 import duckdb  # noqa: E402
+from helpers.core.db_engine import is_duckdb_conn  # noqa: E402
 from helpers.core.duckdb_shared import memory_cap_config  # noqa: E402
 
 from helpers.core import jsonio  # noqa: E402  (orjson parse cutover; dumps stay stdlib per db_scaling_tuning §6.3 criteria)
@@ -885,12 +886,32 @@ def apply_candidates(  # noqa: C901
 
     written = 0
     with conn:
-        for norm, (name, kind) in new_entities.items():
+        if new_entities and is_duckdb_conn(conn):
+            # write-path set-based completion (#577 S2): one vectorized INSERT
+            # per lane instead of N per-row executes (measured 227x on 2k rows).
+            ent = list(new_entities.items())
             conn.execute(
-                "INSERT OR IGNORE INTO entities (name, entity_type, normalized_name, file_path) "
-                "VALUES (?, ?, ?, NULL)",
-                (name, kind, norm),
+                "INSERT INTO entities (name, entity_type, normalized_name, file_path) "
+                "SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]),"
+                " unnest(?::VARCHAR[]), NULL ON CONFLICT(name) DO NOTHING",
+                [
+                    [name for _norm, (name, _kind) in ent],
+                    [kind for _norm, (_name, kind) in ent],
+                    [norm for norm, _pair in ent],
+                ],
             )
+        else:
+            for norm, (name, kind) in new_entities.items():
+                conn.execute(
+                    "INSERT OR IGNORE INTO entities (name, entity_type, normalized_name, file_path) "
+                    "VALUES (?, ?, ?, NULL)",
+                    (name, kind, norm),
+                )
+        # graph_edges holds ONE interval per (source, target, type)
+        # (UNIQUE constraint) — the interval history lives in
+        # shp_filings/shp_holders. A newer filing UPSERTS the pair in
+        # place: latest weight/period/properties, valid_to re-opened.
+        edge_rows: list[tuple[str, str, float, str, str, str]] = []
         for c in candidates:
             if c["holder_norm"] not in resolved_source:
                 continue  # unreconciled variant form — skipped above
@@ -905,19 +926,7 @@ def apply_candidates(  # noqa: C901
             }
             if is_category_holder(c["holder"]):
                 props["category_holder"] = True
-            # graph_edges holds ONE interval per (source, target, type)
-            # (UNIQUE constraint) — the interval history lives in
-            # shp_filings/shp_holders. A newer filing UPSERTS the pair in
-            # place: latest weight/period/properties, valid_to re-opened.
-            cur = conn.execute(
-                "INSERT INTO graph_edges "
-                "(source, target, edge_type, weight, properties, valid_from, "
-                " source_ref, symmetric, source_tier) "
-                "VALUES (?, ?, 'invested_in', ?, ?, ?, ?, 0, 'regulator') "
-                "ON CONFLICT(source, target, edge_type) DO UPDATE SET "
-                "weight=excluded.weight, properties=excluded.properties, "
-                "valid_from=excluded.valid_from, valid_to=NULL, "
-                "source_ref=excluded.source_ref, source_tier=excluded.source_tier",
+            edge_rows.append(
                 (
                     src_name,
                     c["target"],
@@ -925,9 +934,44 @@ def apply_candidates(  # noqa: C901
                     json.dumps(props, sort_keys=True),
                     c["valid_from"],
                     f"{SOURCE_REF_PREFIX}:{c['filing_id']}",
-                ),
+                )
             )
-            written += cur.rowcount
+        if edge_rows and is_duckdb_conn(conn):
+            conn.execute(
+                "INSERT INTO graph_edges "
+                "(source, target, edge_type, weight, properties, valid_from, "
+                ' source_ref, "symmetric", source_tier) '
+                "SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), 'invested_in',"
+                " unnest(?::DOUBLE[]), unnest(?::VARCHAR[]), unnest(?::VARCHAR[]),"
+                " unnest(?::VARCHAR[]), 0, 'regulator' "
+                "ON CONFLICT(source, target, edge_type) DO UPDATE SET "
+                "weight=excluded.weight, properties=excluded.properties, "
+                "valid_from=excluded.valid_from, valid_to=NULL, "
+                "source_ref=excluded.source_ref, source_tier=excluded.source_tier",
+                [
+                    [r[0] for r in edge_rows],
+                    [r[1] for r in edge_rows],
+                    [r[2] for r in edge_rows],
+                    [r[3] for r in edge_rows],
+                    [r[4] for r in edge_rows],
+                    [r[5] for r in edge_rows],
+                ],
+            )
+            written = len(edge_rows)
+        else:
+            for src_name, tgt, weight, props, valid_from, src_ref in edge_rows:
+                cur = conn.execute(
+                    "INSERT INTO graph_edges "
+                    "(source, target, edge_type, weight, properties, valid_from, "
+                    ' source_ref, "symmetric", source_tier) '
+                    "VALUES (?, ?, 'invested_in', ?, ?, ?, ?, 0, 'regulator') "
+                    "ON CONFLICT(source, target, edge_type) DO UPDATE SET "
+                    "weight=excluded.weight, properties=excluded.properties, "
+                    "valid_from=excluded.valid_from, valid_to=NULL, "
+                    "source_ref=excluded.source_ref, source_tier=excluded.source_tier",
+                    (src_name, tgt, weight, props, valid_from, src_ref),
+                )
+                written += cur.rowcount
     return len(new_entities), fresh, written
 
 

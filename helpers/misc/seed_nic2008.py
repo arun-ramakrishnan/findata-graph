@@ -561,6 +561,7 @@ def converge_scheme(conn, *, apply: bool) -> dict[str, int]:  # noqa: C901
     a per-row diff UPDATE — see the apply block below.
     """
     sys.path.insert(0, str(HELPERS_DIR.parent.parent))
+    from helpers.core.db_engine import is_duckdb_conn  # noqa: PLC0415
     from helpers.misc.seed_concepts import ensure_schema as ensure_concept_tables
 
     ensure_concept_tables(conn)  # concept_schemes/concepts DDL home (no copy)
@@ -642,13 +643,49 @@ def converge_scheme(conn, *, apply: bool) -> dict[str, int]:  # noqa: C901
                 d += 1
             depth[cid] = d
         new_cids = sorted((c for c in roster if c not in live), key=lambda c: (depth[c], c))
-        for cid in new_cids:
-            conn.execute(
-                "INSERT INTO concepts (concept_id, scheme_id, concept_code, pref_label,"
-                " alt_label, notation, broader_id, scope_note, source_ref, status)"
-                " VALUES (?,?,?,?,?,?,?,?,?, 'active')",
-                roster[cid],
-            )
+        if new_cids and is_duckdb_conn(conn):
+            # write-path set-based completion (#577 S2): one vectorized INSERT
+            # per depth layer instead of N per-row executes. The whole batch
+            # cannot be a single statement: DuckDB checks FKs per row against
+            # the table state at statement start, so a child in the SAME
+            # statement would violate the self-FK on broader_id. Depth layers
+            # are parents-first (new_cids is depth-sorted), so each layer's
+            # statement only references rows already committed by an earlier
+            # layer — FK-safe and still set-based.
+            by_depth: dict[int, list[tuple]] = {}
+            for cid in new_cids:
+                by_depth.setdefault(depth[cid], []).append(roster[cid])
+            for layer in sorted(by_depth):
+                new_rows = by_depth[layer]
+                conn.execute(
+                    "INSERT INTO concepts (concept_id, scheme_id, concept_code, pref_label,"
+                    " alt_label, notation, broader_id, scope_note, source_ref, status)"
+                    " SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]),"
+                    " unnest(?::VARCHAR[]), unnest(?::VARCHAR[]),"
+                    " unnest(?::VARCHAR[]), unnest(?::VARCHAR[]),"
+                    " unnest(?::VARCHAR[]), unnest(?::VARCHAR[]),"
+                    " unnest(?::VARCHAR[]), unnest(?::VARCHAR[])",
+                    [
+                        [r[0] for r in new_rows],
+                        [r[1] for r in new_rows],
+                        [r[2] for r in new_rows],
+                        [r[3] for r in new_rows],
+                        [r[4] for r in new_rows],
+                        [r[5] for r in new_rows],
+                        [r[6] for r in new_rows],
+                        [r[7] for r in new_rows],
+                        [r[8] for r in new_rows],
+                        ["active"] * len(new_rows),
+                    ],
+                )
+        else:
+            for cid in new_cids:
+                conn.execute(
+                    "INSERT INTO concepts (concept_id, scheme_id, concept_code, pref_label,"
+                    " alt_label, notation, broader_id, scope_note, source_ref, status)"
+                    " VALUES (?,?,?,?,?,?,?,?,?, 'active')",
+                    roster[cid],
+                )
         for cid in roster:
             if cid not in live:
                 continue
