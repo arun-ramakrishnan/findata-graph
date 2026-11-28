@@ -5,7 +5,9 @@ scipy_graph_bridge S1 = L1's route (d): multi-source dijkstra over the
 graph_edges CSR. Runs fully in-repo (.venv has scipy) — no venv gating.
 Fixture mirrors the live schema in miniature: a tmp sqlite with
 graph_edges + graph_analytics (the duckdb leg of the live stack is not
-involved — the bridge is SQLite-only by design).
+involved — the bridge is SQLite-only by design). Exception: the
+``write_ppr_results`` block at the bottom runs BOTH engines — the writer
+is engine-branched and the DuckDB statement must bind.
 """
 
 from __future__ import annotations
@@ -16,9 +18,11 @@ import sqlite3
 import sys
 from pathlib import Path
 
+import duckdb
 import numpy as np
 import pytest
 
+from helpers.core.db_engine import connect_funnel
 from helpers.graph import scipy_bridge as sb
 from helpers.graph import algorithms as alg
 
@@ -1154,3 +1158,104 @@ def test_ppr_pair_asymmetry_leaf_pulls_hub():
     assert pair["ratio"] == pytest.approx(pair["b_to_a"] / pair["a_to_b"])
     with pytest.raises(KeyError):
         sb.ppr_pair_asymmetry(A, names, "c", "ghost", alpha=0.85)
+
+
+# ── write_ppr_results: ppr_results seed-keyed UPSERT, both engines ──────────
+# Regression (2026-11-28): the pre-fix statement wrote a bare CURRENT_TIMESTAMP
+# inside `DO UPDATE SET`, which DuckDB 2.0 binds as a column reference — every
+# `--apply` of the PPR lane raised BinderException on the canonical engine, and
+# no test reached the writer on DuckDB. DuckDB now takes ONE set-based
+# statement; SQLite keeps the per-row loop.
+
+PPR_DDL = (
+    "CREATE TABLE ppr_results(seed VARCHAR, entity VARCHAR, score DOUBLE NOT NULL, "
+    "alpha DOUBLE DEFAULT(0.85) NOT NULL, "
+    "computed_at TIMESTAMP DEFAULT(CURRENT_TIMESTAMP) NOT NULL, "
+    "PRIMARY KEY(seed, entity))"
+)
+_STALE = "2000-01-01 00:00:00"
+
+
+def _ppr_store(tmp_path: Path, engine: str) -> Path:
+    path = tmp_path / ("ppr.db" if engine == "sqlite" else "ppr.duckdb")
+    con = sqlite3.connect(str(path)) if engine == "sqlite" else duckdb.connect(str(path))
+    con.execute(PPR_DDL)
+    con.close()
+    return path
+
+
+def _ppr_rows(con, seed: str) -> dict[str, tuple[float, str]]:
+    return {
+        entity: (score, str(computed_at))
+        for entity, score, computed_at in con.execute(
+            "SELECT entity, score, computed_at FROM ppr_results WHERE seed = ? ORDER BY entity",
+            (seed,),
+        ).fetchall()
+    }
+
+
+@pytest.mark.parametrize("engine", ["sqlite", "duckdb"])
+def test_write_ppr_results_fresh_apply(tmp_path, engine):
+    con = connect_funnel(_ppr_store(tmp_path, engine))
+    n = sb.write_ppr_results(con, "SEED", {"b": 0.2, "a": 0.1}, alpha=0.85)
+    rows = _ppr_rows(con, "SEED")
+    assert n == 2
+    assert set(rows) == {"a", "b"}
+    assert rows["a"][0] == pytest.approx(0.1) and rows["b"][0] == pytest.approx(0.2)
+    # stamped by the engine clock, not by the column's stale/sentinel state
+    assert all(stamp != _STALE and stamp[:2] == "20" for _, stamp in rows.values())
+    assert float(con.execute("SELECT DISTINCT alpha FROM ppr_results").fetchone()[0]) == 0.85
+    con.close()
+
+
+@pytest.mark.parametrize("engine", ["sqlite", "duckdb"])
+def test_write_ppr_results_reapply_is_a_noop(tmp_path, engine):
+    """Identical scores + alpha: the DO UPDATE WHERE filters every row, so
+    computed_at keeps its old stamp (reruns do not churn the store)."""
+    con = connect_funnel(_ppr_store(tmp_path, engine))
+    sb.write_ppr_results(con, "SEED", {"a": 0.1, "b": 0.2})
+    con.execute("UPDATE ppr_results SET computed_at = ?", (_STALE,))
+    assert sb.write_ppr_results(con, "SEED", {"a": 0.1, "b": 0.2}) == 2
+    rows = _ppr_rows(con, "SEED")
+    assert len(rows) == 2
+    assert {stamp for _, stamp in rows.values()} == {_STALE}
+    con.close()
+
+
+@pytest.mark.parametrize("engine", ["sqlite", "duckdb"])
+def test_write_ppr_results_changed_score_restamps(tmp_path, engine):
+    con = connect_funnel(_ppr_store(tmp_path, engine))
+    sb.write_ppr_results(con, "SEED", {"a": 0.1, "b": 0.2})
+    con.execute("UPDATE ppr_results SET computed_at = ?", (_STALE,))
+    sb.write_ppr_results(con, "SEED", {"a": 0.9, "b": 0.2})
+    rows = _ppr_rows(con, "SEED")
+    assert rows["a"][0] == pytest.approx(0.9)
+    assert rows["a"][1] != _STALE  # conflict -> update -> restamp
+    assert rows["b"][1] == _STALE  # unchanged row is left alone
+    assert len(rows) == 2  # PK slots, never append
+    con.close()
+
+
+@pytest.mark.parametrize("engine", ["sqlite", "duckdb"])
+def test_write_ppr_results_replace_drops_stragglers(tmp_path, engine):
+    con = connect_funnel(_ppr_store(tmp_path, engine))
+    sb.write_ppr_results(con, "SEED", {"a": 0.1, "b": 0.2, "c": 0.3})
+    sb.write_ppr_results(con, "SEED", {"a": 0.1, "b": 0.2}, replace=True)
+    assert set(_ppr_rows(con, "SEED")) == {"a", "b"}
+    sb.write_ppr_results(con, "SEED", {"a": 0.4}, replace=False)
+    assert set(_ppr_rows(con, "SEED")) == {"a", "b"}  # UPSERT keeps b
+    assert sb.write_ppr_results(con, "SEED", {}, replace=True) == 0
+    assert _ppr_rows(con, "SEED") == {}
+    con.close()
+
+
+def test_write_ppr_results_no_bare_current_timestamp_in_do_update():
+    """Statement-shape pin behind the binder fix: CURRENT_TIMESTAMP may appear
+    in the VALUES / SELECT list only — inside `DO UPDATE SET` DuckDB 2.0 binds
+    it as a column reference."""
+    for sql in (sb._PPR_UPSERT_ROW_SQL, sb._PPR_UPSERT_SET_SQL):
+        head, _, tail = sql.partition("DO UPDATE SET")
+        assert tail, sql
+        assert "CURRENT_TIMESTAMP" in head.upper()
+        assert "CURRENT_TIMESTAMP" not in tail.upper()
+        assert "computed_at = excluded.computed_at" in tail

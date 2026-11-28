@@ -188,29 +188,36 @@ def existing_keys(conn: sqlite3.Connection) -> set[tuple]:
 def apply_rows(conn: sqlite3.Connection, rows: list[dict]) -> int:
     keys = existing_keys(conn)
     n = 0
-    for r in rows:
-        k = (r["entity"], r["metric_label"], r["period"], r["source_ref"])
-        if k in keys:
-            continue
-        conn.execute(
-            "insert into company_metrics (entity, metric_label, value_raw,"
-            " value_num, unit, period, source_ref, source_tier, properties, consolidated)"
-            " values (?,?,?,?,?,?,?,?,?,?)",
-            (
-                r["entity"],
-                r["metric_label"],
-                r["value_raw"],
-                r["value_num"],
-                r["unit"],
-                r["period"],
-                r["source_ref"],
-                r["source_tier"],
-                r["properties"],
-                r.get("consolidated"),
-            ),
-        )
-        keys.add(k)
-        n += 1
+    # One transaction for the apply pass (`with conn:` — the house proxy
+    # BEGINs/COMMITs around the block, real sqlite3 takes its native txn):
+    # a filing run inserts 10²-10³ metric rows and per-statement autocommit
+    # on the DuckDB file store is one fsync each; a mid-batch failure also
+    # now writes nothing. The trailing commit() stays (no-op after the
+    # block) for the sqlite-legacy engine.
+    with conn:
+        for r in rows:
+            k = (r["entity"], r["metric_label"], r["period"], r["source_ref"])
+            if k in keys:
+                continue
+            conn.execute(
+                "insert into company_metrics (entity, metric_label, value_raw,"
+                " value_num, unit, period, source_ref, source_tier, properties, consolidated)"
+                " values (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    r["entity"],
+                    r["metric_label"],
+                    r["value_raw"],
+                    r["value_num"],
+                    r["unit"],
+                    r["period"],
+                    r["source_ref"],
+                    r["source_tier"],
+                    r["properties"],
+                    r.get("consolidated"),
+                ),
+            )
+            keys.add(k)
+            n += 1
     conn.commit()
     return n
 

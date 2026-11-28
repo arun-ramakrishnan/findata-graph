@@ -34,7 +34,7 @@ if str(REPO) not in sys.path:
 
 import duckdb  # noqa: E402  (after the REPO sys.path insert, house pattern)
 from helpers.core.db import utc_now  # noqa: E402
-from helpers.core.duckdb_shared import memory_cap_config  # noqa: E402
+from helpers.core.duckdb_shared import memory_cap_config, write_txn  # noqa: E402
 
 DB = REPO / "memory" / "data" / "sources.duckdb"
 TRADING_DAYS = 3
@@ -65,6 +65,18 @@ CREATE TABLE IF NOT EXISTS bhavcopy_sample (
     PRIMARY KEY (exchange, trade_date, ticker)
 )
 """
+
+# One statement for the whole batch. On this primary-keyed table an
+# executemany costs ~3 ms per row even inside a transaction (each row is
+# its own statement); the set-based form is ~0.01 ms per row (measured
+# 2026-11-28: 20,000 rows 67 s -> 0.17 s).
+_BHAVCOPY_INSERT_SQL = """INSERT OR REPLACE INTO bhavcopy_sample
+(exchange, trade_date, symbol, ticker, isin, name, series, quarter, source, fetched_at)
+SELECT exchange, trade_date::DATE, symbol, ticker, isin, name, series, quarter, source, ?::TIMESTAMP
+FROM (SELECT UNNEST(?::VARCHAR[]) AS exchange, UNNEST(?::VARCHAR[]) AS trade_date,
+    UNNEST(?::VARCHAR[]) AS symbol, UNNEST(?::VARCHAR[]) AS ticker, UNNEST(?::VARCHAR[]) AS isin,
+    UNNEST(?::VARCHAR[]) AS name, UNNEST(?::VARCHAR[]) AS series, UNNEST(?::VARCHAR[]) AS quarter,
+    UNNEST(?::VARCHAR[]) AS source)"""
 
 
 @overload
@@ -242,7 +254,7 @@ def _load_known() -> dict[str, set[str]]:
 
 def persist_sample(staged: list[dict], quarter: str | None, path: Path = DB) -> int:
     """Persist daily BhavCopy rows into sources.duckdb::bhavcopy_sample."""
-    rows: list[tuple[str, str, str, str, str, str, str, str, str, str]] = []
+    rows: list[tuple[str, str, str, str, str, str, str, str, str]] = []
     now = utc_now()
     for entry in staged:
         q = quarter or str(entry.get("month") or "")
@@ -259,24 +271,23 @@ def persist_sample(staged: list[dict], quarter: str | None, path: Path = DB) -> 
                         str(row.get("series") or ""),
                         q,
                         f"{str(exchange).lower()}_bhavcopy",
-                        now,
                     )
                 )
     if not rows:
         return 0
+    # A key repeated inside one batch resolves as the row-at-a-time upsert
+    # did: the later row wins (a set-based INSERT OR REPLACE keeps the first).
+    n_rows = len(rows)
+    rows = list({(r[0], r[1], r[3]): r for r in rows}.values())
+    columns = list(zip(*rows, strict=True))
     con = duckdb.connect(str(path), **memory_cap_config())
     try:
-        con.execute(BHAVCOPY_SAMPLE_DDL)
-        con.executemany(
-            "INSERT OR REPLACE INTO bhavcopy_sample "
-            "(exchange, trade_date, symbol, ticker, isin, name, series, quarter, source, fetched_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            rows,
-        )
-        con.commit()
+        with write_txn(con):
+            con.execute(BHAVCOPY_SAMPLE_DDL)
+            con.execute(_BHAVCOPY_INSERT_SQL, [now, *columns])
     finally:
         con.close()
-    return len(rows)
+    return n_rows
 
 
 def _summarize(staged: list[dict]) -> dict:

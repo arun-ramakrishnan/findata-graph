@@ -1115,14 +1115,24 @@ class DatabaseIntegrityChecker:
             else "EXISTS (SELECT 1 FROM relations r "
             "WHERE r.relation_type='part_of' AND r.source=e.name)"
         )
+        # Relation-homed is TWO equality EXISTS joined by OR — never one
+        # EXISTS over ``r.source = e.name OR r.target = e.name``. Logically
+        # identical, but DuckDB cannot decorrelate the disjunctive form and
+        # re-evaluates the ``relations`` view per entity chunk: 9.6 s of the
+        # integrity_check leg on the live store (2026-11-28), one statement at
+        # 63% of the leg's profile. Split, each EXISTS becomes a semi-join and
+        # the whole statement runs in ~40 ms (same counts, live + perturbed).
+        relation_homed = (
+            "(EXISTS (SELECT 1 FROM relations r WHERE r.source = e.name) "
+            "OR EXISTS (SELECT 1 FROM relations r WHERE r.target = e.name))"
+        )
         row = cur.execute(
-            "SELECT "  # noqa: S608  # membership_predicate is a module-constant branch, not user input
+            "SELECT "  # noqa: S608  # membership_predicate / relation_homed are module-constant branches, not user input
             "(SELECT COUNT(*) FROM entities WHERE entity_type='company') AS total, "
             "(SELECT COUNT(*) FROM entities e WHERE e.entity_type='company' AND NOT "
             f"{membership_predicate} "
             "AND NOT (e.file_path IS NULL AND e.ticker IS NOT NULL AND e.ticker <> '') "
-            "AND NOT (e.file_path IS NULL AND e.ticker IS NULL AND EXISTS "
-            "(SELECT 1 FROM relations r WHERE r.source=e.name OR r.target=e.name))) "
+            f"AND NOT (e.file_path IS NULL AND e.ticker IS NULL AND {relation_homed})) "
             "AS orphans"
         ).fetchone()
         total, orphans = row[0], row[1]

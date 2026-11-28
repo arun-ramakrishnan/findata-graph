@@ -379,6 +379,21 @@ class TestStoreClone:
         assert "--db" in legs["sync_tags"]
         assert "{clone_db}" in legs["sync_tags"]
 
+    def test_every_leg_script_path_exists(self) -> None:
+        """No leg may point at a deleted script. Regression (2026-11-28):
+        commit 1701a9794 removed tests/bench_l1_kernels.py but left the
+        ``l1_kernels`` leg registered — every perf run carried a guaranteed
+        FAIL(rc) at 0.02 s, masked as CONTENDED on a loaded box."""
+        from tests.run_perf_benchmarks import BENCHMARKS, REPO_ROOT
+
+        missing = [
+            (label, arg)
+            for label, args, _budget in BENCHMARKS
+            for arg in args
+            if "{" not in arg and arg.endswith((".py", ".md")) and not (REPO_ROOT / arg).exists()
+        ]
+        assert missing == []
+
     def test_expand_clone_substitutes_only_when_present(self, tmp_path: Path) -> None:
         from tests import run_perf_benchmarks as rpb
 

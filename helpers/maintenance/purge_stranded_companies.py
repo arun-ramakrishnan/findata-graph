@@ -43,11 +43,14 @@ _ORPHAN_PREDICATE = """
     )
     AND NOT (e.file_path IS NULL AND e.ticker IS NOT NULL AND e.ticker <> '')
     AND NOT (
-        e.file_path IS NULL AND e.ticker IS NULL AND EXISTS (
-            SELECT 1 FROM relations r WHERE r.source = e.name OR r.target = e.name
+        e.file_path IS NULL AND e.ticker IS NULL AND (
+            EXISTS (SELECT 1 FROM relations r WHERE r.source = e.name)
+            OR EXISTS (SELECT 1 FROM relations r WHERE r.target = e.name)
         )
     )
-"""
+"""  # relation-homed = two equality EXISTS, same split as check_orphan_companies:
+# DuckDB cannot decorrelate `EXISTS (... source = e.name OR target = e.name)`
+# (9.6 s per query on the live store, 2026-11-28); the split form binds in ~40 ms.
 
 _OTHER_REFS = """
     (SELECT COUNT(*) FROM graph_edges WHERE source = e.name OR target = e.name)

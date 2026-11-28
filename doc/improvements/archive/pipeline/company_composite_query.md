@@ -1,9 +1,9 @@
 ---
 title: "Company composite query — one-call DuckDB analytics across ticker/company data"
-status: proposed
+status: executed
 filed: "2026-11-27"
-executed: null
-completed_md: null
+executed: "2026-11-28"
+completed_md: "579"
 area: "helpers/research/company_query.py + DuckDB snapshot/live query surface + opt-in master_query leg (helpers/misc/master_query.py, helpers/misc/search_tui.py)"
 ---
 
@@ -13,7 +13,7 @@ area: "helpers/research/company_query.py + DuckDB snapshot/live query surface + 
      archival, flip status/executed/completed_md in the same change. -->
 # Company composite query — one-call DuckDB analytics across ticker/company data
 
-**Date:** 2026-11-27 · **Status:** PROPOSED ·
+**Date:** 2026-11-27 · **Status:** EXECUTED ·
 **Area:** `helpers/research/company_query.py` (new) + read-only DuckDB query
 composition over `memory/research.duckdb`, `memory/data/sources.duckdb`, and
 `snapshots/parquet/**`; opt-in `master_query` leg wiring in `helpers/misc/`

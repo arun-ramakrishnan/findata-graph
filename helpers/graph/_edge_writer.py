@@ -41,18 +41,22 @@ def apply_typed_edges(
         edges: Iterable of ``(source, target, properties, source_ref)``.
         edge_type: The ``graph_edges.edge_type`` value to set.
         symmetric: The ``graph_edges.symmetric`` flag (0 or 1).
-        conn: Reuse an existing SQLite connection. If None, opens a fresh one.
+        conn: Reuse an existing connection (sqlite3 or the house DuckDB
+            proxy). If None, opens a fresh one.
         dry_run: If True (default), no rows are written; the function still
             counts how many would be inserted (i.e. not already present).
 
     Returns:
         Number of rows actually inserted (``dry_run=False``) or that would be
-        inserted (``dry_run=True``). Rows skipped due to the
-        ``UNIQUE(source, target, edge_type)`` constraint are not counted.
+        inserted (``dry_run=True``). Rows skipped because the pair already
+        exists (or repeats inside this batch), and self-edges, are not counted.
 
-    Idempotent via the ``UNIQUE(source, target, edge_type)`` constraint, so
-    re-running is safe. ``dry_run=True`` (default) counts what would be
-    inserted without writing — the derive-* convention.
+    Idempotent per ``(source, target)`` pair for this ``edge_type`` — on
+    sqlite through the ``UNIQUE(source, target, edge_type)`` constraint, on
+    duckdb (no such constraint) through the in-memory pair set, which also
+    dedupes repeats inside one batch. Re-running is safe. ``dry_run=True``
+    (default) counts what would be inserted without writing — the derive-*
+    convention.
     """
     own_conn = conn is None
     if own_conn:
@@ -77,8 +81,17 @@ def apply_typed_edges(
         # Bundle U2: wrap the loop in `with conn:` for atomic commit/rollback.
         with conn:
             for source, target, props, source_ref in edges:
+                if source == target:
+                    # sqlite's CHECK (source != target) drops a self-edge under
+                    # OR IGNORE; the duckdb DDL carries no CHECK, so the guard
+                    # lives here for both.
+                    continue
                 if (source, target) in existing:
                     continue
+                # Register the pair NOW: a repeat later in this same batch must
+                # count and insert once. sqlite's UNIQUE triple would swallow
+                # the second row, the duckdb DDL has nothing to swallow it.
+                existing.add((source, target))
                 if dry_run:
                     inserted += 1
                     continue

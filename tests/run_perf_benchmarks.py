@@ -264,7 +264,12 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     # notes (frontmatter.newsletter.v1.json), ~+2s of jsonschema validation.
     # 10.0s since 2026-09-14: static_checks gained the S19 data-format AST
     # guards (zstd + Arrow-in-flight scans over the helper corpus).
-    ("static_checks", ["helpers/validators/static_checks.py"], 7.0),
+    # 14.0s since 2026-11-28 (SQL write-path arc): the doc/proposal corpus
+    # the check scans grew 4.79s (2026-11-25 battery, 37/39) -> 6.38 (loaded
+    # run 1) -> 7.08 (2026-11-28 clean solo battery, load1 0.80) — the 7.0
+    # budget tripped at 7.08 on corpus growth, not code. Quiet-box x2 house
+    # rule (7.08 x 2 = 14.2); the growth is monotonic, so no re-tighten.
+    ("static_checks", ["helpers/validators/static_checks.py"], 14.0),
     # 9.0 since 2026-10-01 (gate_wall_time_reclaim S3): --check verifies
     # every parquet table with a zstd roundtrip and the corpus has grown
     # past the 58-table assumption the 6.0 budget was sized against
@@ -432,6 +437,13 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     # right after the minutes-scale --compute legs (page-cache/scheduler
     # pressure). Headroom for that adjacency, no semantics change.
     ("shortest_path_bfs", ["tests/bench_shortest_path.py"], 12.0),
+    # 10.0s since 2026-11-28 (SQL write-path arc): quiet-box steady state
+    # sat AT the 5.0 budget with no code change — 5.00 exactly on the
+    # 2026-11-25 battery (37/39, its one budget fail), 5.30 on the
+    # 2026-11-28 clean solo battery (load1 0.80 start). Corpus-adjacent
+    # drift, quiet-box x2 house rule. The arc's jv-edge autocommit wrap
+    # was deliberately NOT applied here (first-run-only volume, 0 steady);
+    # see archive/database/sql_write_txn_autocommit.md S3.
     (
         "extract_relations",
         [
@@ -441,7 +453,7 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
             "findata/The_PlotLines",
             "--no-write-sidecar",
         ],
-        5.0,
+        10.0,
     ),
     (
         "derive_co_mentions",
@@ -500,16 +512,11 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     # outer budget guards the harness itself (10 projection loads + 10
     # batch solves on research.db — measured ~30-40s warm on a quiet box).
     ("ppr_edge_attribution", ["tests/bench_ppr_edge_attribution.py"], 90.0),
-    # L1 fold-kernel legs (rust_betweenness_kernel / rust_closeness_kernel,
-    # 2026-11-18): both lanes run twice on the live store (numpy vs Rust).
-    # The leg asserts its own parity epsilon (betweenness 1e-9 relative,
-    # closeness exact — distances are integers) and a 1.5x speedup floor.
-    # The proposals' >2x acceptance target was verified once on a quiet box
-    # (13.3x / 2.42x, recorded in the archived proposals); the leg's floor
-    # sits below it so a contended box does not fail a haltable timing gate.
-    # Budget 240 s = both lanes (numpy 51.8 s + 7.4 s dominate) plus the
-    # ~1.7x headroom the other live legs carry.
-    ("l1_kernels", ["tests/bench_l1_kernels.py"], 240.0),
+    # l1_kernels (rust_betweenness_kernel / rust_closeness_kernel) was retired
+    # with its bench: commit 1701a9794 (2026-11-26) deleted
+    # tests/bench_l1_kernels.py but left the leg registered here, so every
+    # perf run from then on carried a guaranteed FAIL(rc) at 0.02 s (masked
+    # as CONTENDED on a loaded box). Leg removed 2026-11-28.
     # quick_wins S1 guard (proposal #504, archived): stdlib json.dumps vs
     # jsonio.dumps (orjson) ratio floor 2.5x (measured 3.9-9.1x across the
     # five shapes + ledger row loop). A regression re-introducing stdlib
@@ -598,6 +605,18 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     #                   rewrite 0.27/0.28/0.28s. The leg prints both
     #                   shapes; the outer budget guards the slow one
     #                   (the rewrite is a sub-second smoke).
+    # Re-baselined 2026-11-28 (SQL perf arc): a bare executemany through
+    # the house proxy is ONE transaction now (db_engine.py
+    # TestExecutemanyBatchTransaction) — before, DuckDB auto-committed
+    # every row of the batch, one fsync per row at ~7 ms. Quiet box,
+    # 3 reps, executemany / Arrow rewrite / process wall / rss_peak:
+    #   db_engine_10k  4.85/4.79/4.77s · 0.23/0.23/0.22s · 5.42/5.34/
+    #                  5.32s · 174 MB  -> budget 12.0 (was 150.0)
+    #   db_engine_2k   1.00/0.98/0.96s · 0.21/0.22/0.22s · 1.53/1.55/
+    #                  1.50s · 168 MB  -> budget 4.0 (was 25.0)
+    # The leg still guards the in-transaction per-statement class (~0.48
+    # ms/row) against the set-based one; a regression back to per-row
+    # autocommit lands at ~70 s and must stay red.
     #   hyper_trails   0.94/0.87/0.94s (--sources 200, build_bipartite
     #                   from the live research store each invocation).
     #   context_pack   1.21/1.26/1.17s (INFY.NS read over the live
@@ -611,7 +630,7 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
             "--rows",
             "10000",
         ],
-        150.0,
+        12.0,
     ),
     (
         "db_engine_2k",
@@ -622,7 +641,7 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
             "--rows",
             "2000",
         ],
-        25.0,
+        4.0,
     ),
     (
         "hyper_trails",

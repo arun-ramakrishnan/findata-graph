@@ -343,3 +343,126 @@ class TestWithBlockTransactionSemantics:
             duck.execute("SELECT 1").fetchall()
         finally:
             duck.close()
+
+
+class TestExecutemanyBatchTransaction:
+    """A bare ``executemany`` is ONE transaction (2026-11-28 perf arc).
+
+    DuckDB auto-commits every statement outside a transaction, so a bulk
+    batch on a file store paid one durable commit per row (~5–6 ms/row
+    measured against ~0.8 ms/row inside a transaction) and a row failing
+    halfway left the rows before it written. Contract: outside a with-block
+    the batch is durable when the call returns, a failed batch writes
+    nothing, a caller's open transaction is joined (and is NOT aborted by
+    the probe that detects it), and the returned cursor still reports the
+    batch — not the COMMIT the proxy ran after it."""
+
+    SQL = "INSERT INTO entities (name, entity_type, ticker) VALUES (?, ?, ?)"
+    BATCH = [("F Ltd", "company", "F"), ("G Ltd", "company", "G")]
+
+    def _names(self, store):
+        fresh = connect_funnel(store)
+        try:
+            return {r[0] for r in fresh.execute("SELECT name FROM entities").fetchall()}
+        finally:
+            fresh.close()
+
+    @pytest.mark.parametrize("store", ["sqlite_store", "duckdb_store"])
+    def test_batch_then_commit_is_visible_to_another_connection(self, store, request):
+        """Both engines, the bulk-writer idiom: executemany + commit()."""
+        path = request.getfixturevalue(store)
+        con = connect_funnel(path)
+        try:
+            con.executemany(self.SQL, self.BATCH)
+            con.commit()
+            assert {"F Ltd", "G Ltd"} <= self._names(path)
+        finally:
+            con.close()
+
+    def test_bare_batch_is_durable_without_a_commit(self, duckdb_store):
+        """DuckDB only: the batch commits itself — a caller that forgets
+        commit() loses nothing (before: every row was already committed)."""
+        duck = connect_funnel(duckdb_store)
+        try:
+            duck.executemany(self.SQL, self.BATCH)
+            assert {"F Ltd", "G Ltd"} <= self._names(duckdb_store)
+        finally:
+            duck.close()
+
+    def test_failed_batch_writes_nothing(self, duckdb_store):
+        duck = connect_funnel(duckdb_store)
+        try:
+            with pytest.raises(duckdb.Error):
+                duck.executemany(
+                    self.SQL,
+                    [
+                        ("F Ltd", "company", "F"),
+                        ("A Ltd", "company", "dup"),
+                        ("G Ltd", "company", "G"),
+                    ],
+                )
+            names = self._names(duckdb_store)
+            assert "F Ltd" not in names, "the row before the failing one must not persist"
+            assert "G Ltd" not in names
+            # the conn is usable again
+            duck.execute("SELECT 1").fetchall()
+        finally:
+            duck.close()
+
+    def test_batch_joins_a_callers_manual_begin(self, duckdb_store):
+        """rename_entity / move_sector / migrate_to_graph_edges / rebuild_schema
+        open their transaction with ``conn.execute("BEGIN")`` — invisible to
+        the proxy's depth counter. The batch must join it and leave it open."""
+        duck = connect_funnel(duckdb_store)
+        try:
+            duck.execute("BEGIN")
+            duck.executemany(self.SQL, self.BATCH)
+            assert not {"F Ltd", "G Ltd"} & self._names(duckdb_store), (
+                "must not commit inside the caller's txn"
+            )
+            duck.execute("INSERT INTO entities (name, entity_type) VALUES ('H', 'company')")
+            duck.execute("ROLLBACK")
+            assert not {"F Ltd", "G Ltd", "H"} & self._names(duckdb_store), (
+                "the caller's rollback undoes the batch"
+            )
+        finally:
+            duck.close()
+
+    def test_batch_inside_a_with_block_is_the_callers_to_roll_back(self, duckdb_store):
+        duck = connect_funnel(duckdb_store)
+        try:
+            with pytest.raises(RuntimeError, match="boom"):
+                with duck:
+                    duck.executemany(self.SQL, self.BATCH)
+                    raise RuntimeError("boom")
+            assert not {"F Ltd", "G Ltd"} & self._names(duckdb_store)
+        finally:
+            duck.close()
+
+    def test_cursor_reports_the_batch_not_the_trailing_commit(self, duckdb_store, tmp_path):
+        """The raw connection keeps ONE result: after the proxy's COMMIT its
+        rowcount is -1 and its description is the COMMIT's. The batch's own
+        rowcount / columns / rows must survive on the returned cursor."""
+        duck = connect_funnel(duckdb_store)
+        raw = duckdb.connect(str(tmp_path / "raw.duckdb"))
+        try:
+            cur = duck.executemany(self.SQL, self.BATCH)
+            got = cur.fetchall()
+            raw.execute(ENTITIES_DDL)
+            raw.executemany(self.SQL, self.BATCH)
+            assert cur.rowcount == raw.rowcount
+            assert got and got[0].keys() == tuple(d[0] for d in raw.description)
+            assert [tuple(r) for r in got] == [tuple(r) for r in raw.fetchall()]
+            assert cur.fetchone() is None
+        finally:
+            raw.close()
+            duck.close()
+
+    def test_cursor_handle_reports_the_batch_too(self, duckdb_store):
+        duck = connect_funnel(duckdb_store)
+        try:
+            handle = duck.cursor().executemany(self.SQL, self.BATCH)
+            assert [d[0] for d in handle.description] == ["Count"]
+            assert handle.rowcount == len(self.BATCH)
+        finally:
+            duck.close()

@@ -14,7 +14,10 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+import duckdb
+import pytest
 
+from helpers.core.db_engine import connect_funnel  # noqa: E402
 from helpers.graph._edge_writer import apply_typed_edges  # noqa: E402
 from tests.schema import EDGES_MINIMAL, ENTITIES_MINIMAL  # noqa: E402
 
@@ -214,3 +217,89 @@ class TestApplyTypedEdges:
             assert n == 0
         finally:
             conn.close()
+
+
+# ── engine parity ────────────────────────────────────────────────────────────
+# sqlite gets two guarantees from the graph_edges DDL: UNIQUE(source, target,
+# edge_type) and CHECK (source != target). The canonical duckdb DDL
+# (schema/duckdb/research.sql) carries neither, so there the writer is the
+# only thing that keeps a repeated pair or a self-edge out of the table. The
+# mirror below copies that shape (no UNIQUE, no CHECK).
+
+_DUCKDB_GRAPH_EDGES_DDL = (
+    "CREATE SEQUENCE graph_edges_id_seq; "
+    "CREATE TABLE graph_edges(id BIGINT DEFAULT(nextval('graph_edges_id_seq')), "
+    '"source" VARCHAR NOT NULL, "target" VARCHAR NOT NULL, edge_type VARCHAR NOT NULL, '
+    "weight DOUBLE DEFAULT(1.0) NOT NULL, properties VARIANT DEFAULT('{}') NOT NULL, "
+    "valid_from DATE, valid_to DATE, source_ref VARCHAR NOT NULL, "
+    '"symmetric" BIGINT DEFAULT(0) NOT NULL, '
+    "created_at TIMESTAMP DEFAULT(CURRENT_TIMESTAMP) NOT NULL, "
+    "agent_id VARCHAR, source_tier VARCHAR, PRIMARY KEY(id))"
+)
+
+
+def _typed_store(tmp_path: Path, engine: str) -> Path:
+    if engine == "sqlite":
+        db = tmp_path / "typed.db"
+        conn = sqlite3.connect(db)
+        conn.executescript("".join([ENTITIES_MINIMAL, EDGES_MINIMAL]))
+        conn.executemany(
+            "INSERT INTO entities (name, entity_type) VALUES (?, ?)",
+            [("A", "company"), ("B", "company"), ("C", "company")],
+        )
+        conn.commit()
+        conn.close()
+        return db
+    path = tmp_path / "typed.duckdb"
+    con = duckdb.connect(str(path))
+    con.execute(_DUCKDB_GRAPH_EDGES_DDL)
+    con.close()
+    return path
+
+
+def _open(path: Path, engine: str):
+    return connect_funnel(path) if engine == "duckdb" else sqlite3.connect(path)
+
+
+@pytest.mark.parametrize("engine", ["sqlite", "duckdb"])
+class TestEngineParity:
+    def test_repeat_pair_inside_one_batch_inserts_once(self, tmp_path, engine):
+        con = _open(_typed_store(tmp_path, engine), engine)
+        try:
+            edges = [
+                ("A", "B", {"k": "v1"}, "ref1"),
+                ("A", "B", {"k": "v2"}, "ref2"),  # same pair, later in the batch
+                ("B", "C", {"k": "v3"}, "ref3"),
+            ]
+            would = apply_typed_edges(
+                edges, edge_type="exposed_to", symmetric=0, conn=con, dry_run=True
+            )
+            assert would == 2  # dry-run counts the repeat once, like apply
+            n = apply_typed_edges(
+                edges, edge_type="exposed_to", symmetric=0, conn=con, dry_run=False
+            )
+            assert n == 2
+            rows = con.execute(
+                "SELECT source, target FROM graph_edges ORDER BY source, target"
+            ).fetchall()
+            assert [tuple(r) for r in rows] == [("A", "B"), ("B", "C")]
+        finally:
+            con.close()
+
+    def test_self_edge_never_written(self, tmp_path, engine):
+        con = _open(_typed_store(tmp_path, engine), engine)
+        try:
+            n = apply_typed_edges(
+                [("A", "A", {}, "ref1"), ("A", "B", {}, "ref2")],
+                edge_type="exposed_to",
+                symmetric=0,
+                conn=con,
+                dry_run=False,
+            )
+            assert n == 1
+            count = con.execute(
+                "SELECT COUNT(*) FROM graph_edges WHERE source = target"
+            ).fetchone()[0]
+            assert count == 0
+        finally:
+            con.close()

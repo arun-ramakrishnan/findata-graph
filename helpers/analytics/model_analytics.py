@@ -1924,6 +1924,11 @@ def main() -> None:
                         [s, started, str(exc)[:200]],
                     )
                     print(f"  FAILED {s}: {exc}", file=sys.stderr)
+                    # Error row lands (autocommit), then the run fails —
+                    # parity with agent_traces.load: a dead loader must not
+                    # exit 0 (the old swallow let a failed source look ok,
+                    # skipped the backup refresh, and still passed the lane).
+                    raise
             load_ok = True
         else:
             report(

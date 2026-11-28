@@ -48,7 +48,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 import duckdb  # noqa: E402
-from helpers.core.duckdb_shared import memory_cap_config  # noqa: E402
+from helpers.core.duckdb_shared import memory_cap_config, write_txn  # noqa: E402
 
 DB = REPO / "memory" / "data" / "sources.duckdb"
 DATA_DIR = DB.parent
@@ -297,30 +297,35 @@ def fold(
                 "SELECT index_name, symbol, CAST(as_of AS VARCHAR) FROM index_constituents"
             ).fetchall()
         }
-    for b in batches:
-        for r in b.rows:
-            key = (b.index_name, r["symbol"], b.as_of)
-            if key in existing:
-                continue
-            con.execute(
-                "INSERT INTO index_constituents "
-                "(index_name, index_slug, asset_class, symbol, isin, company_name,"
-                " industry, series, as_of, fetched_at) "
-                "VALUES (?, ?, 'equity', ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    b.index_name,
-                    b.index_slug,
-                    r["symbol"],
-                    r["isin"],
-                    r["company_name"],
-                    r["industry"],
-                    r["series"],
-                    b.as_of,
-                    run_date,
-                ),
-            )
-            existing.add(key)
-            stats["inserted"] += 1
+    # One transaction for the apply pass (write_txn): steady-state runs fold
+    # a handful of constituents, but a full re-fold replays the ~14k-row
+    # table — per-row autocommit is one fsync per statement there — and a
+    # mid-batch failure must not leave a partial fold behind.
+    with write_txn(con):
+        for b in batches:
+            for r in b.rows:
+                key = (b.index_name, r["symbol"], b.as_of)
+                if key in existing:
+                    continue
+                con.execute(
+                    "INSERT INTO index_constituents "
+                    "(index_name, index_slug, asset_class, symbol, isin, company_name,"
+                    " industry, series, as_of, fetched_at) "
+                    "VALUES (?, ?, 'equity', ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        b.index_name,
+                        b.index_slug,
+                        r["symbol"],
+                        r["isin"],
+                        r["company_name"],
+                        r["industry"],
+                        r["series"],
+                        b.as_of,
+                        run_date,
+                    ),
+                )
+                existing.add(key)
+                stats["inserted"] += 1
     return stats
 
 

@@ -1,6 +1,9 @@
+import dataclasses
 import sqlite3
+from typing import cast
 
 import duckdb
+import pytest
 
 from helpers.maintenance import fold_identifiers as fold
 from helpers.misc.backfill_identifiers import ensure_schema
@@ -266,5 +269,37 @@ def test_persist_figi_instruments_keeps_metadata(tmp_path):
             "select ticker, name, market_sector, security_type, share_class_figi "
             "from figi_instruments where figi='BBG000B9XRY4'"
         ).fetchone() == ("AAPL", "APPLE INC", "Equity", "Common Stock", "BBG001S5N8V8")
+    finally:
+        con.close()
+
+
+def test_persist_figi_instruments_failed_batch_writes_nothing(tmp_path):
+    """DDL + rows are ONE transaction: a record the engine rejects must not
+    leave the records before it in the batch written."""
+    db = tmp_path / "sources.duckdb"
+    keep = fold.FigiRecord(
+        figi="BBG000B9XRY4",
+        ticker="AAPL",
+        name="APPLE INC",
+        exch_code="US",
+        market_sector="Equity",
+        security_type="Common Stock",
+        share_class_figi="BBG001S5N8V8",
+        composite_figi="BBG000B9XRY4",
+    )
+    assert fold.persist_figi_instruments([keep], path=db) == 1
+    batch = [
+        dataclasses.replace(keep, figi="BBG000B9XRZ4", ticker="MSFT", name="MICROSOFT CORP"),
+        dataclasses.replace(
+            keep, figi="BBG000B9XRY5", ticker="BAD", name=cast(str, {"not", "a string"})
+        ),
+    ]
+    with pytest.raises(duckdb.Error, match="Unable to transform python value"):
+        fold.persist_figi_instruments(batch, path=db)
+    con = duckdb.connect(str(db))
+    try:
+        assert con.execute("select ticker from figi_instruments order by ticker").fetchall() == [
+            ("AAPL",)
+        ]
     finally:
         con.close()

@@ -12,6 +12,7 @@ import json
 import os
 import socket
 
+import duckdb
 import pytest
 
 from helpers.core import duckdb_shared as ds
@@ -236,3 +237,66 @@ class TestMemoryCapThreads:
         assert "threads" not in ds.memory_cap_config()["config"]
         monkeypatch.setenv("FINDATA_DUCKDB_THREADS", "-2")
         assert "threads" not in ds.memory_cap_config()["config"]
+
+
+class TestWriteTxn:
+    """write_txn: ONE transaction around a raw duckdb.connect writer. The
+    house proxy batches on its own; a raw connection auto-commits every
+    statement, which is one fsync per row inside an executemany."""
+
+    DDL = "CREATE TABLE t (name VARCHAR)"
+
+    @staticmethod
+    def _names(db) -> list[str]:
+        con = duckdb.connect(str(db), read_only=True)
+        try:
+            return [r[0] for r in con.execute("SELECT name FROM t ORDER BY name").fetchall()]
+        finally:
+            con.close()
+
+    def test_clean_exit_commits(self, tmp_path) -> None:
+        db = tmp_path / "w.duckdb"
+        con = duckdb.connect(str(db), **ds.memory_cap_config())
+        try:
+            with ds.write_txn(con):
+                con.execute(self.DDL)
+                con.executemany("INSERT INTO t VALUES (?)", [("A Ltd",), ("B Ltd",)])
+        finally:
+            con.close()
+        assert self._names(db) == ["A Ltd", "B Ltd"]
+
+    def test_exception_rolls_back_everything_and_propagates(self, tmp_path) -> None:
+        db = tmp_path / "w.duckdb"
+        con = duckdb.connect(str(db), **ds.memory_cap_config())
+        try:
+            with ds.write_txn(con):
+                con.execute(self.DDL)
+                con.execute("INSERT INTO t VALUES ('A Ltd')")
+            with pytest.raises(RuntimeError, match="boom"):
+                with ds.write_txn(con):
+                    con.execute("DELETE FROM t")
+                    con.execute("INSERT INTO t VALUES ('B Ltd')")
+                    raise RuntimeError("boom")
+            # the same connection still transacts after the rollback
+            with ds.write_txn(con):
+                con.execute("INSERT INTO t VALUES ('C Ltd')")
+        finally:
+            con.close()
+        assert self._names(db) == ["A Ltd", "C Ltd"]
+
+    def test_nested_block_fails_loudly_and_leaves_nothing_half_committed(self, tmp_path) -> None:
+        """Not reentrant: duckdb refuses a second BEGIN and aborts the outer
+        transaction, so a nested block can never look like it joined."""
+        con = duckdb.connect(str(tmp_path / "w.duckdb"), **ds.memory_cap_config())
+        try:
+            with ds.write_txn(con):
+                con.execute(self.DDL)
+            with pytest.raises(duckdb.TransactionException, match="within a transaction"):
+                with ds.write_txn(con):
+                    con.execute("INSERT INTO t VALUES ('A Ltd')")
+                    with ds.write_txn(con):
+                        con.execute("INSERT INTO t VALUES ('B Ltd')")
+            con.execute("CREATE TABLE probe (n INT)")  # connection still usable
+        finally:
+            con.close()
+        assert self._names(tmp_path / "w.duckdb") == []

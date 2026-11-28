@@ -158,6 +158,34 @@ def test_seed_stubs_dedupe_and_skip_short():
     assert made2 == []  # insert-or-ignore dedupe
 
 
+def test_seed_stubs_skips_duckdb_constraint_rejection():
+    """The DuckDB research store raises duckdb.ConstraintException for the
+    violations INSERT OR IGNORE does not cover — the skip-to-worklist
+    contract must hold there too (the handler used to catch only
+    sqlite3.IntegrityError, which never fires on the live path)."""
+
+    class _DeadCur:
+        rowcount = 0
+
+        def execute(self, sql, *args):
+            if sql.lstrip().lower().startswith("insert"):
+                raise duckdb.ConstraintException("CHECK violation")
+            return self
+
+        def fetchone(self):
+            return None
+
+    class _FakeCon:
+        def cursor(self):
+            return _DeadCur()
+
+        def commit(self):
+            pass
+
+    rows = [{"exchange": "LSE", "symbol": "AZN", "name": "AstraZeneca plc", "segment": "ftse100"}]
+    assert xs.seed_stubs(rows, apply=True, con=_FakeCon()) == []
+
+
 def test_write_worklist(tmp_path, monkeypatch):
     monkeypatch.setattr(xs, "WORKLIST", tmp_path / "wl.csv")
     xs.write_worklist(

@@ -81,6 +81,7 @@ if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
 from helpers.core.db import connect  # noqa: E402  # needs the shim above
+from helpers.core.db_engine import is_duckdb_conn  # noqa: E402  # needs the shim above
 from helpers.core.forkmap import fork_map  # noqa: E402  # needs the shim above
 from helpers.graph.edge_projection import edge_rows as _edge_rows  # noqa: E402
 
@@ -1038,6 +1039,28 @@ def ppr_pair_asymmetry(
     }
 
 
+_PPR_UPSERT_ROW_SQL = (
+    "INSERT INTO ppr_results(seed, entity, score, alpha, computed_at) "
+    "VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP) "
+    "ON CONFLICT(seed, entity) DO UPDATE SET "
+    "score = excluded.score, alpha = excluded.alpha, "
+    "computed_at = excluded.computed_at "
+    "WHERE score != excluded.score OR alpha != excluded.alpha"
+)
+#: DuckDB form: one statement, list params UNNESTed (the proxy has no
+#: ``register()``). ``CURRENT_TIMESTAMP`` lives in the SELECT list on purpose
+#: — see ``write_ppr_results``.
+_PPR_UPSERT_SET_SQL = (
+    "INSERT INTO ppr_results(seed, entity, score, alpha, computed_at) "
+    "SELECT ?, e, s, ?, CURRENT_TIMESTAMP FROM ("
+    "SELECT UNNEST(?::VARCHAR[]) AS e, UNNEST(?::DOUBLE[]) AS s) x "
+    "ON CONFLICT(seed, entity) DO UPDATE SET "
+    "score = excluded.score, alpha = excluded.alpha, "
+    "computed_at = excluded.computed_at "
+    "WHERE score != excluded.score OR alpha != excluded.alpha"
+)
+
+
 def write_ppr_results(
     conn: Any,
     seed: str,
@@ -1060,26 +1083,42 @@ def write_ppr_results(
     even though no fresh computation could produce them; the same drift
     class ``write_analytics`` S3 solved with ``replace_population``).
 
-    Row-by-row loop, no executemany — same deliberate posture as
-    ``algorithms.write_analytics`` (measured slower on the live graph).
+    ``computed_at`` is stamped in the VALUES / SELECT list and copied from
+    ``excluded`` in the SET list — never written as a bare CURRENT_TIMESTAMP
+    inside ``DO UPDATE SET``: DuckDB 2.0 binds that as a column reference
+    (``BinderException: Table "ppr_results" does not have a column named
+    "CURRENT_TIMESTAMP"``), so the pre-2026-11-28 statement could not write a
+    single row on the canonical engine and only SQLite-only tests reached
+    the function. Same shape as the ``embeddings.py`` upsert.
+
+    SQLite keeps the row-by-row loop; DuckDB writes ONE set-based
+    statement (the ``algorithms.write_analytics`` batch shape — no
+    ``executemany``, which re-binds per row). Measured 2026-11-28 on a
+    scratch copy of the live table through the house proxy (500 rows,
+    3 reps): per-row upsert 2.8–3.6 ms/row, set-based 0.02–0.03 ms/row
+    (128–145x fresh, 66–110x on changed scores), row/score parity exact.
     Reruns overwrite the same (seed, entity) slots via the PK, not
     append: a ``--all-ppr-top50`` rerun stays at 5,000 rows, it does
     not grow to 10,000.
     """
+    entities = list(payload)
     with conn:
         if replace:
             conn.execute("DELETE FROM ppr_results WHERE seed = ?", (seed,))
-        for entity, score in payload.items():
-            conn.execute(
-                "INSERT INTO ppr_results(seed, entity, score, alpha) "
-                "VALUES (?, ?, ?, ?) "
-                "ON CONFLICT(seed, entity) DO UPDATE SET "
-                "score = excluded.score, alpha = excluded.alpha, "
-                "computed_at = CURRENT_TIMESTAMP "
-                "WHERE score != excluded.score OR alpha != excluded.alpha",
-                (seed, entity, float(score), float(alpha)),
-            )
-    return len(payload)
+        if entities:
+            alpha_f = float(alpha)
+            if is_duckdb_conn(conn):
+                conn.execute(
+                    _PPR_UPSERT_SET_SQL,
+                    (seed, alpha_f, entities, [float(payload[e]) for e in entities]),
+                )
+            else:
+                for entity in entities:
+                    conn.execute(
+                        _PPR_UPSERT_ROW_SQL,
+                        (seed, entity, float(payload[entity]), alpha_f),
+                    )
+    return len(entities)
 
 
 def _assert_scipy_lane(lane: str) -> None:

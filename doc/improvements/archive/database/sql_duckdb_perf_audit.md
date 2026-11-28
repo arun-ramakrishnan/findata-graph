@@ -526,3 +526,31 @@ two of the locked rules:
 Unlock gates remain CLOSED: the fix is a writer callsite algorithm change
 with parity + targeted tests, not a substrate or knob change; rules 1–6
 are untouched by this evidence.
+
+## Addendum (2026-11-28): write-path transaction discipline executed
+
+The write-path half of this audit's recommendations executed under the
+user's arc go; the full record (perf tables, mutation proofs, decision
+matrix) lives in the archived proposal (completed.md #577)
+`doc/improvements/archive/database/sql_write_txn_autocommit.md`. Headline:
+
+- **`write_txn`** (`helpers/core/duckdb_shared.py`) — one BEGIN/COMMIT/
+  ROLLBACK context manager for raw `duckdb.connect` bulk writers; the three
+  `sources.duckdb` writers wrapped: bhavcopy persist_sample 20k rows
+  189.4 s → 67.4 s (2.8x, plus set-based dedupe insert), figi instruments
+  9.6 s → 3.5 s (2.7x), mca_cin 5.5 s → 0.28 s (~19x). Mutation proof 8/8.
+- **`_DuckDBConn.executemany`** — a bare batch is now ONE transaction
+  (rollback on failure, results pinned before COMMIT); 10k-row bench
+  71.9 s → 4.8 s, gate budgets re-baselined 150→12 s and 25→4 s.
+  Mutation proof 5/5.
+- **Recurring >=1k-statement autocommit sites wrapped** (census 75 rows
+  triaged): vec_search mirror (≤19,390), exchange_sync _fold_one
+  (≤52,560), index_sync fold (≤14,210), ingest_nse_xbrl apply_rows
+  (10²–10³), harvest Store.commit (10¹–10³). First-run-only spikes
+  (extract_relations jv edges, seed_nic2008) deliberately left unwrapped.
+- **Two triage-found bugs fixed**: seed_stubs caught only
+  sqlite3.IntegrityError (never fires on the DuckDB proxy) — now
+  engine-neutral; model_analytics load CLI swallowed loader failures —
+  now re-raises after the load_log error row (agent_traces parity).
+- Rules 1–6 untouched: these are writer callsite changes with parity
+  tests; no knob changes, no substrate changes.

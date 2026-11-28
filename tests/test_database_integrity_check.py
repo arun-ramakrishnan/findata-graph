@@ -15,6 +15,8 @@ schema does not create — so each test builds a small DB in tmp_path with
 the production `events` DDL and seeds the specific defect under test.
 """
 
+import inspect
+import re
 import sqlite3
 import subprocess
 import sys
@@ -23,6 +25,7 @@ from pathlib import Path
 
 import pytest
 
+from helpers.core.db import connect  # noqa: E402
 from helpers.misc.database_integrity_check import DatabaseIntegrityChecker  # noqa: E402
 from helpers.maintenance.migrate_to_graph_edges import (  # noqa: E402
     COMPANY_METRICS_RULED_VIEW_DDL,
@@ -564,6 +567,85 @@ class TestOrphanCompanies:
             result = checker.check_orphan_companies()
             assert result["orphan_companies"] == 1
             assert result["errors"] == 1
+
+    # --- exemption classes on the live predicate shape (incidence store) ---
+    #
+    # 2026-11-28 perf fix: the relation-homed exemption is two equality
+    # EXISTS joined by OR. The disjunctive single-EXISTS form returned the
+    # same numbers but cost 9.6 s per statement on the live DuckDB store, so
+    # these tests pin SEMANTICS only (both engines, both disjuncts); the
+    # shape pin below the class guards the speed.
+    _ORPHAN_CLASSES = (
+        # name, file_path, ticker, counted_as_orphan
+        ("Note Orphan", "findata/Companies/X/Note_Orphan.md", None, True),
+        ("Note Ticker", "findata/Companies/X/Note_Ticker.md", "NTX.NS", True),
+        ("Listed Co", None, "LST.NS", False),  # D19 listings intake
+        ("Rel Homed", None, None, False),  # VIGIL relation-homed
+        ("Junk Co", None, None, True),  # pathless, tickerless, edgeless
+        ("Sector Homed", None, None, False),  # sector hyperedge incidence
+    )
+
+    @pytest.mark.parametrize("endpoint", ["source", "target"])
+    @pytest.mark.parametrize("engine", ["sqlite", "duckdb"])
+    def test_exemption_classes(self, tmp_path, engine, endpoint):
+        path = tmp_path / ("check.db" if engine == "sqlite" else "check.duckdb")
+        conn = connect(str(path))
+        for ddl in (
+            ENTITIES_DDL,
+            "CREATE TABLE hyper_edges (id INTEGER PRIMARY KEY, edge_type TEXT NOT NULL)",
+            "CREATE TABLE hyper_incidences (edge_id INTEGER, entity_name TEXT)",
+            GRAPH_EDGES_DDL,
+            "CREATE VIEW relations AS "
+            "SELECT source, target, edge_type AS relation_type FROM graph_edges",
+        ):
+            conn.execute(ddl)
+        conn.executemany(
+            "INSERT INTO entities (name, entity_type, file_path, ticker) VALUES (?, 'company', ?, ?)",
+            [(name, fp, tk) for name, fp, tk, _ in self._ORPHAN_CLASSES],
+        )
+        conn.execute("INSERT INTO hyper_edges VALUES (1, 'sector')")
+        conn.execute("INSERT INTO hyper_incidences VALUES (1, 'Sector Homed')")
+        conn.execute("INSERT INTO entities (name, entity_type) VALUES ('Some Org', 'organization')")
+        # The relation-homed company's only edge has a NON-company on the
+        # other side (no other class becomes an endpoint), and it sits on
+        # one side only — each parametrization exercises a different disjunct.
+        pair = ("Rel Homed", "Some Org") if endpoint == "source" else ("Some Org", "Rel Homed")
+        conn.execute(
+            "INSERT INTO graph_edges VALUES (?, ?, 'supplier_to', NULL, NULL, '{}')",
+            (*pair,),
+        )
+        conn.commit()
+        conn.close()
+        checker = DatabaseIntegrityChecker(db_path=str(path), base_path=str(tmp_path))
+        try:
+            result = checker.check_orphan_companies()
+        finally:
+            checker.close()
+        expected = sum(1 for c in self._ORPHAN_CLASSES if c[3])
+        assert result == {
+            "total_companies": len(self._ORPHAN_CLASSES),
+            "orphan_companies": expected,
+            "errors": expected,
+        }
+
+
+def test_orphan_predicate_is_not_a_disjunctive_correlation():
+    """Shape pin for the 2026-11-28 perf fix.
+
+    ``EXISTS (... r.source = e.name OR r.target = e.name)`` returns the right
+    numbers but DuckDB cannot decorrelate it: 9.6 s per statement on the live
+    store vs ~40 ms for two equality EXISTS joined by OR. Both carriers — the
+    checker and the purge tool's copy of the predicate — keep the split form.
+    """
+    import helpers.maintenance.purge_stranded_companies as purge_mod
+
+    checker_src = inspect.getsource(DatabaseIntegrityChecker.check_orphan_companies)
+    checker_code = "\n".join(
+        line for line in checker_src.splitlines() if not line.lstrip().startswith("#")
+    )
+    for text in (checker_code, purge_mod._ORPHAN_PREDICATE):
+        assert "OR EXISTS (" in text
+        assert re.search(r"OR\s+r\.target\s*=", text) is None
 
 
 # ---------------------------------------------------------------------------

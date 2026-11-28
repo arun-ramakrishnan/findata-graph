@@ -4,13 +4,16 @@
 Measures the two write shapes the DuckDB cutover made hot:
 
 1. executemany row inserts through the house ``_DuckDBConn`` proxy
-   (the pre-set-based per-row cost class);
+   (the in-transaction per-statement cost class — one transaction per
+   batch since 2026-11-28; before that DuckDB auto-committed every row,
+   one fsync per row at ~7 ms);
 2. the full-table rewrite used by the corpus-cache fix: DROP/CREATE
    + one INSERT .. SELECT from a registered Arrow relation.
 
 Runs against a scratch DuckDB file (``{scratch}``), not the live
 stores. Not wired into ``make perf`` by source — registered as a
-``BENCHMARKS`` leg with a quiet-box baseline x2 budget.
+``BENCHMARKS`` leg with a quiet-box baseline x2 budget. Prints each
+shape's seconds; the process rss_peak comes from the harness.
 """
 
 from __future__ import annotations

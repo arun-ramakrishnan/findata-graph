@@ -38,6 +38,13 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
+- *(archived 2026-11-28)* — `sql_write_txn_autocommit` (database/, filed +
+  executed 2026-11-28, completed.md #577 — write-path transaction
+  discipline: `write_txn` for raw DuckDB bulk writers,
+  `_DuckDBConn.executemany` one-batch atomicity, the recurring >=1k-statement
+  per-row autocommit wraps, two triage-found bug fixes, clean 38-leg battery
+  record + budget bumps).
+
 - `company_composite_query.md` — filed 2026-11-27; read-only composite
   company analytics helper taking one query string (company name,
   sector/super_sector, ticker, ISIN or FIGI) with `snapshot`/`group`/`bulk`

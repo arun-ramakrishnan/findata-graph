@@ -42,7 +42,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 import duckdb  # noqa: E402
-from helpers.core.duckdb_shared import memory_cap_config  # noqa: E402
+from helpers.core.duckdb_shared import memory_cap_config, write_txn  # noqa: E402
 from helpers.core import jsonio  # noqa: E402  (orjson parse cutover; dumps stay stdlib per db_scaling_tuning §6.3 criteria)
 from helpers.core.db import connect  # noqa: E402  (post-bootstrap: entry point, lazy-import convention)
 from helpers.misc.duckdb_lock import connect_with_lock_retry  # noqa: E402  (post-bootstrap)
@@ -797,21 +797,26 @@ def _fold_one(
     new_rows = [r for r in rows if (r["exchange"], r["symbol"], r["segment"]) not in store_keys]
     gone = sorted(store_keys - fetched)
     if apply and new_rows:
-        for r in new_rows:
-            con.execute(
-                "insert into exchange_listings (isin, name, industry, asset_type,"
-                " exchange, segment, symbol, fetched_at) values (?,?,?,?,?,?,?,?)",
-                [
-                    r.get("isin"),
-                    r.get("name"),
-                    r.get("industry"),
-                    r.get("asset_type", "equity"),
-                    r["exchange"],
-                    r["segment"],
-                    r["symbol"],
-                    run_date,
-                ],
-            )
+        # One transaction for the batch (write_txn): steady-state runs fold
+        # a handful of rows, but a full re-fold replays the ~52k-row table —
+        # per-row autocommit costs one fsync per statement there — and a
+        # mid-batch failure must not leave a partial fold behind.
+        with write_txn(con):
+            for r in new_rows:
+                con.execute(
+                    "insert into exchange_listings (isin, name, industry, asset_type,"
+                    " exchange, segment, symbol, fetched_at) values (?,?,?,?,?,?,?,?)",
+                    [
+                        r.get("isin"),
+                        r.get("name"),
+                        r.get("industry"),
+                        r.get("asset_type", "equity"),
+                        r["exchange"],
+                        r["segment"],
+                        r["symbol"],
+                        run_date,
+                    ],
+                )
     return new_rows, [{"exchange": e, "symbol": s, "segment": g} for e, s, g in gone]
 
 
@@ -819,7 +824,9 @@ def seed_stubs(
     new_rows: list[Row], apply: bool, con: sqlite3.Connection | None = None
 ) -> list[tuple[str, str]]:
     """D14 seeder (promoted): CHECK-safe entity stubs, INSERT OR IGNORE.
-    Rejects (CHECK/normalization) are skipped to the worklist, not fatal."""
+    Rejects (CHECK/normalization) are skipped to the worklist, not fatal —
+    the sqlite-legacy engine raises sqlite3.IntegrityError, the DuckDB
+    research store duckdb.ConstraintException; both are caught below."""
     made: list[tuple[str, str]] = []
     if not new_rows:
         return made
@@ -861,7 +868,12 @@ def seed_stubs(
             )
             if cur.rowcount:
                 made.append((nm, r.get("ticker") or r["symbol"]))
-        except sqlite3.IntegrityError:
+        except sqlite3.IntegrityError, duckdb.ConstraintException:
+            # The canonical research store is the DuckDB proxy: INSERT OR
+            # IGNORE swallows UNIQUE conflicts, but a CHECK violation raises
+            # duckdb.ConstraintException — sqlite3.IntegrityError alone
+            # never fired on the live path, turning a "skipped to worklist"
+            # rejection into a fatal run. Engine-neutral catch (2026-11-28).
             continue
     con.commit()
     if own:

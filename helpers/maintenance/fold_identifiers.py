@@ -20,7 +20,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import duckdb  # noqa: E402  (after the REPO_ROOT sys.path insert, house pattern)
-from helpers.core.duckdb_shared import memory_cap_config  # noqa: E402
+from helpers.core.duckdb_shared import memory_cap_config, write_txn  # noqa: E402
 from helpers.core import jsonio  # noqa: E402  (orjson parse cutover; dumps stay stdlib per db_scaling_tuning §6.3 criteria)
 from helpers.core.vocab import RESOLUTION_STATUS_VALUES, sql_in  # noqa: E402
 
@@ -607,29 +607,29 @@ def persist_figi_instruments(records: list[FigiRecord], path: Path = SOURCES_DB)
 
     con = duckdb.connect(str(path), **memory_cap_config())
     try:
-        con.execute(FIGI_INSTRUMENTS_DDL)
-        now = utc_now()
-        con.executemany(
-            "INSERT OR REPLACE INTO figi_instruments "
-            "(figi, ticker, name, exch_code, market_sector, security_type, "
-            "share_class_figi, composite_figi, fetched_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [
-                (
-                    r.figi,
-                    r.ticker,
-                    r.name,
-                    r.exch_code,
-                    r.market_sector,
-                    r.security_type,
-                    r.share_class_figi,
-                    r.composite_figi,
-                    now,
-                )
-                for r in records
-            ],
-        )
-        con.commit()
+        with write_txn(con):
+            con.execute(FIGI_INSTRUMENTS_DDL)
+            now = utc_now()
+            con.executemany(
+                "INSERT OR REPLACE INTO figi_instruments "
+                "(figi, ticker, name, exch_code, market_sector, security_type, "
+                "share_class_figi, composite_figi, fetched_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        r.figi,
+                        r.ticker,
+                        r.name,
+                        r.exch_code,
+                        r.market_sector,
+                        r.security_type,
+                        r.share_class_figi,
+                        r.composite_figi,
+                        now,
+                    )
+                    for r in records
+                ],
+            )
     finally:
         con.close()
     return len(records)

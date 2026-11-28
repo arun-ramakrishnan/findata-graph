@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date
 
 import duckdb
+import pytest
 
 from helpers.maintenance import bhavcopy_repin as br
 
@@ -94,5 +95,111 @@ def test_persist_sample_upserts_daily_rows(tmp_path) -> None:
         assert con.execute(
             "select series, quarter, source from bhavcopy_sample where ticker='500325.BO'"
         ).fetchone() == ("A", "2026-Q3", "bse_bhavcopy")
+    finally:
+        con.close()
+
+
+def test_persist_sample_failed_batch_writes_nothing(tmp_path) -> None:
+    """DDL + rows are ONE transaction: a row the engine rejects must not
+    leave the rows before it in the batch written."""
+    db = tmp_path / "sources.duckdb"
+
+    def row(trade_date: str, symbol: str) -> dict:
+        return {
+            "exchange": "NSE",
+            "trade_date": trade_date,
+            "symbol": symbol,
+            "ticker": f"{symbol}.NS",
+            "isin": "",
+            "name": "",
+            "series": "EQ",
+        }
+
+    kept = [{"month": "2026-09", "rows": {"NSE": [row("2026-09-30", "RELIANCE")]}}]
+    assert br.persist_sample(kept, "2026-Q3", path=db) == 1
+    batch = [
+        {
+            "month": "2026-10",
+            "rows": {
+                "NSE": [
+                    row("2026-10-01", "TCS"),
+                    row("not-a-date", "INFY"),
+                    row("2026-10-02", "WIPRO"),
+                ]
+            },
+        }
+    ]
+    with pytest.raises(duckdb.Error, match="not-a-date"):
+        br.persist_sample(batch, "2026-Q3", path=db)
+    con = duckdb.connect(str(db))
+    try:
+        assert con.execute("select ticker, trade_date from bhavcopy_sample").fetchall() == [
+            ("RELIANCE.NS", date(2026, 9, 30))
+        ]
+    finally:
+        con.close()
+
+
+def test_persist_sample_failed_first_write_leaves_no_table(tmp_path) -> None:
+    """DDL + rows are ONE transaction: a failed FIRST write must not leave a
+    brand-new empty bhavcopy_sample standing — a consumer that treats
+    table-exists as sample-exists would misread it as 'no listings'."""
+    db = tmp_path / "sources.duckdb"
+    batch = [
+        {
+            "month": "2026-09",
+            "rows": {
+                "NSE": [
+                    {
+                        "exchange": "NSE",
+                        "trade_date": "not-a-date",
+                        "symbol": "RELIANCE",
+                        "ticker": "RELIANCE.NS",
+                        "isin": "",
+                        "name": "",
+                        "series": "EQ",
+                    }
+                ]
+            },
+        }
+    ]
+    with pytest.raises(duckdb.Error, match="not-a-date"):
+        br.persist_sample(batch, "2026-Q3", path=db)
+    con = duckdb.connect(str(db))
+    try:
+        assert (
+            con.execute(
+                "select count(*) from duckdb_tables() where table_name = 'bhavcopy_sample'"
+            ).fetchone()[0]
+            == 0
+        )
+    finally:
+        con.close()
+
+
+def test_persist_sample_repeated_key_keeps_the_last_row(tmp_path) -> None:
+    """A key repeated inside one batch resolves as the row-at-a-time upsert
+    did: the later row wins (one set-based INSERT OR REPLACE keeps the first)."""
+    db = tmp_path / "sources.duckdb"
+
+    def staged(name: str) -> list[dict]:
+        row = {
+            "exchange": "NSE",
+            "trade_date": "2026-09-30",
+            "symbol": "RELIANCE",
+            "ticker": "RELIANCE.NS",
+            "isin": "",
+            "name": name,
+            "series": "EQ",
+        }
+        return [{"month": "2026-09", "rows": {"NSE": [row]}}]
+
+    assert br.persist_sample(staged("first") + staged("second"), "2026-Q3", path=db) == 2
+    con = duckdb.connect(str(db))
+    try:
+        assert con.execute("select count(*), min(name) from bhavcopy_sample").fetchone() == (
+            1,
+            "second",
+        )
     finally:
         con.close()

@@ -235,23 +235,28 @@ class Store:
         con = self.con
         if con is None:  # pragma: no cover - read_only is the only None path
             raise RuntimeError("no open Store connection")
-        if self._pending_wm:
+        if self._pending_wm or self._pending_parts:
             # Literal SQL, one statement per row: prepared parameters do
             # not cross the quack wire (§2.6), and file mode takes the
             # literals identically — one audited path for both modes.
-            # Batches are small (pending watermarks), so the loop cost
-            # is noise.
-            for key, value in self._pending_wm:
-                con.execute(
-                    "INSERT OR REPLACE INTO harvest_meta VALUES ("  # noqa: S608  — key/value via ds.sql_lit, wire-safe claiming path
-                    f"{duckdb_shared.sql_lit(key)}, {duckdb_shared.sql_lit(value)}, now())"
-                )
-            self._pending_wm.clear()
-        if self._pending_parts:
-            for row in self._pending_parts:
-                lits = ", ".join(duckdb_shared.sql_lit(v) for v in row)
-                con.execute(f"INSERT OR REPLACE INTO part_index VALUES ({lits})")  # noqa: S608  — tuple lits via ds.sql_lit
-            self._pending_parts.clear()
+            # One transaction around both loops (write_txn): a full harvest
+            # registers 10³ novel parts and each statement outside a
+            # transaction is a durable commit (~5 ms on a file store); a
+            # failure mid-commit leaves the pending lists intact for the
+            # next commit() call.
+            with duckdb_shared.write_txn(con):
+                if self._pending_wm:
+                    for key, value in self._pending_wm:
+                        con.execute(
+                            "INSERT OR REPLACE INTO harvest_meta VALUES ("  # noqa: S608  — key/value via ds.sql_lit, wire-safe claiming path
+                            f"{duckdb_shared.sql_lit(key)}, {duckdb_shared.sql_lit(value)}, now())"
+                        )
+                    self._pending_wm.clear()
+                if self._pending_parts:
+                    for row in self._pending_parts:
+                        lits = ", ".join(duckdb_shared.sql_lit(v) for v in row)
+                        con.execute(f"INSERT OR REPLACE INTO part_index VALUES ({lits})")  # noqa: S608  — tuple lits via ds.sql_lit
+                    self._pending_parts.clear()
 
     def close(self) -> None:
         if self.con is not None:

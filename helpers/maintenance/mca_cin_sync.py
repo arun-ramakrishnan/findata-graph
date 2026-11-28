@@ -102,21 +102,25 @@ def _rows_read(path: Path) -> dict[str, dict]:
 
 
 def _write_duckdb(rows: dict[str, dict]) -> None:
+    """Replace the sources.duckdb::mca_cin table in ONE transaction: a
+    failed rebuild leaves the previous table standing, and the rows cost
+    one commit instead of one per row."""
     import duckdb
 
-    from helpers.core.duckdb_shared import memory_cap_config
+    from helpers.core.duckdb_shared import memory_cap_config, write_txn
 
     con = duckdb.connect(str(SOURCES_DB), **memory_cap_config())
     try:
-        con.execute("DROP TABLE IF EXISTS mca_cin")
-        con.execute("""CREATE TABLE mca_cin (
-            entity_name VARCHAR, cin VARCHAR, mca_name VARCHAR, status VARCHAR,
-            class VARCHAR, pba VARCHAR, state VARCHAR, via VARCHAR, query VARCHAR,
-            fetched_at VARCHAR)""")
-        con.executemany(
-            "INSERT INTO mca_cin VALUES (?,?,?,?,?,?,?,?,?,?)",
-            [tuple(rows[name].get(k, "") for k in _FIELDS) for name in sorted(rows)],
-        )
+        with write_txn(con):
+            con.execute("DROP TABLE IF EXISTS mca_cin")
+            con.execute("""CREATE TABLE mca_cin (
+                entity_name VARCHAR, cin VARCHAR, mca_name VARCHAR, status VARCHAR,
+                class VARCHAR, pba VARCHAR, state VARCHAR, via VARCHAR, query VARCHAR,
+                fetched_at VARCHAR)""")
+            con.executemany(
+                "INSERT INTO mca_cin VALUES (?,?,?,?,?,?,?,?,?,?)",
+                [tuple(rows[name].get(k, "") for k in _FIELDS) for name in sorted(rows)],
+            )
     finally:
         con.close()
 

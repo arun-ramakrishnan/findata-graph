@@ -79,19 +79,37 @@ class _DuckDBCursor:
     """Cursor proxy wrapping a raw DuckDB cursor: wraps result rows in
     ``DuckDBRow`` so name-indexing works; preserves tuple access."""
 
-    def __init__(self, raw_cursor: Any, cols: tuple[str, ...]) -> None:
+    def __init__(
+        self,
+        raw_cursor: Any,
+        cols: tuple[str, ...],
+        rowcount: int | None = None,
+        rows: list[tuple] | None = None,
+    ) -> None:
         self._raw = raw_cursor
         self._cols = cols
+        # Result pinned at execute time. The raw connection keeps ONE result
+        # (rowcount, description, rows), so a statement the proxy itself runs
+        # after the batch — the COMMIT that makes a bare executemany durable —
+        # would otherwise replace the batch's.
+        self._rowcount = rowcount
+        self._rows = rows
 
     def fetchone(self):
         if self._raw is None:
             return None
+        if self._rows is not None:
+            return DuckDBRow(self._rows.pop(0), self._cols) if self._rows else None
         row = self._raw.fetchone()
         return DuckDBRow(row, self._cols) if row is not None else None
 
     def fetchall(self) -> list[DuckDBRow]:
         if self._raw is None:
             return []
+        if self._rows is not None:
+            rows = self._rows
+            self._rows = []
+            return [DuckDBRow(r, self._cols) for r in rows]
         return [DuckDBRow(r, self._cols) for r in self._raw.fetchall()]
 
     def __iter__(self):
@@ -106,8 +124,9 @@ class _DuckDBCursor:
         duckdb's execute() returns the connection (not a cursor); its
         ``rowcount`` reflects the LAST statement run on that connection,
         so read it immediately (callers do, e.g. the INSERT OR IGNORE
-        new-edge/new-incidence accounting in derive_hyperedges)."""
-        return int(self._raw.rowcount)
+        new-edge/new-incidence accounting in derive_hyperedges). A pinned
+        count is returned as captured."""
+        return int(self._raw.rowcount) if self._rowcount is None else self._rowcount
 
 
 class _DuckDBConnCursor:
@@ -170,7 +189,9 @@ class _DuckDBConn:
         # Explicit-transaction depth: the OUTERMOST `with conn:` opens one
         # BEGIN TRANSACTION, nested blocks join it, and the outermost
         # __exit__ COMMITs (clean) or ROLLBACKs (exception). Statements
-        # outside any with-block keep DuckDB's autocommit. Before #563 the
+        # outside any with-block keep DuckDB's autocommit, except that a
+        # bare executemany batch opens (and commits) one of its own. Before
+        # #563 the
         # with-block was theatre — DuckDB auto-commits every statement, so
         # the exception-path rollback had nothing to undo and a failed
         # compound write persisted its earlier statements (the Wakefit
@@ -188,12 +209,46 @@ class _DuckDBConn:
 
         sqlite3 no-ops on an empty parameter sequence; DuckDB raises
         InvalidInputException — mirror the sqlite3 surface (a done cursor
-        over no rows) so bulk callers don't need pre-guarding."""
+        over no rows) so bulk callers don't need pre-guarding.
+
+        Outside a with-block the batch is ONE transaction, committed before
+        this returns (a caller's open transaction is joined, never nested).
+        DuckDB auto-commits every statement that runs outside a transaction,
+        so a bare batch paid one durable commit per row — ~5–6 ms/row on a
+        file store against ~0.8 ms/row inside a transaction — and a row
+        failing halfway left the rows before it written. A failed batch now
+        writes nothing; the trailing ``commit()`` bulk callers issue stays a
+        no-op."""
         if not parameters:
             return _DuckDBCursor(None, ())
-        cur = self.raw.executemany(sql, parameters)
-        cols = tuple(d[0] for d in self.raw.description) if self.raw.description else ()
-        return _DuckDBCursor(cur, cols)
+        own = self._txn_depth == 0 and is_duckdb_conn(self.raw) and not self._txn_open()
+        if own:
+            self.raw.execute("BEGIN TRANSACTION")
+        try:
+            cur = self.raw.executemany(sql, parameters)
+            cols = tuple(d[0] for d in self.raw.description) if self.raw.description else ()
+            rowcount = int(cur.rowcount)
+            rows = cur.fetchall() if own else None
+        except Exception:
+            if own:
+                self._end_txn("ROLLBACK")
+            raise
+        if own:
+            # Not _end_txn: a batch this call reports as done must be durable.
+            self.raw.execute("COMMIT")
+        return _DuckDBCursor(cur, cols, rowcount=rowcount if own else None, rows=rows)
+
+    def _txn_open(self) -> bool:
+        """True when a transaction the proxy does not account for is open on
+        the raw connection (a caller's ``conn.execute("BEGIN")``).
+
+        Each autocommit statement runs in its own transaction, so two reads
+        of the id differ outside a transaction and agree inside one. Asked
+        the other way — try a BEGIN and catch the refusal — DuckDB marks the
+        caller's transaction aborted, so this is the non-destructive probe."""
+        first = self.raw.execute("SELECT current_transaction_id()").fetchone()[0]
+        second = self.raw.execute("SELECT current_transaction_id()").fetchone()[0]
+        return first == second
 
     def executescript(self, sql: str) -> _DuckDBConn:
         """sqlite3.Connection-compatible executescript: run a multi-statement

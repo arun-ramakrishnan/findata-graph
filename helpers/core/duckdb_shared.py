@@ -40,8 +40,9 @@ import re
 import socket
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Iterator, cast
 
 import duckdb
 from helpers.core import jsonio  # noqa: E402  (orjson parse cutover; dumps stay stdlib per db_scaling_tuning §6.3 criteria)
@@ -301,6 +302,33 @@ def memory_cap_config() -> dict[str, Any]:
     if threads_env.isdigit() and int(threads_env) > 0:
         config["threads"] = int(threads_env)
     return {"config": config}
+
+
+@contextmanager
+def write_txn(con: duckdb.DuckDBPyConnection) -> Iterator[None]:
+    """One transaction around a block of writes on a RAW DuckDB connection.
+
+    Outside a transaction DuckDB auto-commits every statement, and each
+    commit on a file store is one fsync (~5 ms here), so a bulk writer that
+    calls ``con.execute`` / ``con.executemany`` on a raw connection pays
+    that per row — and a row failing halfway leaves the rows before it
+    written. Inside the block the statements are one transaction: committed
+    on a clean exit, rolled back on error. The connection stays open.
+
+    Only a raw ``duckdb.connect`` needs this. A research-store connection
+    from ``helpers.core.db_engine`` already runs its ``with conn:`` block
+    and its ``executemany`` in one transaction.
+    """
+    con.execute("BEGIN TRANSACTION")
+    try:
+        yield
+    except BaseException:
+        try:
+            con.execute("ROLLBACK")
+        except duckdb.Error:  # noqa: S110  # txn already terminated — nothing to undo
+            pass
+        raise
+    con.execute("COMMIT")
 
 
 def unsigned_ext_kwargs() -> dict[str, Any]:

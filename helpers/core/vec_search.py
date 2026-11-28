@@ -431,6 +431,7 @@ def _write_mirror(  # noqa: C901  # copy-on-write: incremental vs fresh branches
     the JSON column. Readers keep the old inode until os.replace.
     Returns the number of mirror rows written this call.
     """
+    from helpers.core.duckdb_shared import write_txn
     from helpers.misc.duckdb_lock import io_lock
 
     path = _mirror_path(conn)
@@ -461,36 +462,42 @@ def _write_mirror(  # noqa: C901  # copy-on-write: incremental vs fresh branches
                 _create_schema(con, dims)
                 existing = False
             if existing:
-                for row_key in delete_paths:
-                    con.execute(
-                        f"DELETE FROM {VEC_TABLE} WHERE row_key = ?",  # noqa: S608  # VEC_TABLE is a module constant
-                        (row_key,),
-                    )
-                for fp in delete_files:
-                    # Prefix delete via starts_with -- LIKE would treat '_' in
-                    # paths as a wildcard.
-                    con.execute(
-                        f"DELETE FROM {VEC_TABLE} "  # noqa: S608  # VEC_TABLE is a module constant
-                        "WHERE starts_with(row_key, ?)",
-                        (fp + "#",),
-                    )
-                upsert_rows = list(upsert_rows)
-                ready = _upsert_rows_from_json(conn, dims, upsert_rows)
-                # Delete every REQUESTED key, not just the decodable ones:
-                # an upsert whose new embedding is None/invalid must drop the
-                # stale vector (searchable-but-unembeddable), not leave it
-                # serving KNN.
-                for row_key, _embedding_json in upsert_rows:
-                    con.execute(
-                        f"DELETE FROM {VEC_TABLE} WHERE row_key = ?",  # noqa: S608  # VEC_TABLE is a module constant
-                        (row_key,),
-                    )
-                if ready:
-                    con.executemany(
-                        f"INSERT INTO {VEC_TABLE} (row_key, embedding) VALUES (?, ?)",  # noqa: S608  # VEC_TABLE is a module constant
-                        [(rk, v) for rk, v in ready],
-                    )
-                    written = len(ready)
+                # One transaction for the whole delta (write_txn): a full
+                # re-embed reaches ~19k DELETE/INSERT statements and every
+                # one outside a transaction is a durable commit (~5 ms on a
+                # file store); a failure mid-delta must also leave the temp
+                # copy pristine for the unlink-and-return-0 path below.
+                with write_txn(con):
+                    for row_key in delete_paths:
+                        con.execute(
+                            f"DELETE FROM {VEC_TABLE} WHERE row_key = ?",  # noqa: S608  # VEC_TABLE is a module constant
+                            (row_key,),
+                        )
+                    for fp in delete_files:
+                        # Prefix delete via starts_with -- LIKE would treat '_' in
+                        # paths as a wildcard.
+                        con.execute(
+                            f"DELETE FROM {VEC_TABLE} "  # noqa: S608  # VEC_TABLE is a module constant
+                            "WHERE starts_with(row_key, ?)",
+                            (fp + "#",),
+                        )
+                    upsert_rows = list(upsert_rows)
+                    ready = _upsert_rows_from_json(conn, dims, upsert_rows)
+                    # Delete every REQUESTED key, not just the decodable ones:
+                    # an upsert whose new embedding is None/invalid must drop the
+                    # stale vector (searchable-but-unembeddable), not leave it
+                    # serving KNN.
+                    for row_key, _embedding_json in upsert_rows:
+                        con.execute(
+                            f"DELETE FROM {VEC_TABLE} WHERE row_key = ?",  # noqa: S608  # VEC_TABLE is a module constant
+                            (row_key,),
+                        )
+                    if ready:
+                        con.executemany(
+                            f"INSERT INTO {VEC_TABLE} (row_key, embedding) VALUES (?, ?)",  # noqa: S608  # VEC_TABLE is a module constant
+                            [(rk, v) for rk, v in ready],
+                        )
+                        written = len(ready)
             else:
                 rows = _fetch_json_rows(conn)
                 payload = []
@@ -498,12 +505,15 @@ def _write_mirror(  # noqa: C901  # copy-on-write: incremental vs fresh branches
                     vec = load_vec(embedding_json)
                     if vec and len(vec) == dims:
                         payload.append((row_key, vec))
-                if payload:
-                    con.executemany(
-                        f"INSERT INTO {VEC_TABLE} (row_key, embedding) VALUES (?, ?)",  # noqa: S608  # VEC_TABLE is a module constant
-                        payload,
-                    )
                 written = len(payload)
+                if payload:
+                    # Raw executemany commits PER ROW outside a transaction —
+                    # one txn turns a full re-mirror into a single commit.
+                    with write_txn(con):
+                        con.executemany(
+                            f"INSERT INTO {VEC_TABLE} (row_key, embedding) VALUES (?, ?)",  # noqa: S608  # VEC_TABLE is a module constant
+                            payload,
+                        )
             # NO HNSW index (removed 2026-11-22 — see _create_schema docstring).
             # Reopen trigger: a bounded top-k note-vector consumer appears
             # → create a plain-l2 index and route ORDER BY array_distance
