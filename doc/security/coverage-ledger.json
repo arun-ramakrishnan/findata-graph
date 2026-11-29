@@ -47,7 +47,7 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "a712972563ebc06c"
+  "fingerprint": "40709b6ab6ba7a11"
  },
  {
   "scope": "app",
@@ -618,7 +618,7 @@
   "attack_class": "availability",
   "reviewed": "2026-10-20",
   "method": "source",
-  "fingerprint": "a712972563ebc06c",
+  "fingerprint": "40709b6ab6ba7a11",
   "status": "out_of_scope",
   "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
  },
@@ -629,7 +629,7 @@
   "attack_class": "concurrency",
   "reviewed": "2026-10-20",
   "method": "source",
-  "fingerprint": "a712972563ebc06c",
+  "fingerprint": "40709b6ab6ba7a11",
   "status": "out_of_scope",
   "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
  },
@@ -1324,7 +1324,7 @@
   "attack_class": "web-protocol/auth",
   "reviewed": "2026-10-20",
   "method": "source",
-  "fingerprint": "a712972563ebc06c",
+  "fingerprint": "40709b6ab6ba7a11",
   "verdict": "note:low"
  },
  {

@@ -38,9 +38,35 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
-- *(none)*
+Nothing filed today — the next proposal lands here.
 
 ## Archived proposals
+
+- *(archived 2026-11-30)* — `scc_cycle_truth_and_batched_walks` (graph/, filed +
+  executed 2026-11-30, completed.md #585 — S1 SCC truth in
+  `derive_ultimate_parent` (`cycle-member` 1,101 / `cycle-guard` 808 /
+  chain-root 6,527 live; `loop_members` column; context_pack loop line),
+  S2 `company_query group` circular-ownership roster, S3 frontier-batched
+  `_relation_walk` (Wipro d=2: 146 queries 1.113 s → 2 queries 0.033–0.070 s,
+  parity exact on 9 walks), S4 path-tracked belongs_to probe (rings 11/12/40
+  hops: 0 → 11/12/40), S5 parity batch worker (9.00 → 4.56 s, byte-identical);
+  216 tests green).
+
+- *(archived 2026-11-30)* — `graph_traversal_test_lanes` (graph/, filed + executed
+  2026-11-30, completed.md #584 — S1 `cyclic_components` SCC acyclicity pin
+  (advisory call 11–18 s → 0.10 s; walk↔SCC parity pinned live + synthetic;
+  find_cycles unknown-label contract made real), S2 §5 register re-swept
+  (nothing fired; cosine 41–100 ms @ 19,390 rows, embed_cache 259,157
+  closest-ever). Parked with numbers: batched CTE oracle (12.13 s regression /
+  11.22 s wash vs 10.77 s), stats longest_chains index tax (~0.9 s).
+
+- *(archived 2026-11-30)* — `static_checks_hot_legs` (tooling/, filed + executed
+  2026-11-30, completed.md #583 — S1 `_pruned_py_files` + `_may_c901` byte
+  prefilter (target leg 1.625 → 0.645–0.717 s), S2 `_c901_scan` single
+  tokenize pass (check first pass 2.708 → 0.75–0.94 s), S3 residue prefilter
+  made sound (h1–h6; HEAD missed 143/412 fuzz truth-positive → 0 misses;
+  decoder parity 0 mismatches; prefilter earns ~0.6 s), S4 budget 14.0 → 7.0 s
+  (leg 3.48–3.69 s); 168 tests green.
 
 - *(archived 2026-11-29)* — `nl_to_sql_certified_attributes` (tooling/, filed +
   executed 2026-11-29, completed.md #582 — S1 persisted coverage artifact

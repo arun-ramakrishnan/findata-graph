@@ -347,6 +347,13 @@ def _shim_db_maint(p, mp, args):
             # regression, 2026-11-08). The chain tests orchestration, not
             # backup artifacts.
             "--no-backup-sidecars",
+            # Same argument for the maintenance lane: the registered
+            # sidecar list is REPO-anchored, so CHECKPOINTing every live
+            # memory/ sidecar from the hermetic chain is 70 write-touch
+            # tier-A violations (advisory run 4928). The tmp project has
+            # its own stores (p.db / p.duckdb); the live sidecars are
+            # nobody's business here.
+            "--skip-sidecar-maintenance",
         ],
     )
     return _rc(db_maint.main())

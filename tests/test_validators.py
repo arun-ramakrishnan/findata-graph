@@ -956,6 +956,27 @@ def test_hierarchy_cycle_flagged(integrity_db):
     assert hie["errors"] >= 1
 
 
+def test_hierarchy_long_ring_flagged(integrity_db):
+    """scc_cycle_truth S4: the old depth<10 cycle count was blind to rings
+    longer than 10 hops (a ring of 11+ scored cycles=0 — measured on the
+    verbatim query shape). The path-tracked probe must catch a ring of 12."""
+    import sqlite3
+
+    db_path, checker = integrity_db
+    conn = sqlite3.connect(db_path)
+    _seed_hierarchy(conn)
+    ring = [(f"Ring{i:02d}", f"Ring{(i + 1) % 12:02d}", "belongs_to") for i in range(12)]
+    conn.executemany(
+        "INSERT OR IGNORE INTO relations (source, target, relation_type) VALUES (?, ?, ?)",
+        ring,
+    )
+    conn.commit()
+    conn.close()
+    hie = checker.check_hierarchy()
+    assert hie["cycles"] >= 1, f"ring of 12 went unseen: {hie}"
+    assert hie["errors"] >= 1
+
+
 def test_hierarchy_in_check_integrity(integrity_db):
     """check_integrity() must include the hierarchy result so it shows up
     in the report + gate."""

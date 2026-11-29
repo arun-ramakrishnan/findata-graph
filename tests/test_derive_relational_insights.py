@@ -64,6 +64,12 @@ def db(tmp_path: Path):
         ("AParent", "company"),
         ("ZParent", "company"),
         ("UntrustedKid", "company"),
+        # SCC-truth cast: a loop member the min-claimant walk exits, and a
+        # basin company whose walk enters the loop without being in it
+        ("C1Loop", "company"),
+        ("C2Loop", "company"),
+        ("AExitRoot", "company"),
+        ("BasinKid", "company"),
         ("Sub-Total (A)(1)", "institution"),
         # hidden_connections cast — intermediates are institution-typed so
         # they cannot qualify as (company) endpoints and blur the pairs
@@ -112,6 +118,15 @@ def db(tmp_path: Path):
     # cycle
     _edge(conn, "CycX", "CycY", "subsidiary_of", "derive:relations:c")
     _edge(conn, "CycY", "CycX", "subsidiary_of", "derive:relations:c")
+    # SCC-truth cast: C1Loop's min-claimant parent is AExitRoot (A < C), so
+    # the deterministic walk EXITS the 2-loop and never sees a revisit —
+    # the 372-class false negative the SCC pass exists to catch
+    _edge(conn, "C1Loop", "C2Loop", "subsidiary_of", "derive:relations:c")
+    _edge(conn, "C2Loop", "C1Loop", "subsidiary_of", "derive:relations:c")
+    _edge(conn, "C1Loop", "AExitRoot", "subsidiary_of", "derive:relations:c")
+    # basin: the walk ENTERS the CycX/CycY loop (revisit -> cycle-guard)
+    # but BasinKid itself is on no cycle (no edge back)
+    _edge(conn, "BasinKid", "CycX", "subsidiary_of", "derive:relations:c")
     # acquired stored acquirer->acquiree; closure joins REVERSED
     _edge(conn, "Acquirer", "AcqTarget", "acquired", "derive:relations:a")
     # multi-parent child -> min-name claimant (metapath BFS convention)
@@ -185,8 +200,38 @@ class TestUltimateParent:
         path, conn = db
         dri.run_lane(conn, "ultimate-parent", apply_=True, db_path=path)
         rows = {r[0]: r for r in _rows(conn, "ultimate_parent")}
-        assert rows["CycX"][4] == "cycle-guard"
-        assert rows["CycY"][4] == "cycle-guard"
+        # CycX/CycY are mutually reachable (SCC of 2) -> cycle-MEMBER since
+        # the SCC-truth split (scc_cycle_truth S1, 2026-11-30); the walk's
+        # revisit label was the old, conflated name.
+        assert rows["CycX"][4] == "cycle-member"
+        assert rows["CycY"][4] == "cycle-member"
+        assert json.loads(rows["CycX"][7]) == ["CycX", "CycY"]
+        assert json.loads(rows["CycY"][7]) == ["CycX", "CycY"]
+
+    def test_scc_catches_loop_member_the_walk_exits(self, db):
+        """The 372-class false negative: min-claimant exits the loop."""
+        path, conn = db
+        dri.run_lane(conn, "ultimate-parent", apply_=True, db_path=path)
+        rows = {r[0]: r for r in _rows(conn, "ultimate_parent")}
+        # pre-S1 this came out "chain-root" with a confident wrong apex
+        assert rows["C1Loop"][4] == "cycle-member"
+        assert rows["C2Loop"][4] == "cycle-member"
+        assert json.loads(rows["C1Loop"][7]) == ["C1Loop", "C2Loop"]
+        # the exit parent is a genuine chain root, no loop of its own
+        assert rows["AExitRoot"][4] == "self-root"
+        assert rows["AExitRoot"][7] is None
+
+    def test_basin_company_stays_cycle_guard_without_loop(self, db):
+        """The 808-class conflation: walk enters a loop, company is not in it."""
+        path, conn = db
+        dri.run_lane(conn, "ultimate-parent", apply_=True, db_path=path)
+        rows = {r[0]: r for r in _rows(conn, "ultimate_parent")}
+        # the walk revisits CycX, so the chain is cut — but SCC says
+        # BasinKid is on no cycle: kind stays cycle-guard, loop stays NULL
+        assert rows["BasinKid"][4] == "cycle-guard"
+        assert rows["BasinKid"][7] is None
+        # non-loop rows carry no loop membership at all
+        assert rows["LeafLtd"][7] is None
         # acquired: stored Acquirer->AcqTarget, closure parents AcqTarget to Acquirer
         assert rows["AcqTarget"][1:3] == ("Acquirer", 1)
         # multi-parent child takes the min-name claimant

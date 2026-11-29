@@ -269,7 +269,11 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     # run 1) -> 7.08 (2026-11-28 clean solo battery, load1 0.80) — the 7.0
     # budget tripped at 7.08 on corpus growth, not code. Quiet-box x2 house
     # rule (7.08 x 2 = 14.2); the growth is monotonic, so no re-tighten.
-    ("static_checks", ["helpers/validators/static_checks.py"], 14.0),
+    # 7.0s since 2026-11-30 (static_checks_hot_legs): the C901 sweep pruned
+    # its walk + byte-prefiltered targets (S1) and reads def lines off the
+    # same token pass as the suppressions (S2) — leg wall 7.08 -> 3.48-3.69s
+    # quiet-box (load1 1.9-2.5); 7.0 is 2x the observed minimum.
+    ("static_checks", ["helpers/validators/static_checks.py"], 7.0),
     # 9.0 since 2026-10-01 (gate_wall_time_reclaim S3): --check verifies
     # every parquet table with a zstd roundtrip and the corpus has grown
     # past the 58-table assumption the 6.0 budget was sized against
@@ -402,11 +406,14 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     # by 2026-11-23, after the 2026-11-22 duckdb cutover, the dry-run
     # measured 18.34 s on a quiet box. The batched compact_membership /
     # apply_hyperedges rewrite brought it to 4.58 s (identical dry-run
-    # output, old vs new).
+    # output, old vs new). 6.0s since 2026-11-30 (wall_time_reclaim S2):
+    # collect_hyperedges' per-event N+1 (2,044 statements, 1.59 s)
+    # replaced by two grouped scans — quiet-box 2.76 s (load1 1.15),
+    # quiet-box x2 house rule.
     (
         "hyper_derive",
         ["helpers/graph/derive_hyperedges.py"],
-        12.0,
+        6.0,
     ),
     (
         "price_census",
@@ -444,6 +451,9 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     # drift, quiet-box x2 house rule. The arc's jv-edge autocommit wrap
     # was deliberately NOT applied here (first-run-only volume, 0 steady);
     # see archive/database/sql_write_txn_autocommit.md S3.
+    # 8.0s since 2026-11-30 (wall_time_reclaim S3): promote_relation_sidecars
+    # loads `existing=` once instead of 6-7 full graph_edges scans —
+    # quiet-box 3.79 s (load1 1.15), quiet-box x2 house rule.
     (
         "extract_relations",
         [
@@ -453,7 +463,7 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
             "findata/The_PlotLines",
             "--no-write-sidecar",
         ],
-        10.0,
+        8.0,
     ),
     (
         "derive_co_mentions",

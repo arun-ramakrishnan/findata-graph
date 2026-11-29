@@ -753,6 +753,7 @@ def index_run() -> dict | None:
     tmp dir — or when the index is busy.
     """
     try:
+        _ensure_repo_root_first()
         from helpers.misc import gate_query  # noqa: PLC0415  (import cost paid once per gate run)
 
         if gate_query.ROOT != OUTPUTS_ROOT:
@@ -768,6 +769,25 @@ def index_run() -> dict | None:
     return counts
 
 
+def _ensure_repo_root_first() -> None:
+    """Make ``helpers.<pkg>`` importable from a script launched as tests/….
+
+    ``python3 tests/run_gate_report.py`` puts ``tests/`` on ``sys.path[0]``,
+    and ``tests/helpers.py`` is a plain module named ``helpers`` — it
+    shadows the repo package, so every ``from helpers.misc import …`` dies
+    with ``ModuleNotFoundError("No module named 'helpers.misc'; 'helpers'
+    is not a package")``. Caught by run 4925: the end-of-run index refresh
+    and the artifact prune both degraded silently (WARNING line only).
+    """
+    root = str(Path(__file__).resolve().parents[1])
+    if root in sys.path:
+        sys.path.remove(root)
+    sys.path.insert(0, root)
+    shadow = sys.modules.get("helpers")
+    if shadow is not None and getattr(shadow, "__path__", None) is None:
+        del sys.modules["helpers"]
+
+
 def prune_test_artifacts(gate_name: str) -> list[Path]:
     """Delete all but the newest _ARTIFACT_KEEP_RUNS dirs for this gate.
 
@@ -779,7 +799,8 @@ def prune_test_artifacts(gate_name: str) -> list[Path]:
     enforces).
     """
     try:
-        from helpers.misc import gate_retain  # noqa: PLC0415  # repo root is on sys.path only in the runner
+        _ensure_repo_root_first()
+        from helpers.misc import gate_retain  # noqa: PLC0415
     except ImportError:
         return []  # helpers unavailable: never fail a gate over housekeeping
     try:

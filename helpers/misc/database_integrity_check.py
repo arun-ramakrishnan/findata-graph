@@ -1229,17 +1229,25 @@ class DatabaseIntegrityChecker:
 
         # Cycle: a belongs_to chain that returns to its start (A->B->A).
         # The hierarchy is a strict forest (3 fixed levels), so any cycle is
-        # a structural corruption. Recursive CTE bounded by depth as a guard.
+        # a structural corruption. Path-tracked recursive CTE (scc_cycle_truth
+        # S4): the old form counted only `src = cur` rows under a depth<10
+        # bound, so a ring longer than 10 hops passed clean (measured: a
+        # ring of 11 scored 0). Revisit-detection on the visited PATH sees a
+        # ring of any size in ≤ ring-length+1 levels, and the count stays a
+        # per-source Boolean — no multi-lap inflation.
         cycles = one(
-            "WITH RECURSIVE walk(src, cur, depth) AS ("
-            "  SELECT r.source, r.target, 1 FROM relations r "
-            "  WHERE r.relation_type='belongs_to'"
+            "WITH RECURSIVE walk(src, cur, path, depth) AS ("
+            "  SELECT r.source, r.target, r.source || '>' || r.target, 1 "
+            "    FROM relations r WHERE r.relation_type='belongs_to'"
             "  UNION ALL"
-            "  SELECT w.src, r.target, w.depth+1 FROM walk w "
+            "  SELECT w.src, r.target, w.path || '>' || r.target, w.depth+1 "
+            "    FROM walk w "
             "  JOIN relations r ON r.source=w.cur "
-            "  WHERE r.relation_type='belongs_to' AND w.depth < 10"
+            "  WHERE r.relation_type='belongs_to' "
+            "    AND instr(w.path, '>' || r.target || '>') = 0 "
+            "    AND w.depth < 64"
             ")"
-            "SELECT COUNT(*) FROM walk WHERE walk.src = walk.cur"
+            "SELECT COUNT(DISTINCT src) FROM walk WHERE cur = src"
         )
 
         # Taxonomy drift: the curated source-of-truth

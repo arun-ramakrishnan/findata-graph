@@ -197,7 +197,8 @@ class TestBuildContextPack:
 R3_DDL = """
 CREATE TABLE ultimate_parent (
     company TEXT PRIMARY KEY, ultimate_parent TEXT, depth INTEGER,
-    path TEXT, root_kind TEXT, coalition_pct REAL, computed_at DATETIME);
+    path TEXT, root_kind TEXT, coalition_pct REAL, computed_at DATETIME,
+    loop_members TEXT);
 CREATE TABLE hidden_connections (
     a TEXT, b TEXT, distance INTEGER, shared_count INTEGER,
     intermediaries TEXT, computed_at DATETIME, PRIMARY KEY (a, b));
@@ -220,16 +221,17 @@ def r3db(tmp_path: Path):
     conn = sqlite3.connect(p)
     conn.executescript(R3_DDL)
     conn.executemany(
-        "INSERT INTO ultimate_parent VALUES (?,?,?,?,?,?, '2026-10-25')",
+        "INSERT INTO ultimate_parent VALUES (?,?,?,?,?,?, '2026-10-25', ?)",
         [
-            ("Acme", "Acme", 0, json.dumps(["Acme"]), "self-root", 64.1),
-            ("Sub One", "Acme", 1, json.dumps(["Sub One", "Acme"]), "chain-root", None),
+            ("Acme", "Acme", 0, json.dumps(["Acme"]), "self-root", 64.1, None),
+            ("Sub One", "Acme", 1, json.dumps(["Sub One", "Acme"]), "chain-root", None, None),
             (
                 "SubSub Co",
                 "Acme",
                 2,
                 json.dumps(["SubSub Co", "Sub One", "Acme"]),
                 "chain-root",
+                None,
                 None,
             ),
             (
@@ -239,6 +241,25 @@ def r3db(tmp_path: Path):
                 json.dumps(["JV Friend", "HoldX"]),
                 "chain-root",
                 None,
+                None,
+            ),
+            (
+                "Loop Co",
+                "HoldX",
+                1,
+                json.dumps(["Loop Co", "HoldX"]),
+                "cycle-guard",
+                None,
+                None,
+            ),
+            (
+                "Loop Peer",
+                "Loop Co",
+                1,
+                json.dumps(["Loop Peer", "Loop Co"]),
+                "cycle-member",
+                None,
+                json.dumps(["Loop Co", "Loop Peer", "Loop Third"]),
             ),
         ],
     )
@@ -275,6 +296,25 @@ class TestDeepRelations:
         assert (
             "- descendant forest: 1 companies roll up to this root (1 direct); nearest: SubSub Co (1 hop)"
             in pack
+        )
+
+    def test_cycle_member_gets_loop_line_not_an_apex(self, con, r3db):
+        """scc_cycle_truth S1: a cycle-member states the loop, never an apex."""
+        con.execute("INSERT INTO v_node VALUES (30, 'Loop Peer', 'company', NULL, NULL, NULL)")
+        pack = CP.build_context_pack(con, "Loop Peer", budget=50, research_db=r3db)
+        assert (
+            "- ownership loop: 3 companies mutually reachable "
+            "(e.g. Loop Co, Loop Peer, Loop Third) — no reliable ultimate parent" in pack
+        )
+        # the walked exit must NOT be stated as a fact
+        assert "ultimate parent: Loop Co" not in pack
+
+    def test_cycle_guard_chain_line_carries_the_warning(self, con, r3db):
+        con.execute("INSERT INTO v_node VALUES (31, 'Loop Co', 'company', NULL, NULL, NULL)")
+        pack = CP.build_context_pack(con, "Loop Co", budget=50, research_db=r3db)
+        assert (
+            "- ultimate parent: HoldX (depth 1; chain: Loop Co → HoldX); "
+            "chain enters an ownership loop — apex unreliable" in pack
         )
 
     def test_insight_rollups(self, con, r3db):

@@ -160,10 +160,17 @@ def duckdb_ddl(path: Path) -> str:
     Opens through the Slice B funnel — a resident quack server holding
     the store excludes every file-mode open (schema-check leg, run 1757).
     Wire and file connections expose the same catalog, so the rendered
-    DDL is identical either way."""
-    from helpers.misc.duckdb_lock import open_read_only
+    DDL is identical either way.
 
-    con = open_read_only(path)
+    Waits out a bounded long holder: the md-lint leg writes its
+    ``md_lint_cache`` sidecar with an exclusive DuckDB lock for the whole
+    lint scan, and in a parallel qa battery the two legs collide (run
+    4925: "Could not set lock on … md_lint_cache.duckdb"). The extended
+    2/10/48 s ladder lets the read land after the lint run instead of
+    failing the leg on scheduling."""
+    from helpers.misc.duckdb_lock import _EXTENDED_RETRY_DELAYS_S, open_read_only
+
+    con = open_read_only(path, delays=_EXTENDED_RETRY_DELAYS_S)
     try:
         blocks: list[str] = []
         for catalog, name_col in (

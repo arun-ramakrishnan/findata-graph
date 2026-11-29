@@ -88,7 +88,8 @@ _DDL = [
         path TEXT NOT NULL,
         root_kind TEXT NOT NULL,
         coalition_pct REAL,
-        computed_at DATETIME NOT NULL)""",
+        computed_at DATETIME NOT NULL,
+        loop_members TEXT)""",
     """CREATE TABLE IF NOT EXISTS hidden_connections (
         a TEXT NOT NULL,
         b TEXT NOT NULL,
@@ -127,6 +128,13 @@ _DDL = [
 def ensure_tables(conn: sqlite3.Connection) -> None:
     for ddl in _DDL:
         conn.execute(ddl)
+    # 2026-11-30 migration (scc_cycle_truth S1): pre-S1 stores lack the
+    # loop_members column appended after computed_at. CREATE TABLE IF NOT
+    # EXISTS cannot widen an existing table, and run_lane's positional
+    # INSERT needs the column present.
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(ultimate_parent)").fetchall()}
+    if "loop_members" not in cols:
+        conn.execute("ALTER TABLE ultimate_parent ADD COLUMN loop_members TEXT")
 
 
 # --------------------------------------------------------------------------- #
@@ -155,10 +163,69 @@ def _closure(subject: str, parents: dict[str, list[tuple[str, str]]]) -> tuple[l
         cur = nxt
 
 
+def _strong_component_ids(names: list[str], edges: list[tuple[int, int]]) -> list[int]:
+    """Strongly-connected component id per node index (scipy, local import).
+
+    ``edges`` are (child_idx, parent_idx) pairs; direction matters — two
+    nodes share a component iff each reaches the other, which is exactly
+    directed-cycle membership for our purposes.
+    """
+    import numpy as np
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    graph = coo_matrix(
+        (np.ones(len(edges)), ([s for s, _ in edges], [t for _, t in edges])),
+        shape=(len(names), len(names)),
+    ).tocsr()
+    _, comp = connected_components(graph, directed=True, connection="strong")
+    return [int(comp[i]) for i in range(len(names))]
+
+
+def _cycle_loops(parents: dict[str, list[tuple[str, str]]]) -> dict[str, list[str]]:
+    """Mutual-reachability loops in the parent map, keyed per member.
+
+    SCC (strong connectivity) over the child→parent edges: a company is a
+    ``cycle-member`` iff it can reach its own start again — TRUE cycle
+    membership over ALL parent edges, independent of which parent the
+    deterministic min-claimant walk happens to follow. The walk can exit a
+    loop through an extra parent and miss it (measured 2026-11-30: 372
+    on-cycle companies unflagged, 808 upstream-only companies flagged with
+    the same label); this set is the ground truth both classes are judged
+    against. Self-edges count as loops of one. scipy is imported locally —
+    the same pattern as ``query.cyclic_components`` — so module import
+    stays light for non-graph callers.
+    """
+    edges: list[tuple[int, int]] = []
+    names = sorted(set(parents) | {p for outs in parents.values() for p, _ in outs})
+    idx = {n: i for i, n in enumerate(names)}
+    for child, outs in parents.items():
+        edges.extend((idx[child], idx[parent]) for parent, _ in outs)
+    loops: dict[str, list[str]] = {}
+    if not edges:
+        return loops
+    comp = _strong_component_ids(names, edges)
+    sizes: dict[int, int] = {}
+    for c in comp:
+        sizes[c] = sizes.get(c, 0) + 1
+    members_by_comp: dict[int, list[str]] = {}
+    for n, i in idx.items():
+        if sizes[comp[i]] >= 2:
+            members_by_comp.setdefault(comp[i], []).append(n)
+    for members in members_by_comp.values():
+        ordered = sorted(members)
+        for n in members:
+            loops[n] = ordered
+    for n in (child for child, outs in parents.items() if any(p == child for p, _ in outs)):
+        loops.setdefault(n, [n])
+    return loops
+
+
 def derive_ultimate_parent(
     conn: sqlite3.Connection, *, now: str, db_path: str | Path | None = None
 ) -> list[tuple]:
     parents = ownership_parents(db_path or DEFAULT_DB_PATH, con=conn)
+    loops = _cycle_loops(parents)
     coalition: dict[str, float] = {}
     for holder, target, props_json in conn.execute(
         "SELECT source, target, properties FROM graph_edges WHERE edge_type='invested_in'"
@@ -176,6 +243,13 @@ def derive_ultimate_parent(
         "SELECT name FROM entities WHERE entity_type='company' ORDER BY name"
     ).fetchall():
         path, kind = _closure(company, parents)
+        members = loops.get(company)
+        if members is not None:
+            # SCC membership is the truth; the min-claimant walk alone
+            # mislabels this class (exits the loop via an extra parent →
+            # "chain-root" with a wrong apex, or flags upstream-only
+            # companies the same as loop members).
+            kind = "cycle-member"
         rows.append(
             (
                 company,
@@ -185,6 +259,7 @@ def derive_ultimate_parent(
                 kind,
                 coalition.get(company) if kind == "self-root" else None,
                 now,
+                json.dumps(members) if members is not None else None,
             )
         )
     return rows

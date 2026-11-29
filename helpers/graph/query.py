@@ -3999,14 +3999,18 @@ def find_cycles(
         raise ValueError("max_hops > 6 is combinatorially explosive; lower the cap")
 
     # Bind-parameter filter (Part C). An unrecognized label deliberately
-    # yields no cycles (no edges match).
+    # yields no cycles (no edges match) — RETURN [], don't fall through to
+    # an unfiltered walk: the only caller is the CLI `cycles` arm with
+    # free-text --edge-label, and a typo'd label silently reporting
+    # full-graph cycles is worse than an honest empty result.
     params: list = []
     type_clause = ""
     if edge_label is not None:
         reg = EDGE_REGISTRY_BY_LABEL.get(edge_label)
-        if reg is not None:
-            type_clause = " AND e.edge_type = ?"
-            params.append(reg["edge_type"])
+        if reg is None:
+            return []
+        type_clause = " AND e.edge_type = ?"
+        params.append(reg["edge_type"])
 
     # Seed every node from v_node, then walk e_dir (stored direction) by
     # vertex id, carrying the name alongside for the path string — the
@@ -4058,6 +4062,73 @@ def find_cycles(
     """  # noqa: S608  # ?-bound (adjudicated cluster, S13)
     rows = con.execute(query, params + [int(max_hops), int(limit)]).fetchall()
     return [r[0].split("||") for r in rows]
+
+
+def cyclic_components(
+    con: duckdb.DuckDBPyConnection,
+    *,
+    edge_label: str | None = None,
+) -> list[list[str]]:
+    """Member names of the strongly connected components with >= 2 nodes.
+
+    Bundle G3 companion to :func:`find_cycles` for cycle EXISTENCE: a
+    directed cycle of any length exists in a type subgraph iff a strongly
+    connected component has >= 2 members (self-loops are schema-forbidden —
+    ``graph_edges CHECK (source != target)``). SCC is O(V + E) where the
+    walk is exponential in depth, which matters on the dense derived
+    labels: on the 2026-11-30 store one ``find_cycles`` call over
+    co_mentioned_in (12,095 rows) cost 17.75 s while SCC does every label
+    in < 35 ms (graph_traversal_test_lanes S1; live parity with the walk
+    verified on the 12 asserted + 5 skipped labels).
+
+    Returns each cyclic component's member names sorted, components
+    ordered by first member; empty list = acyclic (or no edges). An
+    unrecognized label yields no cycles (no edges match), mirroring
+    ``find_cycles``. Directed semantics match the walk — ``e_dir`` stored
+    direction, so a single symmetric row is not a cycle. Use
+    ``find_cycles`` when the cycle paths themselves are wanted (the CLI
+    ``cycles`` diagnostic does).
+    """
+    type_clause = ""
+    params: list = []
+    if edge_label is not None:
+        reg = EDGE_REGISTRY_BY_LABEL.get(edge_label)
+        if reg is None:
+            return []  # unrecognized label: no edges match, same as find_cycles
+        type_clause = " WHERE e.edge_type = ?"
+        params.append(reg["edge_type"])
+    rows = con.execute(
+        """
+        SELECT e.a_id, va.name, e.b_id, vb.name
+        FROM e_dir e
+        JOIN v_node va ON va.id = e.a_id
+        JOIN v_node vb ON vb.id = e.b_id
+        """  # noqa: S608  # ?-bound (adjudicated cluster, S13)
+        + type_clause,
+        params,
+    ).fetchall()
+    if not rows:
+        return []
+
+    from scipy.sparse import csr_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    import numpy as np
+
+    index: dict[str, int] = {}
+    a_idx: list[int] = []
+    b_idx: list[int] = []
+    for _a_id, a_name, _b_id, b_name in rows:
+        a_idx.append(index.setdefault(a_name, len(index)))
+        b_idx.append(index.setdefault(b_name, len(index)))
+    graph = csr_matrix(
+        ([1] * len(rows), (a_idx, b_idx)), shape=(len(index), len(index)), dtype=np.int8
+    )
+    _, labels = connected_components(csgraph=graph, directed=True, connection="strong")
+    members: dict[int, list[str]] = {}
+    for name, i in index.items():
+        members.setdefault(int(labels[i]), []).append(name)
+    return sorted(sorted(v) for v in members.values() if len(v) >= 2)
 
 
 # --------------------------------------------------------------------------- #

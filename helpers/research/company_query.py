@@ -47,7 +47,7 @@ import statistics
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
@@ -57,6 +57,14 @@ from helpers.core.duckdb_shared import connect_shared, is_served  # noqa: E402
 from helpers.maintenance.analytics.query import connect_snapshots  # noqa: E402
 
 MAX_CANDIDATES = 10
+_IN_CHUNK = 500
+
+
+def _chunks(seq: list, n: int) -> Iterator[list]:
+    for i in range(0, len(seq), n):
+        yield seq[i : i + n]
+
+
 DEFAULT_BULK_FIELDS = "entity,identifiers,figi,index_membership"
 SECTION_ORDER: tuple[str, ...] = (
     "entity",
@@ -1146,7 +1154,7 @@ def _ownership_roster(src: Sources, name: str) -> dict:
     mine = src.fetch(
         "research",
         "ultimate_parent",
-        "SELECT ultimate_parent, depth, path, root_kind FROM {t} WHERE company = ?",
+        "SELECT ultimate_parent, depth, path, root_kind, loop_members FROM {t} WHERE company = ?",
         [name],
     )
     if not mine:
@@ -1162,7 +1170,17 @@ def _ownership_roster(src: Sources, name: str) -> dict:
     )
     members = [{"name": r[0], "depth": r[1], "relation": "same apex"} for r in rows]
     _decorate(src, {m["name"]: m for m in members})
-    flags = sorted({r[3] for r in mine if r[3] == "cycle-guard"})
+    flags = sorted({r[3] for r in mine if r[3] in ("cycle-guard", "cycle-member")})
+    loop = None
+    if mine[0][3] == "cycle-member" and mine[0][4]:
+        # scc_cycle_truth S1/S2: the SCC membership stored by the derive
+        # lane — the subject is provably inside a circular ownership loop
+        try:
+            loop_members = json.loads(mine[0][4])
+        except ValueError, TypeError:
+            loop_members = []
+        if loop_members:
+            loop = {"size": len(loop_members), "members": sorted(loop_members)}
 
     def _path(raw: str) -> list[str]:
         try:
@@ -1176,6 +1194,7 @@ def _ownership_roster(src: Sources, name: str) -> dict:
         "paths": [{"apex": r[0], "depth": r[1], "path": _path(r[2])} for r in mine],
         "root_kinds": sorted({r[3] for r in mine}),
         "cycle_guard": bool(flags),
+        "loop": loop,
         "members": members,
     }
 
@@ -1236,94 +1255,127 @@ def _decorate(src: Sources, members: dict[str, dict]) -> None:
 
 
 def _relation_walk(src: Sources, name: str, relation: str, depth: int, cap: int = 2000) -> dict:
-    """Bounded walk over e_subsidiary/e_group/e_acquired/e_invested (node IDs)."""
+    """Bounded walk over e_subsidiary/e_group/e_acquired/e_invested (node IDs).
+
+    Frontier-batched (scc_cycle_truth S3): one query per depth LEVEL
+    instead of one per frontier node — the walk is wire-bound (~7 ms per
+    round trip), so a big d=2 roster collapses from ~146 queries to 2.
+    Expansion order is preserved: frontier nodes in queue order, each
+    node's rows in query order.
+    """
     visited: set[str] = {name}
     out: list[dict] = []
     frontier = [(name, 0)]
     truncated = False
     while frontier and len(visited) < cap:
-        cur, d = frontier.pop(0)
-        if d >= depth:
-            continue
-        rows = _relation_edges(src, cur, relation)
-        for other, source_ref in rows:
-            entry = {"name": other, "from": cur, "depth": d + 1, "source_ref": source_ref}
-            if other in visited:
-                entry["cycle"] = True
-                out.append(entry)
+        rows_by_node = _relation_edges(src, [n for n, d in frontier if d < depth], relation)
+        nxt: list[tuple[str, int]] = []
+        for cur, d in frontier:
+            if d >= depth:
                 continue
-            visited.add(other)
-            out.append(entry)
-            frontier.append((other, d + 1))
+            for other, source_ref in rows_by_node.get(cur, []):
+                entry = {"name": other, "from": cur, "depth": d + 1, "source_ref": source_ref}
+                if other in visited:
+                    entry["cycle"] = True
+                    out.append(entry)
+                    continue
+                visited.add(other)
+                out.append(entry)
+                nxt.append((other, d + 1))
         if len(visited) >= cap:
             truncated = True
+        frontier = nxt
     _decorate(src, {e["name"]: e for e in out})
     return {"relation": relation, "depth": depth, "edges": out, "truncated": truncated}
 
 
-def _relation_edges(src: Sources, node_name: str, relation: str) -> list[tuple[str, str]]:
+def _relation_edges(
+    src: Sources, node_names: list[str], relation: str
+) -> dict[str, list[tuple[str, str]]]:
+    """One IN-list query per relation (chunked) → {node: [(other, source_ref)]}.
+
+    Batched form of the old per-node fetch (scc_cycle_truth S3): the walk
+    is wire-bound (~7 ms per round trip), so the frontier goes over in
+    chunks of _IN_CHUNK instead of node at a time.
+    """
+    if not node_names:
+        return {}
     if relation == "subsidiaries":
-        rows = src.fetch(
-            "graph",
-            "e_subsidiary",
-            "SELECT v.name, e.source_ref FROM {t} e "
-            "JOIN {v} v ON v.id = e.subsidiary_name "
-            "JOIN {v} p ON p.id = e.parent_name WHERE p.name = ?",
-            [node_name],
-        )
+        queries = [
+            (
+                "graph",
+                "e_subsidiary",
+                "SELECT p.name, v.name, e.source_ref FROM {t} e "
+                "JOIN {v} p ON p.id = e.parent_name "
+                "JOIN {v} v ON v.id = e.subsidiary_name WHERE p.name IN ({ph})",
+            ),
+        ]
     elif relation == "parents":
-        rows = src.fetch(
-            "graph",
-            "e_subsidiary",
-            "SELECT p.name, e.source_ref FROM {t} e "
-            "JOIN {v} p ON p.id = e.parent_name "
-            "JOIN {v} v ON v.id = e.subsidiary_name WHERE v.name = ?",
-            [node_name],
-        )
+        queries = [
+            (
+                "graph",
+                "e_subsidiary",
+                "SELECT v.name, p.name, e.source_ref FROM {t} e "
+                "JOIN {v} v ON v.id = e.subsidiary_name "
+                "JOIN {v} p ON p.id = e.parent_name WHERE v.name IN ({ph})",
+            ),
+        ]
     elif relation == "peers":
-        rows = src.fetch(
-            "graph",
-            "e_group",
-            "SELECT b.name, e.source_ref FROM {t} e "
-            "JOIN {v} a ON a.id = e.a_name JOIN {v} b ON b.id = e.b_name "
-            "WHERE a.name = ?",
-            [node_name],
-        )
+        queries = [
+            (
+                "graph",
+                "e_group",
+                "SELECT a.name, b.name, e.source_ref FROM {t} e "
+                "JOIN {v} a ON a.id = e.a_name JOIN {v} b ON b.id = e.b_name "
+                "WHERE a.name IN ({ph})",
+            ),
+        ]
     elif relation == "acquisitions":
-        rows = src.fetch(
-            "graph",
-            "e_acquired",
-            "SELECT t.name, e.source_ref FROM {t} e "
-            "JOIN {v} a ON a.id = e.acquirer_name "
-            "JOIN {v} t ON t.id = e.target_name WHERE a.name = ?",
-            [node_name],
-        )
+        queries = [
+            (
+                "graph",
+                "e_acquired",
+                "SELECT a.name, t.name, e.source_ref FROM {t} e "
+                "JOIN {v} a ON a.id = e.acquirer_name "
+                "JOIN {v} t ON t.id = e.target_name WHERE a.name IN ({ph})",
+            ),
+        ]
     elif relation == "invested":
-        rows = src.fetch(
-            "graph",
-            "e_invested",
-            "SELECT c.name, e.source_ref FROM {t} e "
-            "JOIN {v} i ON i.id = e.institution_name "
-            "JOIN {v} c ON c.id = e.company_name WHERE i.name = ?",
-            [node_name],
-        )
+        queries = [
+            (
+                "graph",
+                "e_invested",
+                "SELECT i.name, c.name, e.source_ref FROM {t} e "
+                "JOIN {v} i ON i.id = e.institution_name "
+                "JOIN {v} c ON c.id = e.company_name WHERE i.name IN ({ph})",
+            ),
+        ]
     elif relation == "jv":
-        rows = src.fetch(
-            "research",
-            "graph_edges",
-            "SELECT target, source_ref FROM {t} WHERE source = ? AND edge_type = 'jv_with' "
-            "UNION ALL SELECT source, source_ref FROM {t} WHERE target = ? AND edge_type = 'jv_with'",
-            [node_name, node_name],
-        )
+        queries = [
+            (
+                "research",
+                "graph_edges",
+                "SELECT source, target, source_ref FROM {t} "
+                "WHERE source IN ({ph}) AND edge_type = 'jv_with' "
+                "UNION ALL SELECT target, source, source_ref FROM {t} "
+                "WHERE target IN ({ph}) AND edge_type = 'jv_with'",
+            ),
+        ]
     else:  # family handled by the roster, not the walker
-        return []
-    seen: set[tuple[str, str]] = set()
-    out: list[tuple[str, str]] = []
-    for other, ref in rows:
-        key = (other, ref or "")
-        if key not in seen:
-            seen.add(key)
-            out.append((other, ref or ""))
+        return {}
+    out: dict[str, list[tuple[str, str]]] = {}
+    seen: set[tuple[str, str, str]] = set()
+    for chunk in _chunks(sorted(set(node_names)), _IN_CHUNK):
+        ph = ",".join("?" * len(chunk))
+        for domain, table, sql in queries:
+            need = sql.count("{ph}")
+            q = sql.replace("{ph}", ph)
+            for node, other, ref in src.fetch(domain, table, q, list(chunk) * need):
+                key = (node, other, ref or "")
+                if key in seen:
+                    continue
+                seen.add(key)
+                out.setdefault(node, []).append((other, ref or ""))
     return out
 
 
@@ -1676,6 +1728,14 @@ def render_group(report: dict, member_cap: int = 15) -> None:  # noqa: C901  one
             print(f"\n## {label} — {len(members)} members")
             if roster.get("cycle_guard"):
                 print("    cycle-guard: ownership paths unreliable here")
+            loop = roster.get("loop")
+            if loop:
+                sample = ", ".join(loop["members"][:6])
+                more = f" … +{loop['size'] - 6} more" if loop["size"] > 6 else ""
+                print(
+                    f"    circular ownership: {loop['size']} members in the same loop "
+                    f"({sample}{more})"
+                )
             if roster.get("apexes"):
                 print(f"    apex: {', '.join(roster['apexes'])}")
             if roster.get("coverage"):

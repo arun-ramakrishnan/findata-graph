@@ -279,6 +279,7 @@ class DBMaintainer:
         duckdb_path: Path | None = None,
         duckdb_backup_path: Path | None = None,
         backup_sidecars: bool = True,
+        maintain_sidecars: bool = True,
     ):
         self.db_path = db_path
         self.backup_path = backup_path
@@ -299,6 +300,14 @@ class DBMaintainer:
         # pytest basetemp (the tmpfs-amplification lesson, 2026-09-27) —
         # they pass backup_sidecars=False; production keeps the default.
         self.backup_sidecars = backup_sidecars
+        # The registered sidecar maintenance lane (CHECKPOINT/VACUUM/F4
+        # probe on every memory/ sidecar) is REPO-anchored live state,
+        # independent of --db. Hermetic integration tests maintain a tmp
+        # project store and must not mutate the live sidecars — that is
+        # a hermeticity tier-A violation (advisory run 4928: test_chain_
+        # idempotence, 70 write-touch violations). Tests pass False;
+        # production keeps the default.
+        self.maintain_sidecars = maintain_sidecars
 
     def _log(self, level: int, msg: str) -> None:
         if self.logger:
@@ -1241,7 +1250,7 @@ class DBMaintainer:
         # registered sidecars ride after the primary (its backup + reclaim
         # ran first). Per-store isolated: a busy store is a skipped row,
         # never a failed run.
-        sidecar_rows = self.maintain_registered_sidecars()
+        sidecar_rows = self.maintain_registered_sidecars() if self.maintain_sidecars else []
 
         result = {
             "status": "complete",
@@ -1369,7 +1378,7 @@ class DBMaintainer:
             # same reason — it is a heavy production copy.
             self._backup_bili_index()
             self._backup_memory_sidecars()
-        result["sidecars"] = self.maintain_registered_sidecars()
+        result["sidecars"] = self.maintain_registered_sidecars() if self.maintain_sidecars else []
         if self.duckdb_path and self.duckdb_path.exists():
             result["duckdb"] = self._maintain_duckdb()
         result["status"] = "ok"
@@ -1791,6 +1800,16 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901
         "DBMaintainer(backup_sidecars=False) the unit tests already use.",
     )
     parser.add_argument(
+        "--skip-sidecar-maintenance",
+        action="store_true",
+        help="Skip the registered sidecar maintenance lane entirely "
+        "(CHECKPOINT/VACUUM/F4-probe on every memory/ sidecar). The "
+        "hermetic maint-chain shim uses this: its --db is a tmp project "
+        "store, but the sidecar registry is REPO-anchored live state — "
+        "maintaining it from a non-live test is a hermeticity tier-A "
+        "violation (qa advisory run 4928; 70 write-touch violations)",
+    )
+    parser.add_argument(
         "--sync-check",
         action="store_true",
         help="After maintenance, run verify_notes.py + database_integrity_check.py.",
@@ -1865,6 +1884,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901
         duckdb_path=duckdb_path,
         duckdb_backup_path=duckdb_backup_path,
         backup_sidecars=not args.no_backup_sidecars,
+        maintain_sidecars=not args.skip_sidecar_maintenance,
     )
     if args.check:
         try:

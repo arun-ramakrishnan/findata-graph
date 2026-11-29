@@ -127,17 +127,17 @@ line (bridge count) only if the mode lands clean.
    semantics (S2 removes rows no query should have been serving; S3
    defaults are decided, not auto-flipped).
 
-## 5. Unmet-trigger register (STAYS GATED — frozen 2026-10-31)
+## 5. Unmet-trigger register (STAYS GATED — frozen 2026-10-31; re-swept 2026-11-30, no trigger flipped)
 
 | Item | Reopen trigger | Measured now |
 |---|---|---|
-| LanceDB ANN-only sidecar (embedded_db_assessment.md) | cosine leg > ~1 s steady p50 (~5× corpus); sub-50 ms interactive consumer; LanceDB 1.0 + lexical parity | 190 ms steady at 179,264 rows; audits show engine lexical legs structurally off FTS5 |
+| LanceDB ANN-only sidecar (embedded_db_assessment.md) | cosine leg > ~1 s steady p50 (~5× corpus); sub-50 ms interactive consumer; LanceDB 1.0 + lexical parity | 190 ms steady at 179,264 rows (freeze); 2026-11-30 re-measure: `note_search_vec` = 19,390 rows × 512 dims, top-10 = 100 ms cold / 41 ms warm — nowhere near the trigger; audits show engine lexical legs structurally off FTS5 |
 | DuckDB `fts` as lexical engine (duckdb_vector_search_assessment) | snippet/highlight/phrase/boolean parity | 2026-10-30 re-check: booleans silently ignored, no snippet; externals audited worse |
 | duckdb_20_sqlite_reentry port | port cost < win | B2 PASS; ≈17–24 day sizing; note_search FTS5 sidecar split precondition unchanged |
 | vss HNSW index macros | working COSINE opclass on our pin + O(100k) note corpus | recall ~57% @16.5k, +75% db size, `opclass not supported` |
 | `onager_ctr_personalized_pagerank` wrap | Onager honours the personalisation vector | bug live (`onager.py:1099` ignores the personalisation column, restart hardcoded). Degeneracy cell CORRECTED 2026-10-31 (post-archival audit): the 2026-09-24 "PPR ≈ 1-hop ego" verdict was re-anchored by #409 (2026-10-14, ppr_reprobe_economic.md) — PPR is seed-dependent, NOT universally degenerate (Infosys hop≥2 0.038, ego-local; HDFC Bank hop≥2 0.508, propagates; Reliance post-1-hop top-8 all real companies). Do not cite "degenerate anyway" as an independent blocker |
-| MAX-engine GEMM rung | ~10⁵ embeddings under a BATCHED consumer or a measured batch-GEMM wall | convo corpus hit 179k but the consumer is single-query brute force (no GEMM shape); watch |
-| numba Phase C backend | ≥500k-row production matrix | 179k closest-ever; not there |
+| MAX-engine GEMM rung | ~10⁵ embeddings under a BATCHED consumer or a measured batch-GEMM wall | embed_cache 259,157 rows (2026-11-30 closest-ever; 179k at the freeze) but the consumer is still single-query brute force (no GEMM shape); watch |
+| numba Phase C backend | ≥500k-row production matrix | 259k closest-ever (2026-11-30); not there |
 | HGX core-periphery / MMSBM disagreement study | a consumer for block-disagreement QA | consumerless, stay-gated (#439 register) |
 | T3 `min_weight_full_bipartite_matching` | fuller invested_in edge type or per-sector full coverage | 277×84, Hall collision (82/84) unchanged |
 | P2.2 incremental DuckDB materialization | mirror leg busts perf budget or grows >10× | 2.6–3.7 s, fine |

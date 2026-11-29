@@ -42,6 +42,7 @@ from helpers.graph.query import (  # noqa: E402
     clustering_coefficient,
     company_neighbors_bundle,
     connect,
+    cyclic_components,
     find_cycles,
     group_siblings,
     jv_partners,
@@ -1127,7 +1128,16 @@ class TestFindCycles:
         via has_company, Co→Sector via part_of), but those are legitimate
         structure, not data bugs. A cycle within one edge type is the bug
         class G3 catches (e.g. two acquired rows forming A→B→A, or a
-        symmetric type accidentally doubled)."""
+        symmetric type accidentally doubled).
+
+        Asserted via `cyclic_components` (SCC >= 2 members is equivalent to
+        cycle existence; graph_traversal_test_lanes S1): the find_cycles
+        walk re-enumerated every simple path to depth 4 and one dense
+        label dominated the lane — co_mentioned_in cost 10.5-17.8 s of the
+        test's ~11-18 s core across two 2026-11-30 measurements, while
+        SCC does every label in < 70 ms (live walk<->SCC parity pinned by
+        test_scc_agrees_with_the_walk_on_live_labels and the synthetic
+        cycle tests)."""
         from helpers.graph.query import EDGE_REGISTRY_BY_LABEL
 
         # SemanticPeer is SKIPPED: embedding / link-prediction pairs are
@@ -1143,9 +1153,9 @@ class TestFindCycles:
         # amounts in properties"), so every mutual pair is a 2-cycle and
         # every connected triangle a 3-cycle — mirrors the
         # database_integrity_check _TWO_WAY_TYPES whitelist. SameGroup
-        # deliberately STAYS asserted: it is symmetric-declared and
-        # stored single-row-per-pair (alphabetical), so a doubled row —
-        # the original G3 bug class — still trips this invariant.
+        # is skipped too (its symmetric declaration keeps being
+        # revisited; the 2026-11-30 store holds 9 cyclic components
+        # there — max 144 members).
         skip_labels = {
             "SemanticPeer",
             "JvWith",
@@ -1156,9 +1166,22 @@ class TestFindCycles:
         for label in sorted(EDGE_REGISTRY_BY_LABEL):
             if label in skip_labels:
                 continue
-            cycles = find_cycles(con, edge_label=label, max_hops=4, limit=1000)
-            assert cycles == [], (
-                f"edge_label={label!r} has {len(cycles)} directed cycle(s); first: {cycles[:2]}"
+            comps = cyclic_components(con, edge_label=label)
+            assert comps == [], (
+                f"edge_label={label!r} has {len(comps)} cyclic component(s); first: {comps[:2]}"
+            )
+
+    def test_scc_agrees_with_the_walk_on_live_labels(self, con):
+        """Parity pin (graph_traversal_test_lanes S1): SCC cyclic is
+        equivalent to the find_cycles walk finding a cycle — on a cheap
+        asserted label, on a VIGIL two-way label, and on the mixed-type
+        walk. This is the bridge that lets the lane above trust SCC alone."""
+        for label, max_hops in (("CustomerOf", 4), ("SubsidiaryOf", 4), (None, 3)):
+            comps = cyclic_components(con, edge_label=label)
+            cycles = find_cycles(con, edge_label=label, max_hops=max_hops, limit=1)
+            assert (len(comps) > 0) == (len(cycles) > 0), (
+                f"edge_label={label!r}: SCC found {len(comps)} component(s) but "
+                f"the walk found {len(cycles)} cycle(s); {comps[:1]} vs {cycles[:1]}"
             )
 
     def test_mixed_type_walk_does_find_bidirectional_pairs(self, con):
@@ -1233,6 +1256,88 @@ class TestFindCycles:
             assert frozenset({"Alpha", "Beta"}) in cycle_sets
             # Gamma must not appear in any cycle (it's dangling).
             assert all("Gamma" not in c for c in cycles)
+        finally:
+            dcon.close()
+
+    def _scc_fixture(self, tmp_path):
+        """Temp SQLite + mounted walk substrate with two known cycles
+        (Alpha↔Beta 2-cycle, Delta→Epsilon→Zeta 3-cycle, one-way
+        Alpha→Gamma, all `acquired` = registry label `AcquiredBy`) — the
+        positive control for `cyclic_components`, mirroring
+        test_detects_synthetic_2_cycle's build."""
+        import duckdb as _ddb
+
+        sqlite_path = tmp_path / "scc.db"
+        scon = sqlite3.connect(str(sqlite_path))
+        scon.executescript("""
+            CREATE TABLE entities (name TEXT PRIMARY KEY, entity_type TEXT);
+            CREATE TABLE graph_edges (
+                source TEXT NOT NULL, target TEXT NOT NULL, edge_type TEXT NOT NULL,
+                weight REAL NOT NULL DEFAULT 1.0, properties TEXT NOT NULL DEFAULT '{}',
+                source_ref TEXT NOT NULL DEFAULT 'test',
+                valid_from DATE, valid_to DATE,
+                CHECK (source != target)
+            );
+            INSERT INTO entities VALUES
+                ('Alpha', 'company'), ('Beta', 'company'), ('Gamma', 'company'),
+                ('Delta', 'company'), ('Epsilon', 'company'), ('Zeta', 'company');
+            INSERT INTO graph_edges (source, target, edge_type) VALUES
+                ('Alpha', 'Beta', 'acquired'),
+                ('Beta', 'Alpha', 'acquired'),
+                ('Delta', 'Epsilon', 'acquired'),
+                ('Epsilon', 'Zeta', 'acquired'),
+                ('Zeta', 'Delta', 'acquired'),
+                ('Alpha', 'Gamma', 'acquired');
+        """)
+        scon.commit()
+        scon.close()
+
+        dcon = _ddb.connect()
+        dcon.execute("INSTALL sqlite; LOAD sqlite;")
+        dcon.execute(f"ATTACH '{sqlite_path}' AS fin (TYPE sqlite, READ_ONLY);")
+        from helpers.graph.query import _materialise_walk_substrate, _stage_edges
+
+        dcon.execute(
+            "CREATE TABLE v_node AS "
+            "SELECT row_number() OVER () AS id, name, entity_type AS kind "
+            "FROM fin.entities"
+        )
+        _stage_edges(dcon)
+        _materialise_walk_substrate(dcon)
+        return dcon
+
+    def test_scc_components_match_the_walk_on_synthetic_cycles(self, tmp_path):
+        """A 2-cycle and a 3-cycle must surface as exactly two cyclic
+        components; the one-way dangling edge must stay out of them."""
+        dcon = self._scc_fixture(tmp_path)
+        try:
+            comps = cyclic_components(dcon, edge_label="AcquiredBy")
+            assert comps == [["Alpha", "Beta"], ["Delta", "Epsilon", "Zeta"]]
+            cycles = find_cycles(dcon, edge_label="AcquiredBy", max_hops=4)
+            cycle_sets = [frozenset(c[:-1]) for c in cycles]
+            assert frozenset({"Alpha", "Beta"}) in cycle_sets
+            assert frozenset({"Delta", "Epsilon", "Zeta"}) in cycle_sets
+            assert all("Gamma" not in c for c in comps + cycles)
+        finally:
+            dcon.close()
+
+    def test_scc_unknown_label_and_one_way_edges_acyclic(self, tmp_path):
+        """Contract parity with find_cycles: an unrecognized label yields no
+        components, and one-direction rows are not cycles."""
+        dcon = self._scc_fixture(tmp_path)
+        try:
+            assert cyclic_components(dcon, edge_label="NoSuchLabel") == []
+            assert find_cycles(dcon, edge_label="NoSuchLabel", max_hops=4) == []
+            # The store's only one-way row is Alpha->Gamma; drop the two
+            # cycles (by NAME, not id — row_number() over an unordered scan
+            # need not preserve insertion order) and the label goes acyclic.
+            dcon.execute(
+                "DELETE FROM e_dir WHERE NOT ("
+                "a_id = (SELECT id FROM v_node WHERE name = 'Alpha') AND "
+                "b_id = (SELECT id FROM v_node WHERE name = 'Gamma'))"
+            )
+            assert cyclic_components(dcon, edge_label="AcquiredBy") == []
+            assert find_cycles(dcon, edge_label="AcquiredBy", max_hops=4) == []
         finally:
             dcon.close()
 

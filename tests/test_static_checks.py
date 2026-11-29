@@ -7,8 +7,11 @@ the check under test flags the intended defect and passes when clean.
 
 from __future__ import annotations
 
+import ast
+import random
 import re
 import sqlite3
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -2338,3 +2341,211 @@ def test_residue_idioms_leg_self_site_exempt(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(sc, "REPO_ROOT", tmp_path)
     assert sc.check_sqlite_residue_idioms() == []
+
+
+# --- static_checks_hot_legs S3: the residue prefilter must be sound --------- #
+# Each source keeps its defect pattern out of a raw-source regex — escape
+# encoded, split across pieces, or inside an f/t-string. The AST pass reports
+# every one; the prefilter used to wave the file through without parsing.
+
+_SEEDED_BAD_SOURCES = [
+    # (h1) an escape-encoded character completes a split pattern
+    (r'SQL = "SELECT 1 WHERE a IS NOT " "\x3f"', "IS DISTINCT FROM"),
+    (r'SQL = "DELETE FROM t WHERE x IS NOT " "\77"', "IS DISTINCT FROM"),
+    (r'SQL = "DELETE FROM t WHERE x IS NOT " "\N{QUESTION MARK}"', "IS DISTINCT FROM"),
+    # (h2) an encoded keyword in a token that shows no fragment
+    (r'SQL = "SELECT \x6dax(a, b) FROM t"', "2-argument"),
+    # (h3) FSTRING_MIDDLE text is not the literal's value
+    (r'SQL = f"SELECT 1 WHERE a IS NOT \x3f"', "IS DISTINCT FROM"),
+    # (h4) a field-less f-string joins its neighbours into one Constant
+    ('SQL = f"DELETE FROM t WHERE x IS NOT " "?"', "IS DISTINCT FROM"),
+    ('SQL = "DELETE FROM t WHERE x IS NOT " f"?"', "IS DISTINCT FROM"),
+    # (h5) t-strings (PEP 750) are str Constants too
+    (r'SQL = t"DELETE FROM t WHERE x IS NOT \x3f"', "IS DISTINCT FROM"),
+    # (h6) the fragment itself straddles two pieces
+    ('SQL = "SELECT mi" "n(a, b) FROM t"', "2-argument"),
+    ('SQL = "defer_" "foreign_keys"', "defer_foreign_keys"),
+    (r'SQL = f"SELECT m\N{LATIN SMALL LETTER I}n(q, e) FROM t"', "2-argument"),
+]
+_SEEDED_BAD_IDS = [
+    "h1-hex",
+    "h1-octal",
+    "h1-named",
+    "h2-encoded-keyword",
+    "h3-fmiddle",
+    "h4-fieldless-first",
+    "h4-fieldless-second",
+    "h5-tstring",
+    "h6-split-min",
+    "h6-split-defer",
+    "h6-fstring-cut",
+]
+
+
+@pytest.mark.parametrize(("src", "marker"), _SEEDED_BAD_SOURCES, ids=_SEEDED_BAD_IDS)
+def test_residue_prefilter_admits_hidden_patterns(tmp_path, monkeypatch, src, marker):
+    """The prefilter cannot see these in the raw source; the AST can."""
+    assert not any(rx.search(src) for rx in sc._SQL_DEFECT_RES)
+    f = tmp_path / "helpers" / "misc" / "hidden.py"
+    f.parent.mkdir(parents=True)
+    f.write_text(src + "\n", encoding="utf-8")
+    monkeypatch.setattr(sc, "REPO_ROOT", tmp_path)
+    failures = sc._residue_idiom_findings(f)
+    assert len(failures) == 1, failures
+    assert marker in failures[0]
+
+
+def test_residue_prefilter_still_skips_escape_only_files():
+    """Cost guard: escape sequences alone do not make a file a candidate."""
+    src = (
+        "import re\n"
+        r'PATH = "a\tb\x41\n"'
+        "\n"
+        r'REGEX = r"\d+\s+"'
+        "\n"
+        r'FMT = f"{name}\t\x41"'
+        "\n"
+        r'TPL = t"{name}\x41"'
+        "\n"
+    )
+    assert sc._raw_source_has_residue_candidate(src) is False
+
+
+_FUZZ_VOCAB = [
+    "SELECT 1 WHERE a IS NOT ",
+    "?",
+    "SELECT ",
+    "max(a, b) FROM t",
+    "min(a, b)",
+    "SELECT min(q, e) FROM t",
+    "defer_foreign_keys",
+    "PRAGMA ",
+    " = ON",
+    "PRAGMA defer_",
+    "foreign_keys = ON",
+    "x",
+    "",
+    "IS ",
+    "NOT ",
+    " ",
+    "SELECT :n FROM t WHERE a IS NOT ",
+    "IS NOT $1",
+    "DELETE FROM t WHERE x IS NOT ",
+    ":param",
+    "\\n",
+    "{}",
+    "INSERT INTO t VALUES (?)",
+]
+_FUZZ_TAILS = [
+    "n(a, b) FROM t",
+    "x(q, e)",
+    "OT ?",
+    "OT :p",
+    "OT $1",
+    "foreign_keys",
+    " ?",
+    "oreign_keys = ON",
+]
+_FUZZ_PREFIXES = ["", "r", "u", "f", "rf", "fr", "t", "rt", "tr"]
+_FUZZ_QUOTES = ['"', "'", '"""', "'''"]
+
+
+def _fuzz_escape(ch: str, rng: random.Random) -> str:
+    n = ord(ch)
+    if (ch in "?:" or ch.isalpha()) and rng.random() < 0.3:
+        kind = rng.choice(["x", "o", "u", "N"])
+        if kind == "x" and n < 256:
+            return f"\\x{n:02x}"
+        if kind == "o" and n < 128:
+            return f"\\{n:03o}"
+        if kind == "u":
+            return f"\\u{n:04x}"
+        if kind == "N":
+            try:
+                return "\\N{%s}" % unicodedata.name(ch)
+            except ValueError:
+                return ch
+    return ch
+
+
+def _fuzz_piece(value: str, rng: random.Random, allow_t: bool) -> str | None:
+    prefix = rng.choice(_FUZZ_PREFIXES)
+    if "t" in prefix and not allow_t:
+        return None
+    quote = rng.choice(_FUZZ_QUOTES)
+    body = value
+    if "f" in prefix or "t" in prefix:
+        body = body.replace("{", "{{").replace("}", "}}")
+    if "r" not in prefix:
+        body = "".join(_fuzz_escape(c, rng) for c in body)
+    if quote[0] in body:
+        return None
+    piece = f"{prefix}{quote}{body}{quote}"
+    is_ft = "f" in prefix or "t" in prefix
+    if is_ft and rng.random() < 0.2 and not body.endswith("\\"):
+        piece = piece[:-1] + "{y}" + piece[-1]  # a replacement field ends a run
+    return piece
+
+
+def _fuzz_source(rng: random.Random) -> str | None:
+    """One assignment whose right side is 1-4 implicitly joined pieces."""
+    allow_t = rng.random() < 0.15
+    parts = []
+    for _ in range(rng.randint(1, 3)):
+        value = rng.choice(_FUZZ_VOCAB)
+        if rng.random() < 0.45:
+            # cut the value, often inside a fragment
+            frags = [m for m in re.finditer(r"(?i)min|max|IS\s+NOT|defer_", value)]
+            if frags and rng.random() < 0.8:
+                fm = rng.choice(frags)
+                cut = fm.start() + rng.randint(1, max(1, fm.end() - fm.start() - 1))
+            else:
+                cut = rng.randint(1, max(1, len(value) - 1))
+            value = value[:cut]
+        piece = _fuzz_piece(value, rng, allow_t)
+        if piece is None:
+            return None
+        parts.append(piece)
+    if rng.random() < 0.5:
+        piece = _fuzz_piece(rng.choice(_FUZZ_TAILS), rng, allow_t)
+        if piece is not None:
+            parts.append(piece)
+    joiner = rng.choice([" ", "\n", "  # note\n", "", "\\\n"])
+    inner = joiner.join(parts)
+    return f"X = (\n    {inner}\n)\n" if "\n" in joiner else f"X = {inner}\n"
+
+
+def test_residue_prefilter_is_sound_on_a_seeded_corpus(tmp_path, monkeypatch):
+    """The contract: the AST pass reports a finding only in a file the
+    prefilter called a candidate. The corpus mixes prefixes, quote styles,
+    escape encodings, f/t-strings, joiners and cuts inside a fragment; it is
+    seeded, so a failure reproduces. Before S3 it missed ~90% of the
+    hidden-pattern cases."""
+    f = tmp_path / "helpers" / "m.py"
+    f.parent.mkdir()
+    monkeypatch.setattr(sc, "REPO_ROOT", tmp_path)
+    real = sc._raw_source_has_residue_candidate
+    rng = random.Random(20261130)
+    seen: set[str] = set()
+    positive = hidden = 0
+    for _ in range(3000):
+        src = _fuzz_source(rng)
+        if src is None or src in seen:
+            continue
+        seen.add(src)
+        try:
+            ast.parse(src)
+        except SyntaxError:
+            continue
+        f.write_text(src, encoding="utf-8")
+        monkeypatch.setattr(sc, "_raw_source_has_residue_candidate", lambda s: True)
+        truth = sc._residue_idiom_findings(f)
+        monkeypatch.setattr(sc, "_raw_source_has_residue_candidate", real)
+        assert sc._residue_idiom_findings(f) == truth, src
+        if truth:
+            positive += 1
+            hidden += not any(rx.search(src) for rx in sc._SQL_DEFECT_RES)
+    # the corpus is not vacuous: it contains reported cases, most of them
+    # invisible to a raw-source scan
+    assert positive >= 40, (positive, hidden)
+    assert hidden >= 15, (positive, hidden)

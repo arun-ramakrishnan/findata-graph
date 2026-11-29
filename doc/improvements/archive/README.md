@@ -129,6 +129,15 @@ commit, referenced by nothing). Entry numbers point at
 - [`security_route_skeleton.md`](security/security_route_skeleton.md) — Route skeleton — `ast`-derived inventory of `app.py`'s 38 routes published to `doc/security/routes.json` and checked by `static_checks.py`; the emitted advisory is shape agreement, explicitly not a security verdict — completed.md #311
 
 ## graph/ — Graph layer — algorithms, DuckPGQ retirement, Onager, knowledge-model design
+
+- [`graph_traversal_test_lanes.md`](graph/graph_traversal_test_lanes.md) —
+  SCC acyclicity pin `cyclic_components` for the advisory lane (11–18 s → 0.10 s),
+  §5 unmet-trigger sweep (nothing fired); executed 2026-11-30 (#584)
+- [`scc_cycle_truth_and_batched_walks.md`](graph/scc_cycle_truth_and_batched_walks.md) —
+  SCC cycle truth in `derive_ultimate_parent` (`cycle-member` vs `cycle-guard`),
+  frontier-batched `_relation_walk`, path-tracked belongs_to probe, parity batch
+  worker; executed 2026-11-30 (#585)
+
 - [`write_path_setbased_completion.md`](graph/write_path_setbased_completion.md) —
   write-path set-based completion: advisory census tool `audit_per_row_writes.py`
   (+ `make write-census`, 2.949 s) with engine-aware tagging (0 duckdb-branch,
@@ -886,6 +895,11 @@ commit, referenced by nothing). Entry numbers point at
 - [`refresh_chain_parallel.md`](pipeline/refresh_chain_parallel.md) — Refresh chain, parallel — fetch/apply split so independent sources overlap; per-lane `--fetch-only` stages writing scratch JSON under `$TMPDIR/findata-graph/`, parallel phase A, sequential store applies under per-store lock, per-item failure containment; `refresh-chain` Makefile target (default), `refresh-chain-ser` for the original sequential chain — completed.md #403
 
 ## tooling/ — Tooling & performance — MCP eval, doc browser/search, perf review, tech survey
+
+- [`static_checks_hot_legs.md`](tooling/static_checks_hot_legs.md) —
+  static_checks hot legs: `_pruned_py_files` + `_may_c901` byte prefilter,
+  `_c901_scan` single tokenize pass, residue prefilter made sound (h1–h6),
+  budget 14.0 → 7.0 s; executed 2026-11-30 (#583)
 
 - [`test_coverage_gap_sweep_nov24.md`](tooling/test_coverage_gap_sweep_nov24.md) —
   the post-2026-11-01 coverage re-pin, executed 2026-11-25

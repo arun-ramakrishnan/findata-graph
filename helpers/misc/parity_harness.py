@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -379,6 +380,41 @@ def _worker(fixture: Fixture, side: str, ref: str) -> int:
     return 0
 
 
+_BATCH_MARKER = "__PARITY_BATCH_JSON__"
+
+
+def _worker_batch(names: list[str], side: str, ref: str) -> int:
+    """Render EVERY named fixture in this one process, print JSON.
+
+    scc_cycle_truth S5: the default roster cost 2×len(seeds) subprocess
+    spawns per fixture (42 for 7 fixtures × 2 sides × 3 seeds), and the
+    wall is interpreter startup + imports, not the render (~0.2 s of a
+    ~0.22 s render was startup; measured 9.00 s → 3.79 s for the batch).
+    Renders share interpreter state (module caches, sys.modules) — fine
+    for the registry as written (prototype: all renders byte-identical to
+    the per-render spawns); a fixture that truly needs isolation can be
+    compared through compare(), which still renders per spawn.
+    """
+    payload: dict[str, str] = {}
+    for name in names:
+        fixture = REGISTRY[name]
+        canonical = fixture.relpath.removesuffix(".py").replace("/", ".")
+        if side == "live":
+            # repo-internal relpath, not attacker-controlled (see _worker)
+            module = importlib.import_module(
+                canonical
+            )  # nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import
+        else:
+            module = _load_baseline(ref, fixture.relpath, canonical)
+        rendered = fixture.render(module)
+        if side == "live" and fixture.inject_divergence:
+            rendered += f"\n{fixture.inject_divergence}"
+        payload[name] = rendered
+    # Imports may print noise; the parent parses from the LAST marker.
+    sys.stdout.write(f"\n{_BATCH_MARKER}\n" + json.dumps(payload))
+    return 0
+
+
 # --- driver --------------------------------------------------------------- #
 
 
@@ -409,6 +445,39 @@ def _run_side(fixture: Fixture, side: str, ref: str, seed: int) -> str:
     return proc.stdout
 
 
+def _run_batch(names: list[str], side: str, ref: str, seed: int) -> dict[str, str]:
+    """Render every named fixture in ONE seed-pinned subprocess (S5)."""
+    env = dict(os.environ)
+    env["PYTHONHASHSEED"] = str(seed)  # read at interpreter startup
+    env["PYTHONPATH"] = str(REPO_ROOT)
+    proc = subprocess.run(  # noqa: S603  # sys.executable is absolute, fixed argv, no shell
+        [
+            sys.executable,
+            str(Path(__file__).resolve()),
+            "--worker-batch",
+            ",".join(names),
+            "--side",
+            side,
+            "--ref",
+            ref,
+        ],
+        capture_output=True,
+        text=True,
+        cwd=REPO_ROOT,
+        env=env,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"batch/{side}/seed={seed} failed:\n{proc.stderr.strip()}")
+    marker = proc.stdout.rfind(_BATCH_MARKER)
+    if marker < 0:
+        raise RuntimeError(
+            f"batch/{side}/seed={seed} produced no {_BATCH_MARKER} payload "
+            f"(stdout tail: {proc.stdout[-200:]!r})"
+        )
+    return json.loads(proc.stdout[marker + len(_BATCH_MARKER) :])
+
+
 def _first_diff(a: str, b: str) -> str:
     """First differing line, for a diagnosable failure message."""
     a_lines, b_lines = a.splitlines(), b.splitlines()
@@ -432,17 +501,15 @@ def _first_diff(a: str, b: str) -> str:
     )
 
 
-def compare(fixture: Fixture, ref: str, seeds: tuple[int, ...]) -> tuple[bool, list[str]]:
-    """Return (parity_ok, report lines) for one fixture."""
+def _judge_fixture(
+    name: str, ref: str, seeds: tuple[int, ...], renders: dict[tuple[str, int], str]
+) -> tuple[bool, list[str]]:
+    """Pure verdict over one fixture's already-rendered (side, seed) map.
+
+    Shared by compare() (renders via _run_side) and the S5 batch driver
+    (renders via _run_batch) so the report logic cannot drift."""
     report: list[str] = []
     ok = True
-    # Render each (side, seed) exactly once (F11 — the parity and
-    # determinism loops used to run every render twice) and reuse.
-    renders = {
-        (side, seed): _run_side(fixture, side, ref, seed)
-        for side in ("baseline", "live")
-        for seed in seeds
-    }
     for seed in seeds:
         base, live = renders[("baseline", seed)], renders[("live", seed)]
         if base == live:
@@ -469,6 +536,18 @@ def compare(fixture: Fixture, ref: str, seeds: tuple[int, ...]) -> tuple[bool, l
     return ok, report
 
 
+def compare(fixture: Fixture, ref: str, seeds: tuple[int, ...]) -> tuple[bool, list[str]]:
+    """Return (parity_ok, report lines) for one fixture."""
+    # Render each (side, seed) exactly once (F11 — the parity and
+    # determinism loops used to run every render twice) and reuse.
+    renders = {
+        (side, seed): _run_side(fixture, side, ref, seed)
+        for side in ("baseline", "live")
+        for seed in seeds
+    }
+    return _judge_fixture(fixture.name, ref, seeds, renders)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("fixtures", nargs="*", help="fixture names (default: all)")
@@ -485,11 +564,15 @@ def main(argv: list[str] | None = None) -> int:
         help="exit non-zero on divergence (default: warn only -- see the note in main())",
     )
     parser.add_argument("--worker", help=argparse.SUPPRESS)
+    parser.add_argument("--worker-batch", help=argparse.SUPPRESS)
     parser.add_argument("--side", choices=("live", "baseline"), help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
     if args.worker:
         return _worker(REGISTRY[args.worker], args.side, args.ref)
+
+    if args.worker_batch:
+        return _worker_batch(args.worker_batch.split(","), args.side, args.ref)
 
     if args.list:
         for name, fix in REGISTRY.items():
@@ -515,9 +598,19 @@ def main(argv: list[str] | None = None) -> int:
     seeds = tuple(int(s) for s in raw_seeds)
 
     print(f"parity vs {args.ref} | seeds {seeds}")
+    # S5 batch: 2×len(seeds) spawns for the WHOLE roster instead of 2 per
+    # fixture per seed (42 → 6 for the default roster) — the render wall is
+    # interpreter startup + imports, measured 9.00 s → 3.79 s end to end.
+    renders = {
+        (side, seed): _run_batch(names, side, args.ref, seed)
+        for side in ("baseline", "live")
+        for seed in seeds
+    }
     failures = 0
     for name in names:
-        ok, report = compare(REGISTRY[name], args.ref, seeds)
+        ok, report = _judge_fixture(
+            name, args.ref, seeds, {key: value[name] for key, value in renders.items()}
+        )
         print(f"{name}: {'PASS' if ok else 'DIVERGED'}")
         print("\n".join(report))
         failures += 0 if ok else 1

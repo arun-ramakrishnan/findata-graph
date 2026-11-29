@@ -93,6 +93,7 @@ _DDL = {
                 "Tata_Consultancy_Services",
                 "findata/TCS.md",
             ),
+            ("Loop Ltd", "company", "Conglomerates", "", "U00000XX0000PLC000099", "Loop_Ltd", "findata/Loop_Ltd.md"),
         ],
     ),
     ("sqlite", "entity_identifiers"): (
@@ -159,7 +160,7 @@ _DDL = {
         ],
     ),
     ("sqlite", "ultimate_parent"): (
-        "company VARCHAR, ultimate_parent VARCHAR, depth BIGINT, path VARCHAR, root_kind VARCHAR",
+        "company VARCHAR, ultimate_parent VARCHAR, depth BIGINT, path VARCHAR, root_kind VARCHAR, coalition_pct DOUBLE, computed_at TIMESTAMP, loop_members VARCHAR",
         [
             (
                 "Acme Technologies",
@@ -167,8 +168,21 @@ _DDL = {
                 2,
                 '["Acme Technologies", "Acme Inter", "Acme Global"]',
                 "chain-root",
+                None,
+                '2026-11-30 00:00:00',
+                None,
             ),
-            ("Acme Bank", "Acme Global", 1, '["Acme Bank", "Acme Global"]', "cycle-guard"),
+            ("Acme Bank", "Acme Global", 1, '["Acme Bank", "Acme Global"]', "cycle-guard", None, '2026-11-30 00:00:00', None),
+            (
+                "Loop Ltd",
+                "Loop Parent",
+                1,
+                '["Loop Ltd", "Loop Peer"]',
+                "cycle-member",
+                None,
+                '2026-11-30 00:00:00',
+                '["Loop Ltd", "Loop Peer", "Loop Third"]',
+            ),
         ],
     ),
     ("duckdb", "v_node"): (
@@ -181,6 +195,7 @@ _DDL = {
             (5, "Acme Softworks", "company", "small_cap"),
             (6, "Acme Software Systems", "company", None),
             (7, "Tata Consultancy Services", "company", "large_cap"),
+            (8, "Loop Ltd", "company", None),
             (901, "Banking", "sector", None),
             (902, "Financials", "super_sector", None),
             (903, "Asset_Management", "sub_sector", None),
@@ -533,6 +548,15 @@ class TestGroup:
         assert own["apexes"] == ["Acme Global"]
         assert own["cycle_guard"] is True
         assert own["root_kinds"] == ["cycle-guard"]
+        assert own["loop"] is None  # basin of a loop, not a member
+
+    def test_ownership_roster_exposes_the_loop_for_a_member(self, src):
+        """scc_cycle_truth S2: cycle-member rows carry the SCC loop roster."""
+        t = cq.resolve(src, "Loop Ltd")
+        own = cq.group_report(src, t, depth=1, include=["subsidiaries"])["rosters"]["ownership"]
+        assert own["root_kinds"] == ["cycle-member"]
+        assert own["cycle_guard"] is True
+        assert own["loop"] == {"size": 3, "members": ["Loop Ltd", "Loop Peer", "Loop Third"]}
 
     def test_disclosed_roster(self, src):
         disc = self._report(src)["rosters"]["disclosed"]

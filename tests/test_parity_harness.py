@@ -69,6 +69,87 @@ def test_def_lines_maps_function_names():
     assert defs == {"a": {1}, "b": {5}}
 
 
+def test_c901_scan_def_lines_match_the_ast_oracle(tmp_path):
+    """static_checks_hot_legs S2: the sweep reads its def lines off the same
+    token pass as the suppressions; `_def_lines` (ast) is the oracle."""
+    src = (
+        "import x\n"  # 1
+        "class C:\n"  # 2
+        "    # a comment\n"  # 3
+        "    async def m(self):  # noqa: C901\n"  # 4
+        "        pass\n"  # 5
+        "\n"  # 6
+        "    @property\n"  # 7
+        "    def p(self):\n"  # 8
+        "        return 1\n"  # 9
+        "\n"  # 10
+        "\n"  # 11
+        "async def top():\n"  # 12
+        "    pass\n"  # 13
+        "\n"  # 14
+        "\n"  # 15
+        "def same():\n"  # 16
+        "    pass\n"  # 17
+        "\n"  # 18
+        "\n"  # 19
+        "def same():\n"  # 20
+        "    pass\n"  # 21
+        "\n"  # 22
+        "\n"  # 23
+        'async_note = "async"  # noqa: E501\n'  # 24
+    )
+    f = tmp_path / "m.py"
+    f.write_text(src)
+    comments, defs = sc._c901_scan(f)
+    assert comments == {4: "# noqa: C901"}
+    assert defs == {"m": {4}, "p": {8}, "top": {12}, "same": {16, 20}}
+    assert defs == sc._def_lines(src)
+
+
+def test_c901_scan_def_lines_where_the_ast_cannot_parse(tmp_path):
+    """Recorded behaviour change: for source that does not compile the AST
+    oracle returns ``{}`` and the token table does not. The blocking
+    "Python syntax" check owns the parse failure."""
+    f = tmp_path / "broken.py"
+    f.write_text("async\ndef f(): pass\n")
+    assert sc._def_lines(f.read_text()) == {}
+    # the token table reports the def NAME's own line (the `async` keyword
+    # belongs to another logical line the parser rejects)
+    assert sc._c901_scan(f) == ({}, {"f": {2}})
+
+
+def test_c901_scan_token_error_reads_as_no_suppression(tmp_path):
+    """Any tokenize failure is "no suppression", as before S2."""
+    f = tmp_path / "unterminated.py"
+    f.write_text('x = "abc\n')
+    assert sc._c901_scan(f) == ({}, {})
+
+
+def test_suppression_targets_prune_skip_dirs_and_prefilter(tmp_path, monkeypatch):
+    """static_checks_hot_legs S1: SKIP_DIRS subtrees are never walked, a file
+    with no ``C901`` text is not tokenised, and a NUL-byte file (a
+    non-ASCII-compatible source encoding, where those bytes are interleaved
+    with zeros) is still offered to the scanner — tokenize then rejects it,
+    same as it always did."""
+    (tmp_path / ".venv" / "lib").mkdir(parents=True)
+    (tmp_path / ".venv" / "lib" / "hidden.py").write_text("# noqa: C901\n")
+    (tmp_path / "plain.py").write_text("x = 1  # noqa: E501\n")
+    (tmp_path / "target.py").write_text("def f():  # noqa: C901\n    pass\n")
+    (tmp_path / "wide.py").write_bytes("# noqa: C901\nx = 1\n".encode("utf-16"))
+    (tmp_path / "dangling.py").symlink_to(tmp_path / "missing.py")
+    tokenised: list[Path] = []
+    real = sc._c901_scan
+
+    def _spy(path: Path):
+        tokenised.append(path)
+        return real(path)
+
+    monkeypatch.setattr(sc, "_c901_scan", _spy)
+    targets = sc._suppression_targets_for_root(tmp_path)
+    assert [p.name for p in targets] == ["target.py"]
+    assert sorted(p.name for p in tokenised) == ["dangling.py", "target.py", "wide.py"]
+
+
 # --- the sweep ------------------------------------------------------------- #
 
 
@@ -126,6 +207,34 @@ def test_baseline_module_exposes_the_same_file_path():
 def test_registered_fixture_is_byte_identical_to_head():
     ok, report = ph.compare(ph.REGISTRY["bfs_path"], "HEAD", (0, 7))
     assert ok, "\n".join(report)
+
+
+def test_batch_worker_matches_the_per_render_spawns():
+    """scc_cycle_truth S5: one batch spawn per (side, seed) must render the
+    same bytes the per-fixture spawns do — the speedup is only bankable if
+    sharing interpreter state changes nothing."""
+    names = ["bfs_path", "_resolve_ladder"]
+    for side in ("baseline", "live"):
+        for seed in (0, 7):
+            batched = ph._run_batch(names, side, "HEAD", seed)
+            for name in names:
+                solo = ph._run_side(ph.REGISTRY[name], side, "HEAD", seed)
+                assert batched[name] == solo, f"{name}/{side}/seed={seed} differs under batching"
+
+
+def test_batch_main_run_keeps_the_report_shape():
+    """The batched default run prints the same PASS/DIVERGED + PARITY lines
+    as the per-fixture loop did (the canary test greps these)."""
+    import contextlib
+    import io
+
+    assert ph.main(["bfs_path", "--seeds", "0"]) == 0
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        ph.main(["bfs_path", "--seeds", "0"])
+    lines = buf.getvalue().splitlines()
+    assert any(line == "bfs_path: PASS" for line in lines)
+    assert any("PARITY ok" in line for line in lines)
 
 
 def test_harness_reports_a_seed_dependent_render_as_determinism():

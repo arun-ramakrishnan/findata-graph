@@ -64,6 +64,8 @@ DEFAULT_RESEARCH_DB = Path("memory") / "research.db"
 # hidden_connections doctrine (a single shared supplier is hub noise).
 _DEEP_MAX_DEPTH = 3
 _DEEP_TOP = 8
+# scc_cycle_truth S1: member names quoted in the ownership-loop control line
+_LOOP_MEMBERS_SHOWN = 4
 _SUPPLY_MIN_SHARED = 2
 _SUPPLY_TOP = 8
 _HYPER_FAMILIES = ("group", "edition", "jv", "index", "subsidiary", "supply")
@@ -342,21 +344,39 @@ def _deep_control(scon: sqlite3.Connection, seed_name: str) -> list[str]:
     lines: list[str] = []
     row = _q(
         scon,
-        "SELECT ultimate_parent, depth, path, root_kind, coalition_pct "
+        "SELECT ultimate_parent, depth, path, root_kind, coalition_pct, loop_members "
         "FROM ultimate_parent WHERE company = ?",
         (seed_name,),
     )
     if row:
-        _apex, depth, path_json, _kind, coalition = row[0]
+        _apex, depth, path_json, kind, coalition, loop_json = row[0]
         path = jsonio.loads(path_json)
         if depth == 0:
             line = "- control: self-root (no trusted parent)"
             if coalition is not None:
                 line += f" — promoter coalition {coalition:.1f}%"
             lines.append(line)
+        elif kind == "cycle-member":
+            # SCC truth: the company is IN an ownership loop — no apex line
+            # at all (pre-2026-11-30 the pack stated the walked exit as a
+            # fact; 1,537 such rows existed on the live store).
+            members = jsonio.loads(loop_json) if loop_json else []
+            sample = ", ".join(members[:_LOOP_MEMBERS_SHOWN])
+            more = (
+                f" … +{len(members) - _LOOP_MEMBERS_SHOWN} more"
+                if len(members) > _LOOP_MEMBERS_SHOWN
+                else ""
+            )
+            lines.append(
+                f"- ownership loop: {len(members)} companies mutually reachable "
+                f"(e.g. {sample}{more}) — no reliable ultimate parent"
+            )
         else:
             chain = " → ".join(path)
-            lines.append(f"- ultimate parent: {path[-1]} (depth {depth}; chain: {chain})")
+            line = f"- ultimate parent: {path[-1]} (depth {depth}; chain: {chain})"
+            if kind == "cycle-guard":
+                line += "; chain enters an ownership loop — apex unreliable"
+            lines.append(line)
     needle = json.dumps(seed_name)  # quoted name inside the path JSON array
     descendants: list[tuple[str, int]] = []
     total_desc = 0

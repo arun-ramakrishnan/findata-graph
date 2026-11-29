@@ -24,7 +24,7 @@ Usage:
 from __future__ import annotations
 
 import ast
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 import functools
 import io
 import os
@@ -33,6 +33,7 @@ import re
 import subprocess
 import sys
 import tokenize
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -1625,7 +1626,64 @@ def _is_c901_directive(text: str) -> bool:
     return not _PROSE_TAIL_RE.match(text[m.end() :].lstrip())
 
 
+# Token types that may sit between `def` and its name, or inside the run of
+# trivia around a suppression, without starting anything else: comment-only
+# and blank lines arrive as COMMENT/NL and ENCODING only ever comes first.
+# (A NEWLINE never separates `async` from its `def` in valid source, so it
+# is correctly not filler.)
+_C901_FILLER_TOKENS = frozenset({tokenize.COMMENT, tokenize.NL, tokenize.ENCODING})
+
+
 @functools.cache
+def _c901_scan(path: Path) -> tuple[dict[int, str], dict[str, frozenset[int]]]:
+    """One tokenize pass over ``path``: (suppression comments, def lines).
+
+    The first mapping is what :func:`_c901_comment_lines` reports. The
+    second is function name -> ``def`` line numbers, the table
+    :func:`_def_lines` reads off an AST: a ``def`` NAME token (or the
+    ``async`` in front of it) followed by the function's name.
+
+    S2 (static_checks_hot_legs, 2026-11-30): the sweep tokenized a target
+    here and then ast.parse'd it again for the def lines — 1.31 s over the
+    live targets, the largest files in the repo. The same tokens carry
+    both tables.
+
+    This does not parse. For source that does not compile, def lines
+    still come back where the AST path returns ``{}`` (SyntaxError): the
+    sweep's advisory wording shifts from "misplaced" to "stale" for a
+    suppression that sits on a real ``def`` line, and the blocking
+    "Python syntax" check owns the parse failure.
+
+    Memoized per process. Callers must not mutate the returned mappings.
+    """
+    comments: dict[int, str] = {}
+    def_lines: dict[str, set[int]] = {}
+    pending_def_line: int | None = None  # `def` seen, name not yet
+    async_line: int | None = None  # `async` seen, `def` not yet
+    try:
+        with open(path, "rb") as fh:
+            for tok in tokenize.tokenize(fh.readline):
+                if tok.type == tokenize.COMMENT:
+                    if _is_c901_directive(tok.string) or _C901_FILE_NOQA_RE.search(tok.string):
+                        comments[tok.start[0]] = tok.string
+                elif tok.type == tokenize.NAME:
+                    if tok.string == "def":
+                        pending_def_line = tok.start[0] if async_line is None else async_line
+                        async_line = None
+                    elif tok.string == "async":
+                        async_line = tok.start[0]
+                    elif pending_def_line is not None:
+                        def_lines.setdefault(tok.string, set()).add(pending_def_line)
+                        pending_def_line = None
+                    else:
+                        async_line = None
+                elif tok.type not in _C901_FILLER_TOKENS:
+                    async_line = None
+    except SyntaxError, tokenize.TokenError, UnicodeDecodeError, OSError:
+        return {}, {}
+    return comments, {name: frozenset(ls) for name, ls in def_lines.items()}
+
+
 def _c901_comment_lines(path: Path) -> dict[int, str]:
     """C901 suppression comments in ``path`` keyed by line number.
 
@@ -1633,23 +1691,10 @@ def _c901_comment_lines(path: Path) -> dict[int, str]:
     docstring -- e.g. the rationale note in backfill_quotes_attribution.py --
     is not mistaken for a live suppression.
 
-    Memoized per process: `check_dead_c901_noqa` scans every ``*.py`` for
-    suppressions, then re-reads/re-tokenizes suppression targets. Callers
-    must not mutate the returned mapping.
+    The first half of :func:`_c901_scan`, which documents the memo and the
+    error path (any tokenize/open failure reads as "no suppression").
     """
-    import tokenize
-
-    found: dict[int, str] = {}
-    try:
-        with open(path, "rb") as fh:
-            for tok in tokenize.tokenize(fh.readline):
-                if tok.type != tokenize.COMMENT:
-                    continue
-                if _is_c901_directive(tok.string) or _C901_FILE_NOQA_RE.search(tok.string):
-                    found[tok.start[0]] = tok.string
-    except SyntaxError, tokenize.TokenError, UnicodeDecodeError, OSError:
-        return {}
-    return found
+    return _c901_scan(path)[0]
 
 
 @functools.cache
@@ -1661,6 +1706,11 @@ def _def_lines(src: str) -> dict[str, frozenset[int]]:
 
     S3: memoized per process by source text, keyed on an immutable value.
     The frozenset values cannot be mutated by callers holding a cached dict.
+
+    static_checks_hot_legs S2: no longer on the sweep's path — that reads
+    its def lines off the same tokens as the suppressions
+    (:func:`_c901_scan`). This stays as the AST oracle `_c901_scan` is
+    parity-tested against (tests/test_parity_harness.py).
     """
     import ast
 
@@ -1747,12 +1797,51 @@ def _c901_suppression_targets() -> tuple[Path, ...]:
     return _suppression_targets_for_root(REPO_ROOT)
 
 
+def _pruned_py_files(root: Path) -> Iterator[Path]:
+    """``*.py`` files under ``root``, SKIP_DIRS never listed.
+
+    S1 (static_checks_hot_legs, 2026-11-30): ``rglob`` followed by a
+    parts filter enumerated 12,916 paths on the live tree to keep 729 —
+    0.186 s per sweep, nearly all of it inside .venv and node_modules.
+    Pruning ``dirnames`` skips those subtrees outright. Yielded sorted,
+    so callers that report in walk order stay deterministic.
+    """
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        for name in filenames:
+            if name.endswith(".py"):
+                yield Path(dirpath) / name
+
+
+def _may_carry_c901(path: Path) -> bool:
+    """Cheap yes/no on whether ``path`` can hold a C901 suppression.
+
+    A suppression comment carries the literal ``C901``, so a file whose
+    bytes lack it is not a target and need not be tokenised. A NUL byte
+    means the source is not ASCII-compatible (PEP 263: UTF-16/32 source),
+    where the ASCII bytes of ``C901`` are interleaved with zeros — such a
+    file is kept rather than guessed at. Unreadable files fall through
+    too: :func:`_c901_scan` owns the error path and reads them as "no
+    suppression", as it did before this prefilter existed.
+    """
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return True
+    return b"C901" in data or b"\x00" in data
+
+
 @functools.cache
 def _suppression_targets_for_root(root: Path) -> tuple[Path, ...]:
-    """Cached inner leg of :func:`_c901_suppression_targets`."""
+    """Cached inner leg of :func:`_c901_suppression_targets`.
+
+    S1: the byte prefilter in :func:`_may_carry_c901` runs before any
+    tokenising. On the live tree 616 of 729 files have no ``C901`` text
+    and were tokenised for nothing (0.706 s of the sweep).
+    """
     out: list[Path] = []
-    for path in root.rglob("*.py"):
-        if any(part in SKIP_DIRS for part in path.parts):
+    for path in _pruned_py_files(root):
+        if not _may_carry_c901(path):
             continue
         if _c901_comment_lines(path):
             out.append(path)
@@ -1806,13 +1895,19 @@ def check_dead_c901_noqa() -> tuple[list[str], list[str]]:
         return [], []
 
     rels = [p.relative_to(REPO_ROOT) for p in targets]
-    # S4: read each target once. `_def_lines` and `_strip_c901` used to
-    # re-read the same file; on a C901-heavy tree that doubled file I/O.
+    # S4: read each target once. `_strip_c901` used to re-read the same
+    # file; on a C901-heavy tree that doubled file I/O.
     src_by_rel = {
         rel: (REPO_ROOT / rel).read_text(encoding="utf-8", errors="replace") for rel in rels
     }
-    defs = {rel: _def_lines(src_by_rel[rel]) for rel in rels}
-    comment_lines_by_rel = {rel: _c901_comment_lines(REPO_ROOT / rel) for rel in rels}
+    # wall_time_reclaim S6 / static_checks_hot_legs S2: one tokenise pass per
+    # target yields both tables. The def lines used to come from a second,
+    # `ast.parse` pass over the same source (1.31 s across the live
+    # targets); `_def_lines` stays as the oracle this is parity-tested
+    # against.
+    scans = {rel: _c901_scan(REPO_ROOT / rel) for rel in rels}
+    comment_lines_by_rel = {rel: scan[0] for rel, scan in scans.items()}
+    defs = {rel: scan[1] for rel, scan in scans.items()}
 
     with tempfile.TemporaryDirectory(prefix="c901-sweep-") as tmp:
         root = Path(tmp)
@@ -2169,66 +2264,179 @@ _SYS_PATH_INSERT_RE = re.compile(r"^\s*sys\.path\.insert", re.MULTILINE)
 # A file whose raw source and decoded string tokens contain none of them cannot
 # yield one, so ast.parse + ast.walk can be skipped entirely.
 _SQL_DEFECT_RES = (_SQL_2ARG_MINMAX_RE, _SQL_IS_NOT_PARAM_RE, _DEFER_FK_RE)
-# Only ~2% of string tokens carry one of these fragments; the rest can be
-# approximated by stripping quotes without paying for ast.literal_eval.
+# Every defect pattern contains one of these fragments (case-insensitive
+# like the patterns themselves) — a cheap trigger run on the whole open
+# run before the three patterns confirm.
 _TOKEN_FRAGMENT_RE = re.compile(r"(?:min|max|IS\s+NOT|defer_)", re.IGNORECASE)
+# Tokens that can sit between two pieces of one implicit-concatenation run
+# without being part of the expression — the AST merges across them.
+_RUN_FILLER_TOKENS = frozenset({tokenize.NL, tokenize.COMMENT, tokenize.INDENT, tokenize.DEDENT})
+_STRING_PREFIX_RE = re.compile(r"[a-zA-Z]*")
+_FSTRING_OPENER_RE = re.compile("([fFrRtT]*)(\"\"\"|'''|\"|')")
+_FSTRING_CLOSER_RE = re.compile("\"\"\"|'''|\"|'")
+_SIMPLE_ESCAPES = {
+    "\\": "\\",
+    "'": "'",
+    '"': '"',
+    "a": "\a",
+    "b": "\b",
+    "f": "\f",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+    "v": "\v",
+}
+# One escape sequence of a non-raw str literal: \xHH, 1-3 octal digits,
+# \uHHHH, \UHHHHHHHH, \N{NAME}, a simple escape, or a backslash-newline
+# (line join). Any other backslash pair is not matched and stays as written,
+# which is what CPython does with an unknown escape.
+_ESCAPE_RE = re.compile(
+    r"\\(?:x[0-9a-fA-F]{2}|[0-7]{1,3}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}"
+    r"|N\{[^}]*\}|\\|'|\"|a|b|f|n|r|t|v|\n)"
+)
 
 
-def _fstring_middle_is_candidate(name: str, text: str) -> bool:
-    """A PEP 701 FSTRING_MIDDLE chunk is checked like an AST Constant."""
-    return name == "FSTRING_MIDDLE" and any(rx.search(text) for rx in _SQL_DEFECT_RES)
+def _unescape(text: str) -> str:
+    """Decode the escape sequences of one NON-raw string piece.
+
+    CPython's rules for a str literal. Raises ValueError / KeyError for
+    input CPython rejects at parse time (a malformed ``\\N{}`` name, a code
+    point past U+10FFFF); callers turn that into "candidate".
+    """
+
+    def one(m: re.Match[str]) -> str:
+        e = m.group(0)[1:]
+        c = e[0]
+        if c == "N":
+            return unicodedata.lookup(e[2:-1])
+        if c in "xuU":
+            return chr(int(e[1:], 16))
+        if c in "01234567":
+            return chr(int(e, 8))
+        if c == "\n":
+            return ""
+        return _SIMPLE_ESCAPES[c]
+
+    return _ESCAPE_RE.sub(one, text)
 
 
-def _string_token_candidate(token: str, pending: str, has_fragment: bool) -> tuple[str, bool, bool]:
-    """Fold one STRING token into an implicit-concatenation run."""
-    if _TOKEN_FRAGMENT_RE.search(token):
-        value = ast.literal_eval(token)
-        if not isinstance(value, str):
-            return "", False, True
-        pending += value
-        has_fragment = True
-    elif has_fragment:
-        # A fragment-free token can still complete a split pattern
-        # (`"IS NOT " "?"`); quote-stripping is a safe superset.
-        pending += token.lstrip("rRuUbBfF")[1:-1]
-    else:
-        return pending, has_fragment, False
-    return pending, has_fragment, any(rx.search(pending) for rx in _SQL_DEFECT_RES)
+def _string_token_piece(text: str) -> str | None:
+    """Runtime value of one STRING token, or None when not modelled.
+
+    Bytes literals return ``""`` — they can never be part of a str Constant
+    (implicit concatenation may not mix the two).
+    """
+    m = _STRING_PREFIX_RE.match(text)
+    letters = m.group(0).lower() if m else ""
+    if "f" in letters or "t" in letters:
+        return None  # a pre-3.12 tokenizer's f/t-string: not modelled
+    if "b" in letters:
+        return ""
+    rest = text[len(letters) :]
+    quote = rest[:3] if rest[:3] in ('"""', "'''") else rest[:1]
+    body = rest[len(quote) : -len(quote)]
+    if "r" in letters or "\\" not in body:
+        return body
+    try:
+        return _unescape(body)
+    except ValueError, KeyError:
+        return None
+
+
+def _middle_piece(text: str, prefix: str) -> str | None:
+    """Runtime value of one FSTRING_MIDDLE / TSTRING_MIDDLE chunk.
+
+    ``prefix`` is the lowercased prefix of the f/t-string the chunk sits in
+    (``f_stack`` in the caller). The tokenizer has already turned ``{{`` and
+    ``}}`` into brace characters, so the chunk text is the literal text.
+    """
+    if "r" in prefix or "\\" not in text:
+        return text
+    try:
+        return _unescape(text)
+    except ValueError, KeyError:
+        return None
+
+
+def _residue_token_value(tok: tokenize.TokenInfo, f_stack: list[str]) -> tuple[str | None, str]:
+    """(value, kind) for one token in the prefilter's model.
+
+    ``kind`` is ``"piece"`` for string-ish tokens (``value`` their runtime
+    value, or None when the token is not one of the modelled shapes — the
+    caller must answer "candidate"), ``"filler"`` for tokens that are
+    skipped without ending an implicit-concatenation run, ``"break"``
+    otherwise. START/END tokens push/pop ``f_stack`` in place and decode
+    to ``""`` (a bytes piece does too — it can never join a str Constant).
+    """
+    name = tokenize.tok_name.get(tok.type, "")
+    if name in ("FSTRING_START", "TSTRING_START"):
+        m = _FSTRING_OPENER_RE.fullmatch(tok.string)
+        if m is None:
+            return None, "piece"
+        f_stack.append(m.group(1).lower())
+        return "", "piece"
+    if name in ("FSTRING_END", "TSTRING_END"):
+        if _FSTRING_CLOSER_RE.fullmatch(tok.string) is None:
+            return None, "piece"
+        if f_stack:
+            f_stack.pop()
+        return "", "piece"
+    if name in ("FSTRING_MIDDLE", "TSTRING_MIDDLE"):
+        return _middle_piece(tok.string, f_stack[-1] if f_stack else ""), "piece"
+    if tok.type == tokenize.STRING:
+        return _string_token_piece(tok.string), "piece"
+    if name.startswith(("FSTRING", "TSTRING")):
+        return None, "piece"
+    return None, "filler" if tok.type in _RUN_FILLER_TOKENS else "break"
 
 
 def _raw_source_has_residue_candidate(src: str) -> bool:
     """S7 cheap prefilter: could ``src`` hide a residue-idiom finding?
 
-    Raw C-regex scan first; if that misses, tokenize and check decoded string
-    values. Adjacent literals are accumulated because Python implicitly
-    concatenates them (``"IS NOT " "?"`` remains a candidate); FSTRING_MIDDLE
-    chunks are checked individually, matching the AST walker which visits the
-    literal Constants of a JoinedStr but not across replacement fields.
-    Tokenize failures are conservative ``True`` — ``ast.parse`` stays the
-    authority and will decide.
+    True whenever some str Constant of the AST could match one of
+    ``_SQL_DEFECT_RES``; False only when none can, so ``ast.parse`` and the
+    walk can be skipped. A False is a claim about the AST, so the token model
+    has to cover everything the parser does to string literals:
+
+    * a piece's value is its text with escape sequences decoded (raw pieces
+      are not decoded) — ``"\\x3f"`` is ``?``;
+    * adjacent pieces form ONE Constant: plain strings and field-less
+      f/t-strings concatenate, also across comments and blank lines inside
+      brackets; a replacement field ends the run (``f"IS NOT {y}" "?"`` is
+      two Constants), as does any other token.
+
+    static_checks_hot_legs S3 (2026-11-30): the first version reset its run
+    at every FSTRING token, regex-checked FSTRING_MIDDLE text raw, decoded
+    only a token that already showed a fragment, and looked for that
+    fragment in single pieces — so an escape-encoded pattern was invisible
+    (123 of 135 such cases in a seeded differential fuzz), and so was one
+    whose fragment straddled two literals (``"SELECT mi" "n(a, b)"``). A
+    token outside the shapes above answers True, as do tokenize failures:
+    ``ast.parse`` stays the authority.
     """
     if any(rx.search(src) for rx in _SQL_DEFECT_RES):
         return True
+    # Decoded text of the open run, from its first piece: a fragment itself
+    # can be split across pieces (`"SELECT mi" "n(a, b)"`, or an f-string
+    # middle cut at a `\N{...}`), so the trigger below reads the whole run.
     pending = ""
-    has_fragment = False
+    f_stack: list[str] = []  # prefixes of the f/t-strings currently open
     try:
         for tok in tokenize.generate_tokens(io.StringIO(src).readline):
-            name = tokenize.tok_name.get(tok.type, "")
-            if name.startswith("FSTRING"):
-                if _fstring_middle_is_candidate(name, tok.string):
-                    return True
-                pending, has_fragment = "", False
+            piece, kind = _residue_token_value(tok, f_stack)
+            if kind == "break":
+                pending = ""
                 continue
-            if tok.type == tokenize.STRING:
-                pending, has_fragment, hit = _string_token_candidate(
-                    tok.string, pending, has_fragment
-                )
-                if hit:
-                    return True
+            if kind == "filler":
                 continue
-            if tok.type in (tokenize.NL, tokenize.COMMENT, tokenize.INDENT, tokenize.DEDENT):
-                continue
-            pending, has_fragment = "", False
+            if piece is None:
+                return True  # string-ish, but not one of the modelled shapes
+            pending += piece
+            # One cheap trigger per piece; the three patterns confirm.
+            if _TOKEN_FRAGMENT_RE.search(pending) and any(
+                rx.search(pending) for rx in _SQL_DEFECT_RES
+            ):
+                return True
     except IndentationError, SyntaxError, ValueError, tokenize.TokenError:
         return True
     return False
