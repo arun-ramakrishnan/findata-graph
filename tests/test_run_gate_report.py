@@ -424,6 +424,17 @@ def test_advisory_gate_includes_search_freshness_checks():
     assert "note-search-check" in labels
 
 
+def test_advisory_live_invariants_is_exclusive():
+    # wall_time_reclaim S5 (2026-11-29): the live suite's 4 xdist workers
+    # co-running with the short legs on 4 cores inflated its hot tests 3-6x
+    # (test_refresh_resets_connection 87s core → 280-385s in-gate, runs
+    # 4797-4872). qa's pytest leg took exclusive sequencing in
+    # gate_wall_time_reclaim S1 (2026-10-01) for the identical reason —
+    # the live leg must keep it, or the inflation silently returns.
+    step = [s for s in rgr.GATES["advisory"].steps if s.label == "live-invariants"][0]
+    assert step.exclusive
+
+
 def test_qa_gate_includes_markdown_lint():
     # 2026-09-01 (markdown_lint_adoption S5): the markdown gate was
     # PROMOTED from advisory into the blocking qa steps once the corpus

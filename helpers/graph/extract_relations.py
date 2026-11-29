@@ -3075,6 +3075,12 @@ def promote_relation_sidecars(conn, dry_run: bool = True) -> tuple[int, int]:
     if not yaml_files:
         return 0, 0
 
+    # wall_time_reclaim S3: one triple-set load for the whole loop instead
+    # of one graph_edges scan per file (dry-run only; apply mode never
+    # scans — INSERT OR IGNORE is the dedupe). Dry-run never inserts, so a
+    # single load stays exact for the entire batch.
+    existing_edges = _load_existing_edges(conn) if dry_run else None
+
     print(f"B2 sidecar promotion: scanning {len(yaml_files)} file(s) in {RELATIONS_DIR}")
 
     _ACCEPT_EDGE_TYPES = frozenset(
@@ -3151,7 +3157,7 @@ def promote_relation_sidecars(conn, dry_run: bool = True) -> tuple[int, int]:
                 symmetric=edge_type in _SYMMETRIC_TYPES,
                 valid_from=valid_from,
             )
-            result = apply_edges([edge], conn=conn, dry_run=dry_run, existing=None)
+            result = apply_edges([edge], conn=conn, dry_run=dry_run, existing=existing_edges)
             if result.inserted:
                 print(
                     f"  promoted {slug}: {source} -> {target} ({edge_type}) "

@@ -45,6 +45,8 @@ from helpers.graph.edge_projection import edge_rows  # noqa: E402
 # Mirror of the S0 harness params (graph_measure.mjs lane 1) so the server
 # engine and the measured browser FA2 stay comparable.
 ENGINE = "fa2-anchored-numpy"
+ENGINE_RUST = "fa2-anchored-rust"  # wall_time_reclaim S1: graph_kernels repulsion lane
+LAYOUT_RUST = "LAYOUT_RUST"  # selector: unset/auto = kernel when importable, off/numpy = numpy lane
 ENGINE_PARAMS: dict[str, Any] = {
     "iterations": 600,
     "scaling_ratio": 10.0,
@@ -70,6 +72,59 @@ ENGINE_PARAMS: dict[str, Any] = {
 # engine moved the ceiling 6.25x out at comparable wall time).
 _MAX_NODES = 50_000
 _CHUNK = 256
+
+
+def _rust_lane(var: str) -> str:
+    """Rust-kernel selector mode for ``var``: "off", "auto" or "force".
+
+    House convention (``l1_betweenness._rust_lane``, ``stats.py``,
+    ``scipy_bridge._ppr_kernel_lane``): the kernel is the DEFAULT when the
+    extension imports, and the env var exists to opt OUT. UNSET = "auto"
+    (kernel when ``graph_kernels`` exposes the symbol, else the numpy
+    lane); "0"/"off"/"numpy" = the incumbent numpy lane; "auto" = the same
+    as unset; anything else ("1"/"on"/"rust") = kernel or a loud
+    RuntimeError (a silent fallback would mask a build problem behind a
+    10x slower lane).
+    """
+    raw = os.environ.get(var, "").strip().lower()
+    if raw in ("0", "off", "false", "no", "numpy"):
+        return "off"
+    if raw in ("", "auto"):
+        return "auto"
+    return "force"
+
+
+def _fa2_kernel_lane() -> tuple[str, Any]:
+    """Resolve the FA2 repulsion lane: ``(engine_name, kernel_module|None)``.
+
+    The sidecar's ``engine`` field names the lane that produced the
+    stored positions, so switching lanes (or losing the .so) invalidates
+    the sidecar and the next load recomputes — that is the design, not a
+    bug: the two engines agree to 0.9997 pairwise-distance correlation
+    but NOT bit-for-bit (the solve amplifies float32 ulp differences over
+    600 chaotic iterations), so cross-engine reuse would silently mix
+    layouts.
+    """
+    mode = _rust_lane(LAYOUT_RUST)
+    if mode == "off":
+        return ENGINE, None
+    try:
+        import graph_kernels
+    except ImportError:
+        if mode == "force":
+            raise RuntimeError(
+                f"{LAYOUT_RUST} is set but graph_kernels is not installed "
+                "(stale build — run `make rust-install`)"
+            ) from None
+        return ENGINE, None
+    if not hasattr(graph_kernels, "fa2_repulsion_force"):
+        if mode == "force":
+            raise RuntimeError(
+                f"{LAYOUT_RUST} is set but graph_kernels lacks fa2_repulsion_force "
+                "(stale build — run `make rust-install`)"
+            )
+        return ENGINE, None
+    return ENGINE_RUST, graph_kernels
 
 
 def edge_set_hash(conn: Any) -> tuple[str, list[str], list[tuple[str, str, str]]]:
@@ -105,6 +160,7 @@ def compute_positions_fa2(  # noqa: C901  (fallback chain: cached → components
     slow_down: float = ENGINE_PARAMS["slow_down"],
     seed: int = ENGINE_PARAMS["seed"],
     anchor_samples: int = ENGINE_PARAMS["anchor_samples"],
+    engine: str = ENGINE,
 ) -> dict[str, list[int]]:
     """Deterministic ForceAtlas2 positions for the whole-graph cloud.
 
@@ -115,6 +171,15 @@ def compute_positions_fa2(  # noqa: C901  (fallback chain: cached → components
     so hubs push neighbours apart (FA2 adjustSizes behaviour). Returns
     ``{node_id: [x, y]}`` with rounded ints, centred and normalized to a
     stable output radius.
+
+    ``engine="fa2-anchored-rust"`` swaps the chunked numpy repulsion for
+    the fused AVX2 kernel in ``graph_kernels`` (wall_time_reclaim S1:
+    600-iteration live solve 83.9 s -> 7.7 s, 10.9x). The physics is
+    identical and the anchor resampling stays numpy-seeded, but the solve
+    is chaotic: per-iteration float32 ulp differences (BLAS-vs-elementwise
+    d2, summation order) grow into per-node jitter, so the two engines are
+    NOT bit-identical — geometry parity is 0.9997 pairwise-distance
+    correlation, and the sidecar's ``engine`` field keeps them separate.
 
     Repulsion micro-optimizations (same physics, one-pass arithmetic):
     one reciprocal of d² feeds both the inverse-square term and the
@@ -183,10 +248,25 @@ def compute_positions_fa2(  # noqa: C901  (fallback chain: cached → components
     m = min(max(1, anchor_samples), n)
     anchored = m < n
     rng_anchor = np.random.default_rng(seed + 1)
-    anchor_idx = np.sort(rng_anchor.choice(n, size=m, replace=False)) if anchored else None
+    empty_idx = np.zeros(0, dtype=np.int64)
+    # Unanchored keeps an EMPTY anchor array (never None) so the numpy
+    # lane's searchsorted/subscript stays type-checkable and the kernel
+    # call passes one uniform type; the kernel treats empty as "every row
+    # is its own anchor".
+    anchor_idx = np.sort(rng_anchor.choice(n, size=m, replace=False)) if anchored else empty_idx
     apos = pos[anchor_idx] if anchored else pos
     asizes = sizes[anchor_idx] if anchored else sizes
     buf = np.empty((_CHUNK, m), dtype=np.float32)
+    # Rust repulsion lane (wall_time_reclaim S1): fused AVX2 kernel for the
+    # chunked repulsion; attraction/gravity/damping stay numpy in both
+    # lanes so the physics around the kernel is byte-shared.
+    rust_kernel = None
+    if engine == ENGINE_RUST:
+        rust_kernel = _fa2_kernel_lane()[1]
+        if rust_kernel is None:  # engine named the kernel but the .so is gone
+            raise RuntimeError(
+                f"layout engine {ENGINE_RUST} requested but graph_kernels is unavailable"
+            )
 
     # Repulsion is linear in the separation vector:
     #   F_i = Σ_j f_ij (pos_i − pos_j) = (Σ_j f_ij) pos_i − (f @ pos)
@@ -201,36 +281,56 @@ def compute_positions_fa2(  # noqa: C901  (fallback chain: cached → components
             apos = pos[anchor_idx]
             asizes = sizes[anchor_idx]
         force = np.zeros((n, 2), dtype=np.float32)
-        sq = (pos * pos).sum(-1)
-        sqm = (apos * apos).sum(-1)
-        row_sq = sq[:, None]
-        for lo in range(0, n, _CHUNK):
-            hi = min(lo + _CHUNK, n)
-            np.multiply(pos[lo:hi] @ apos.T, -2.0, out=buf[: hi - lo])
-            buf[: hi - lo] += sqm[None, :]
-            buf[: hi - lo] += row_sq[lo:hi]
-            d2 = buf[: hi - lo]
-            np.maximum(d2, eps, out=d2)
-            s_sum = sizes[lo:hi, None] + asizes[None, :]
-            inv = 1.0 / d2
-            factor = (k * k) * inv
-            rows = np.arange(hi - lo)
-            if anchor_idx is None:
-                factor[rows, np.arange(lo, hi)] = 0.0  # no self-repulsion
-            else:
-                cols = np.searchsorted(anchor_idx, np.arange(lo, hi))
-                ok = anchor_idx[np.clip(cols, 0, m - 1)] == np.arange(lo, hi)
+        if rust_kernel is not None:
+            force = rust_kernel.fa2_repulsion_force(
+                np.ascontiguousarray(pos),
+                np.ascontiguousarray(apos),
+                sizes,
+                np.ascontiguousarray(asizes),
+                anchor_idx,
+                float(k),
+                float(eps),
+                _CHUNK,
+            )
+        else:
+            sq = (pos * pos).sum(-1)
+            sqm = (apos * apos).sum(-1)
+            row_sq = sq[:, None]
+            for lo in range(0, n, _CHUNK):
+                hi = min(lo + _CHUNK, n)
+                np.multiply(pos[lo:hi] @ apos.T, -2.0, out=buf[: hi - lo])
+                buf[: hi - lo] += sqm[None, :]
+                buf[: hi - lo] += row_sq[lo:hi]
+                d2 = buf[: hi - lo]
+                np.maximum(d2, eps, out=d2)
+                s_sum = sizes[lo:hi, None] + asizes[None, :]
+                inv = 1.0 / d2
+                factor = (k * k) * inv
+                rows = np.arange(hi - lo)
+                cols = np.searchsorted(anchor_idx, np.arange(lo, hi)) if anchored else rows
+                ok = (
+                    anchor_idx[np.clip(cols, 0, m - 1)] == np.arange(lo, hi)
+                    if anchored
+                    else np.ones(hi - lo, dtype=bool)
+                )
+                # overlap needs true distance, but only where it can bite:
+                # d < s_i+s_j  <=>  d² < (s_i+s_j)²
+                omask = d2 < (s_sum * s_sum)
+                if omask.any():
+                    d_masked = np.sqrt(d2[omask])
+                    ov = s_sum[omask] - d_masked
+                    np.clip(ov, 0.0, None, out=ov)
+                    factor[omask] += ov * (k * 8.0) * inv[omask]
+                # Self-repulsion is zeroed AFTER the overlap pass (S1 order
+                # fix, wall_time_reclaim 2026-11-29): the old zero-first
+                # order let the overlap term resurrect the self cell at
+                # d2=eps — a spurious ~1e6-scale factor (inv = 1/1e-4) that
+                # only cancels approximately in the linear-form fold below,
+                # injecting float32 ulp noise into the damping sums every
+                # iteration. The Rust kernel matches this order.
                 if ok.any():
                     factor[rows[ok], cols[ok]] = 0.0
-            # overlap needs true distance, but only where it can bite:
-            # d < s_i+s_j  <=>  d² < (s_i+s_j)²
-            omask = d2 < (s_sum * s_sum)
-            if omask.any():
-                d_masked = np.sqrt(d2[omask])
-                ov = s_sum[omask] - d_masked
-                np.clip(ov, 0.0, None, out=ov)
-                factor[omask] += ov * (k * 8.0) * inv[omask]
-            force[lo:hi] = pos[lo:hi] * factor.sum(-1)[:, None] - factor @ apos
+                force[lo:hi] = pos[lo:hi] * factor.sum(-1)[:, None] - factor @ apos
 
         # Attraction along weighted unique pairs: F = w * d^2 / k toward
         # the neighbour (opposes the separation direction). bincount
@@ -307,10 +407,11 @@ def load_or_compute_positions(
     if not stale:
         return {**stored, "recomputed": False}
 
-    positions = compute_positions_fa2(incident, edges, **(params or {}))
+    positions_engine, kernel = _fa2_kernel_lane()
+    positions = compute_positions_fa2(incident, edges, engine=positions_engine, **(params or {}))
     payload = {
         "edge_set_hash": digest,
-        "engine": ENGINE,
+        "engine": positions_engine,
         "engine_params": params or ENGINE_PARAMS,
         "computed_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "node_count": len(incident),

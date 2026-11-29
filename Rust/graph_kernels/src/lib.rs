@@ -42,7 +42,7 @@
 //! it into venv site-packages. Python callers degrade to the incumbent
 //! lane on ImportError (selector pattern, cosine_knn S4).
 
-use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1};
+use numpy::{IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use rayon::prelude::*;
@@ -1250,6 +1250,365 @@ fn hop_hist_sources<'py>(
     ))
 }
 
+/// AVX2 fast path for the FA2 repulsion scan (x86-64-v3; the abi3 .so is
+/// box-local by build.rustflags, guarded at runtime by
+/// `is_x86_feature_detected`). Arithmetic order matches the scalar path
+/// cell for cell (mul/add only — no FMA contraction), so the two paths
+/// produce identical bits; only j is processed 8 lanes at a time and the
+/// per-row reduction is a fixed 8-lane pairwise fold (deterministic, and
+/// numpy's pairwise reduction differs anyway — see the parity note on
+/// the pyfunction).
+///
+/// `axv`/`ayv`/`sqmv`/`aszv` are the de-interleaved per-anchor columns
+/// built once per call. `self_j` is the caller's per-row self column
+/// (`usize::MAX` = none); its cell is zeroed after the scan, before the
+/// reduction.
+#[target_feature(enable = "avx2")]
+#[allow(clippy::too_many_arguments)]
+unsafe fn fa2_rows_avx2(
+    pos: &[f32],
+    axv: &[f32],
+    ayv: &[f32],
+    sqmv: &[f32],
+    aszv: &[f32],
+    sizes: &[f32],
+    anchors: &[i64],
+    anchored: bool,
+    lo: usize,
+    hi: usize,
+    k2: f32,
+    k8: f32,
+    epsf: f32,
+    scratch: &mut [f32],
+    fsum: &mut [f32],
+    fx: &mut [f32],
+    fy: &mut [f32],
+) {
+    use std::arch::x86_64::*;
+    let m = axv.len();
+    let n8 = m - (m % 8);
+    let neg2 = _mm256_set1_ps(-2.0);
+    let one = _mm256_set1_ps(1.0);
+    for (ri, i) in (lo..hi).enumerate() {
+        let x = pos[2 * i];
+        let y = pos[2 * i + 1];
+        let rsq = x * x + y * y;
+        let si = sizes[i];
+        let vx = _mm256_set1_ps(x);
+        let vy = _mm256_set1_ps(y);
+        let vrsq = _mm256_set1_ps(rsq);
+        let vsi = _mm256_set1_ps(si);
+        let vk2 = _mm256_set1_ps(k2);
+        let vk8 = _mm256_set1_ps(k8);
+        let veps = _mm256_set1_ps(epsf);
+        let vneg2 = neg2;
+        let vone = one;
+        for jb in (0..n8).step_by(8) {
+            let ax = _mm256_loadu_ps(axv.as_ptr().add(jb));
+            let ay = _mm256_loadu_ps(ayv.as_ptr().add(jb));
+            let sm = _mm256_loadu_ps(sqmv.as_ptr().add(jb));
+            let d2r = _mm256_add_ps(
+                _mm256_add_ps(
+                    _mm256_mul_ps(
+                        vneg2,
+                        _mm256_add_ps(_mm256_mul_ps(vx, ax), _mm256_mul_ps(vy, ay)),
+                    ),
+                    sm,
+                ),
+                vrsq,
+            );
+            let d2 = _mm256_max_ps(d2r, veps);
+            let inv = _mm256_div_ps(vone, d2);
+            let ss = _mm256_add_ps(vsi, _mm256_loadu_ps(aszv.as_ptr().add(jb)));
+            let ov = _mm256_max_ps(_mm256_sub_ps(ss, _mm256_sqrt_ps(d2)), _mm256_setzero_ps());
+            let lt = _mm256_cmp_ps(d2, _mm256_mul_ps(ss, ss), _CMP_LT_OS);
+            let ovl = _mm256_blendv_ps(_mm256_setzero_ps(), ov, lt);
+            let f = _mm256_add_ps(
+                _mm256_mul_ps(vk2, inv),
+                _mm256_mul_ps(_mm256_mul_ps(ovl, vk8), inv),
+            );
+            _mm256_storeu_ps(scratch.as_mut_ptr().add(jb), f);
+        }
+        for j in n8..m {
+            let ax = axv[j];
+            let ay = ayv[j];
+            let d2r = (-2.0f32) * (x * ax + y * ay) + sqmv[j] + rsq;
+            let d2 = d2r.max(epsf);
+            let inv = 1.0f32 / d2;
+            let ss = si + aszv[j];
+            let ov = (ss - d2.sqrt()).max(0.0f32);
+            let ovl = if d2 < ss * ss { ov } else { 0.0f32 };
+            scratch[j] = k2 * inv + (ovl * k8) * inv;
+        }
+        // Self-term: diagonal in unanchored mode, binary search in the
+        // sorted anchor subset otherwise. Zeroed AFTER the scan, matching
+        // the numpy lane's fixed order (S1 2026-11-29: overlap first, self
+        // zero last — the truly-zero self term).
+        let self_j = if anchored {
+            anchors.binary_search(&(i as i64)).unwrap_or(usize::MAX)
+        } else {
+            i
+        };
+        if self_j < m {
+            scratch[self_j] = 0.0;
+        }
+        // 8-lane accumulators, then a fixed pairwise horizontal fold —
+        // deterministic regardless of which worker ran the row.
+        let mut accs = _mm256_setzero_ps();
+        let mut accx = _mm256_setzero_ps();
+        let mut accy = _mm256_setzero_ps();
+        for jb in (0..n8).step_by(8) {
+            let f = _mm256_loadu_ps(scratch.as_ptr().add(jb));
+            accs = _mm256_add_ps(accs, f);
+            accx = _mm256_add_ps(
+                accx,
+                _mm256_mul_ps(f, _mm256_loadu_ps(axv.as_ptr().add(jb))),
+            );
+            accy = _mm256_add_ps(
+                accy,
+                _mm256_mul_ps(f, _mm256_loadu_ps(ayv.as_ptr().add(jb))),
+            );
+        }
+        let hs = horizontal_sum(accs);
+        let hx = horizontal_sum(accx);
+        let hy = horizontal_sum(accy);
+        let (mut s, mut ax_acc, mut ay_acc) = (hs, hx, hy);
+        for j in n8..m {
+            let f = scratch[j];
+            s += f;
+            ax_acc += f * axv[j];
+            ay_acc += f * ayv[j];
+        }
+        fsum[ri] = s;
+        fx[ri] = ax_acc;
+        fy[ri] = ay_acc;
+    }
+}
+
+#[target_feature(enable = "avx2")]
+unsafe fn horizontal_sum(v: std::arch::x86_64::__m256) -> f32 {
+    use std::arch::x86_64::*;
+    let a = _mm256_extractf128_ps(v, 0);
+    let b = _mm256_extractf128_ps(v, 1);
+    let lo = _mm_add_ps(a, b); // lanes 0..3 + lanes 4..7
+    let mut t = [0f32; 4];
+    _mm_storeu_ps(t.as_mut_ptr(), lo);
+    (t[0] + t[1]) + (t[2] + t[3])
+}
+
+/// Fused ForceAtlas2 repulsion for one iteration (wall_time_reclaim S1).
+///
+/// Replaces the per-chunk numpy loop in `helpers/graph/layout.py`
+/// `compute_positions_fa2`: for every node i and every anchor j it
+/// computes the inverse-square factor k²/d², zeroes the self term (after
+/// the overlap pass — the numpy lane's fixed order), adds the overlap
+/// correction where d² < (s_i+s_j)², and folds
+/// `force_i = pos_i * Σ_j factor − Σ_j factor * apos_j` (the linear-form
+/// repulsion the numpy path derives in its comment block).
+///
+/// Parity contract (operator ruling 2026-11-29): the 600-iteration solve
+/// is chaotic — float32 ulp differences (BLAS-vs-elementwise d²,
+/// summation order) grow into per-node jitter — so the engines are NOT
+/// bit-identical. What IS pinned: deterministic replay (same inputs ->
+/// identical positions, rayon splits rows disjointly and the fold order
+/// is fixed), and geometry parity (0.9997 pairwise-distance correlation
+/// on the live graph). The sidecar's `engine` field keeps the two lanes'
+/// layouts separate.
+///
+/// `anchor_idx` is the SORTED per-iteration anchor subset (empty slice =
+/// unanchored full-repulsion mode, where the self term is the diagonal).
+/// The output array must be preallocated (n, 2) float32 and is written
+/// row-range disjointly, so the rayon split is deterministic.
+#[pyfunction]
+#[pyo3(signature = (pos, apos, sizes, asizes, anchor_idx, k, eps, chunk_size))]
+#[allow(clippy::too_many_arguments)]
+fn fa2_repulsion_force<'py>(
+    py: Python<'py>,
+    pos: PyReadonlyArray2<'py, f32>,
+    apos: PyReadonlyArray2<'py, f32>,
+    sizes: PyReadonlyArray1<'py, f32>,
+    asizes: PyReadonlyArray1<'py, f32>,
+    anchor_idx: PyReadonlyArray1<'py, i64>,
+    k: f64,
+    eps: f64,
+    chunk_size: usize,
+) -> PyResult<Bound<'py, PyArray2<f32>>> {
+    let pos: &[f32] = pos.as_slice()?;
+    let apos: &[f32] = apos.as_slice()?;
+    let sizes: &[f32] = sizes.as_slice()?;
+    let asizes: &[f32] = asizes.as_slice()?;
+    let anchors: &[i64] = anchor_idx.as_slice()?;
+    let n = pos.len() / 2;
+    if n == 0 {
+        return Ok(PyArray2::<f32>::zeros(py, (0, 2), false));
+    }
+    if pos.len() != 2 * n || !apos.len().is_multiple_of(2) || sizes.len() != n {
+        return Err(PyValueError::new_err(
+            "fa2: shape mismatch (pos/apos/sizes)",
+        ));
+    }
+    if !apos.is_empty() && asizes.len() != apos.len() / 2 {
+        return Err(PyValueError::new_err("fa2: shape mismatch (asizes)"));
+    }
+    let m = apos.len() / 2;
+    let anchored = !anchors.is_empty();
+    if anchored && anchors.windows(2).any(|w| w[0] >= w[1]) {
+        return Err(PyValueError::new_err(
+            "fa2: anchor_idx must be strictly sorted",
+        ));
+    }
+    if !anchored && m != n {
+        return Err(PyValueError::new_err(
+            "fa2: unanchored mode requires apos == pos",
+        ));
+    }
+    let k2 = (k * k) as f32;
+    let k8 = (k * 8.0) as f32;
+    let epsf = eps as f32;
+    let chunk = chunk_size.max(1);
+    // Per-anchor de-interleaved columns — contiguous 8-lane loads for the
+    // AVX2 path; the scalar fallback reads them too (same values).
+    let mut axv = vec![0f32; m];
+    let mut ayv = vec![0f32; m];
+    let mut sqmv = vec![0f32; m];
+    let mut aszv = vec![0f32; m];
+    for j in 0..m {
+        let ax = apos[2 * j];
+        let ay = apos[2 * j + 1];
+        axv[j] = ax;
+        ayv[j] = ay;
+        sqmv[j] = ax * ax + ay * ay;
+        aszv[j] = asizes[j];
+    }
+    let avx2 = std::arch::is_x86_feature_detected!("avx2");
+    // Per-row-chunk force rows. Rows are independent and write disjoint
+    // ranges, so parallel == sequential bit-for-bit. Each rayon worker
+    // owns its output chunk exclusively (par_chunks_mut).
+    let mut out = vec![0f32; 2 * n];
+    out.par_chunks_mut(2 * chunk)
+        .enumerate()
+        .for_each(|(ci, sl)| {
+            let lo = ci * chunk;
+            let width = sl.len() / 2;
+            let hi = lo + width;
+            let mut scratch = vec![0f32; m];
+            let mut fx = vec![0f32; width];
+            let mut fy = vec![0f32; width];
+            let mut fsum = vec![0f32; width];
+            if avx2 {
+                unsafe {
+                    fa2_rows_avx2(
+                        pos,
+                        &axv,
+                        &ayv,
+                        &sqmv,
+                        &aszv,
+                        sizes,
+                        anchors,
+                        anchored,
+                        lo,
+                        hi,
+                        k2,
+                        k8,
+                        epsf,
+                        &mut scratch,
+                        &mut fsum,
+                        &mut fx,
+                        &mut fy,
+                    );
+                }
+            } else {
+                fa2_rows_scalar(
+                    pos,
+                    &axv,
+                    &ayv,
+                    &sqmv,
+                    &aszv,
+                    sizes,
+                    anchors,
+                    anchored,
+                    lo,
+                    hi,
+                    k2,
+                    k8,
+                    epsf,
+                    &mut scratch,
+                    &mut fsum,
+                    &mut fx,
+                    &mut fy,
+                );
+            }
+            for (ri, i) in (lo..hi).enumerate() {
+                sl[2 * ri] = pos[2 * i] * fsum[ri] - fx[ri];
+                sl[2 * ri + 1] = pos[2 * i + 1] * fsum[ri] - fy[ri];
+            }
+        });
+    let arr = out.into_pyarray(py);
+    arr.reshape([n, 2])
+}
+
+/// Scalar row scan — the portable fallback (non-x86 or no AVX2). Same
+/// arithmetic order as the AVX2 path cell for cell.
+#[allow(clippy::too_many_arguments)]
+fn fa2_rows_scalar(
+    pos: &[f32],
+    axv: &[f32],
+    ayv: &[f32],
+    sqmv: &[f32],
+    aszv: &[f32],
+    sizes: &[f32],
+    anchors: &[i64],
+    anchored: bool,
+    lo: usize,
+    hi: usize,
+    k2: f32,
+    k8: f32,
+    epsf: f32,
+    scratch: &mut [f32],
+    fsum: &mut [f32],
+    fx: &mut [f32],
+    fy: &mut [f32],
+) {
+    let m = axv.len();
+    for (ri, i) in (lo..hi).enumerate() {
+        let x = pos[2 * i];
+        let y = pos[2 * i + 1];
+        let rsq = x * x + y * y;
+        let si = sizes[i];
+        for j in 0..m {
+            let d2r = (-2.0f32) * (x * axv[j] + y * ayv[j]) + sqmv[j] + rsq;
+            let d2 = d2r.max(epsf);
+            let inv = 1.0f32 / d2;
+            let ss = si + aszv[j];
+            let ov = (ss - d2.sqrt()).max(0.0f32);
+            let ovl = if d2 < ss * ss { ov } else { 0.0f32 };
+            // numpy order: k²·inv, then += (ov·8k)·inv — kept separate so
+            // the non-overlap cells are bit-identical to numpy.
+            scratch[j] = k2 * inv + (ovl * k8) * inv;
+        }
+        let self_j = if anchored {
+            anchors.binary_search(&(i as i64)).unwrap_or(usize::MAX)
+        } else {
+            i
+        };
+        if self_j < m {
+            scratch[self_j] = 0.0;
+        }
+        let mut s = 0f32;
+        let mut ax_acc = 0f32;
+        let mut ay_acc = 0f32;
+        for j in 0..m {
+            let f = scratch[j];
+            s += f;
+            ax_acc += f * axv[j];
+            ay_acc += f * ayv[j];
+        }
+        fsum[ri] = s;
+        fx[ri] = ax_acc;
+        fy[ri] = ay_acc;
+    }
+}
+
 #[pymodule]
 fn graph_kernels(m: &Bound<'_, pyo3::types::PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(all_pairs_bfs_stats, m)?)?;
@@ -1260,6 +1619,7 @@ fn graph_kernels(m: &Bound<'_, pyo3::types::PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(brandes_fold_sources, m)?)?;
     m.add_function(wrap_pyfunction!(core_bfs_sources_batch, m)?)?;
     m.add_function(wrap_pyfunction!(hop_hist_sources, m)?)?;
+    m.add_function(wrap_pyfunction!(fa2_repulsion_force, m)?)?;
     Ok(())
 }
 

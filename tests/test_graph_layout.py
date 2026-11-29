@@ -20,10 +20,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from helpers.graph.layout import (  # noqa: E402
     _MAX_NODES,
+    LAYOUT_RUST,
     compute_positions_fa2,
     edge_set_hash,
     load_or_compute_positions,
 )
+import helpers.graph.layout as layout  # noqa: E402
 from tests.conftest import _UNIT_SCHEMA  # noqa: E402
 from tests.helpers import flask_test_client, open_conn  # noqa: E402
 
@@ -106,7 +108,11 @@ class TestHashGate:
         )
         return db
 
-    def test_reuse_then_recompute_on_edge_change(self, tmp_path: Path):
+    def test_reuse_then_recompute_on_edge_change(self, tmp_path: Path, monkeypatch):
+        # Pin the numpy lane: the hash-gate mechanics under test are
+        # engine-independent, and pinning keeps the run deterministic on
+        # boxes both with and without the rust .so installed.
+        monkeypatch.setenv(layout.LAYOUT_RUST, "off")
         db = self._tiny_db(tmp_path)
         sidecar = tmp_path / "layout.json"
         conn = open_conn(db)
@@ -149,6 +155,29 @@ class TestHashGate:
         assert set(payload["positions"]) == {"Alpha", "Beta", "Gamma"}
         conn.close()
 
+    def test_auto_lane_prefers_rust_kernel_when_present(self, tmp_path: Path, monkeypatch):
+        """LAYOUT_RUST unset (product default) → kernel lane when importable.
+
+        The sidecar's ``engine`` field is what makes the two lanes mutually
+        exclusive on disk; this pins the selector, not the layout math.
+        """
+        kernel = layout._fa2_kernel_lane()
+        if kernel[1] is None:
+            pytest.skip("graph_kernels fa2_repulsion_force absent (numpy fallback ok)")
+
+        monkeypatch.delenv(LAYOUT_RUST, raising=False)
+        sidecar = tmp_path / "layout.json"
+        conn = open_conn(self._tiny_db(tmp_path))
+        payload = load_or_compute_positions(conn, path=sidecar)
+        assert payload["engine"] == "fa2-anchored-rust"
+        assert set(payload["positions"]) == {"Alpha", "Beta", "Gamma"}
+
+        # off forces the numpy engine even with the kernel present.
+        monkeypatch.setenv(LAYOUT_RUST, "off")
+        payload_np = load_or_compute_positions(conn, path=tmp_path / "numpy.json")
+        assert payload_np["engine"] == "fa2-anchored-numpy"
+        conn.close()
+
     def test_hash_ignores_edge_order(self, tmp_path: Path):
         db = self._tiny_db(tmp_path)
         conn = open_conn(db)
@@ -180,6 +209,9 @@ class TestPositionsEndpoint:
         )
         sidecar = tmp_path / "layout.json"
         monkeypatch.setattr(layout, "POSITIONS_PATH", sidecar)
+        # Pin the numpy lane so the engine assertion holds on boxes with the
+        # rust .so installed (LAYOUT_RUST defaults to auto = kernel lane).
+        monkeypatch.setenv(LAYOUT_RUST, "off")
         # The /api/graph/* ETag derives from the DuckDB cache's built_at —
         # cold under xdist per-worker cache redirects. Stub it like
         # test_api_graph_unit does so the assertion is order-independent.

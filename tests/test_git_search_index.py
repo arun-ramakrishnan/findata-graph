@@ -874,7 +874,7 @@ def test_gemma_stamp_refuses_granite_demotion(repo, tmp_path, monkeypatch):
     assert stats["embed_model"] == local_embedder.MODEL_ID
 
 
-def test_cli_accepts_allow_stale_as_noop(repo, tmp_path, capsys):
+def test_cli_accepts_allow_stale_as_noop(repo, tmp_path, monkeypatch, capsys):
     """The search-fresh loop forwards ARGS verbatim to every rebuilder;
     the guard-less git leg must accept --allow-stale as a documented
     no-op (hit live 2026-10-17: unrecognized-arguments abort). The
@@ -883,6 +883,10 @@ def test_cli_accepts_allow_stale_as_noop(repo, tmp_path, capsys):
     repo.commit({"u.txt": "u\n"}, "noop lane WHY\n")
     db = tmp_path / "git_search.db"
     rgs.rebuild(db, git_root=repo.root)
+    # --check resolves the PRIMARY repo by design (full-history numstat walk,
+    # ~8 s live); the contract here is only that --allow-stale PARSES, so
+    # point the check at the fixture repo and keep the walk tiny.
+    monkeypatch.setattr(rgs, "primary_repo_root", lambda from_root=None: repo.root)
     rc = rgs.main(["--check", "--db", str(db), "--allow-stale"])
     captured = capsys.readouterr()
     assert rc in (0, 1)

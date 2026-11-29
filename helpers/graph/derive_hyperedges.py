@@ -1509,16 +1509,22 @@ def collect_hyperedges(  # noqa: C901
         )
         ph = ", ".join("?" for _ in _EVENT_ROLES)
         if has_store:
-            for eid, label in conn.execute(
-                "SELECT id, event_type || ':' || id FROM events ORDER BY id"
+            # S2 (wall_time_reclaim S2): one grouped scan instead of one
+            # query per event — 2,044 statements 1.59 s -> 2 statements
+            # (measured 2026-11-29). Sets dedupe, matching the per-event
+            # SELECT DISTINCT; a participant row with a NULL name behaves
+            # exactly as before (kept, counts toward the >= 2 filter).
+            labels = [
+                (eid, f"{etype}:{eid}")
+                for eid, etype in conn.execute("SELECT id, event_type FROM events ORDER BY id")
+            ]
+            by_event: dict[str, set[str]] = {}
+            for eid, participant in conn.execute(
+                "SELECT event_id, participant FROM event_participants"
             ):
-                members = {
-                    r[0]
-                    for r in conn.execute(
-                        "SELECT DISTINCT participant FROM event_participants WHERE event_id = ?",
-                        (eid,),
-                    )
-                }
+                by_event.setdefault(eid, set()).add(participant)
+            for eid, label in labels:
+                members = by_event.get(eid, set())
                 if len(members) >= 2:
                     out.setdefault("event", {})[label] = members
         else:

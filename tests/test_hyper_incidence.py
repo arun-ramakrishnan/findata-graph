@@ -994,6 +994,9 @@ class TestCounterpartyResolution:
         alias_file = tmp_path / "counterparty_aliases.json"
         alias_file.write_text(json.dumps({"aliases": {"BETA CORP": "Beta"}}), encoding="utf-8")
         monkeypatch.setattr(dh, "COUNTERPARTY_ALIASES_PATH", alias_file)
+        # apply mode rewrites the worklist under _REPO_ROOT — pin it or the
+        # run leaks "Ghost CP Co" into the live findata/Misc/counterparty_worklist.json
+        monkeypatch.setattr(dh, "_REPO_ROOT", tmp_path)
         c.execute("UPDATE events SET counterparty = 'BETA CORP' WHERE counterparty = 'Beta'")
         c.commit()
         n_ok, n_bad, names = dh.resolve_counterparties(c, dry_run=True)

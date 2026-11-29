@@ -3545,7 +3545,9 @@ def api_graph_positions():
     replay, so the client gets stable cross-visit cloud coordinates without
     running fcose. A stale sidecar (SQLite writes without a refresh)
     recomputes here — first request after a topology change pays the solve
-    (~30 s at the 1.6k-node scale); refresh pre-warms it.
+    (~8 s at the 22.8k-node scale on the fa2-anchored-rust kernel lane,
+    10.9x over the numpy lane's ~84 s; wall_time_reclaim S1); refresh
+    pre-warms it.
 
     Cache semantics: inherits the /api/graph/* ETag policy (keyed on the
     DuckDB cache's built_at) — consistent with the architecture's "data

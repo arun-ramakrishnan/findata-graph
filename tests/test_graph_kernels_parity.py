@@ -67,6 +67,7 @@ EXPORTED_LANES = (
     "all_pairs_bfs_stats",
     "brandes_fold_sources",
     "core_bfs_sources_batch",
+    "fa2_repulsion_force",
     "hop_hist_sources",
     "limited_bfs_sources",
     "personalized_pagerank",
@@ -385,3 +386,140 @@ class TestPprVecGuards:
         v = np.array([1.0, np.inf, 0.0])
         with pytest.raises(ValueError, match=re.escape("finite and non-negative")):
             graph_kernels.personalized_pagerank_vec(indptr, indices, v, 0.85, 1e-12, 1000)
+
+
+class TestFa2RepulsionParity:
+    """FA2 repulsion kernel parity (wall_time_reclaim S1).
+
+    The kernel is the unit under test, so the numeric oracle compares ONE
+    iteration's repulsion force against the numpy chunk loop's arithmetic
+    at float32 noise scale. The 600-iteration solve around it is chaotic —
+    ulp differences grow into per-node jitter — so end-to-end layout
+    parity is asserted on chaos-immune layout summaries (edge-length
+    mean/p95, locality ratio) plus byte-identical replay per lane
+    (operator ruling 2026-11-29: geometry parity, not bit parity; the
+    sidecar's ``engine`` field keeps the two lanes separate).
+    """
+
+    @staticmethod
+    def _seeded_graph(seed: int = 7, n: int = 220) -> tuple[list[str], list[tuple[str, str, str]]]:
+        # Preferential-attachment graph: heterogeneous (hubs), like the live
+        # citation graph, so the 600-iteration layout has a stable attractor.
+        # A near-symmetric ring would amplify f32 noise across many equally
+        # good configurations and make geometry correlation meaningless.
+        rng = np.random.default_rng(seed)
+        nodes = [f"n{i:03d}" for i in range(n)]
+        edges = []
+        for i in range(1, 5):
+            edges.append((nodes[i - 1], nodes[i], "competes_with"))
+        degree = np.ones(n)
+        for i in range(5, n):
+            targets = set()
+            while len(targets) < 2:
+                targets.add(int(np.argmin(rng.random(n) / degree)))  # weighted pick
+            for t in sorted(targets):
+                edges.append((nodes[i], nodes[t], "same_group"))
+            degree[i] += 1
+            for t in targets:
+                degree[t] += 1
+        return nodes, edges
+
+    @pytest.mark.skipif(
+        graph_kernels is None or not hasattr(graph_kernels, "fa2_repulsion_force"),
+        reason="graph_kernels fa2_repulsion_force absent",
+    )
+    def test_one_iteration_force_matches_numpy_chunk_loop(self):
+        rng = np.random.default_rng(3)
+        n, m, chunk = 500, 128, 256
+        pos = rng.uniform(-1500.0, 1500.0, size=(n, 2)).astype(np.float32)
+        anchor_idx = np.sort(rng.choice(n, size=m, replace=False)).astype(np.int64)
+        apos = np.ascontiguousarray(pos[anchor_idx])
+        sizes = rng.uniform(2.0, 12.0, size=n).astype(np.float32)
+        asizes = np.ascontiguousarray(sizes[anchor_idx])
+        kk, eps = 10.0, 1e-4
+
+        F = graph_kernels.fa2_repulsion_force(
+            pos, apos, sizes, asizes, anchor_idx, kk, float(eps), chunk
+        )
+
+        sqm = (apos * apos).sum(-1)
+        row_sq = (pos * pos).sum(-1)[:, None]
+        d2 = np.maximum(-2.0 * (pos @ apos.T) + sqm[None, :] + row_sq, eps)
+        inv = 1.0 / d2
+        factor = (kk * kk) * inv
+        s_sum = sizes[:, None] + asizes[None, :]
+        omask = d2 < (s_sum * s_sum)
+        factor[omask] += (s_sum[omask] - np.sqrt(d2[omask])) * (kk * 8.0) * inv[omask]
+        # Self term zeroed AFTER the overlap pass (the fixed order — zeroing
+        # first lets omask resurrect the self cell at 1/eps scale).
+        cols = np.searchsorted(anchor_idx, np.arange(n))
+        ok = anchor_idx[np.clip(cols, 0, m - 1)] == np.arange(n)
+        factor[ok.nonzero()[0], cols[ok]] = 0.0
+        ref = pos * factor.sum(-1)[:, None] - factor @ apos
+
+        # Rows with a near-coincident anchored pair are ill-conditioned at
+        # float32 (d2 hits cancellation noise near the eps clamp); uniform
+        # spread makes them rare — exclude them from the oracle. The self
+        # column IS a coincidence (d2~0 by cancellation), so exclude it
+        # before taking the min, like the kernel and the transcription do.
+        d2_true = -2.0 * (pos @ apos.T) + sqm[None, :] + row_sq
+        has_self = ok
+        d2_true[has_self.nonzero()[0], cols[has_self]] = np.inf
+        well = d2_true.min(-1) > 100.0
+        assert well.mean() > 0.95, f"test data too dense: {well.mean():.2f} well-conditioned"
+        scale = max(1.0, float(np.abs(ref[well]).max()))
+        assert np.abs(F[well] - ref[well]).max() <= 1e-3 * scale
+
+    @pytest.mark.skipif(
+        graph_kernels is None or not hasattr(graph_kernels, "fa2_repulsion_force"),
+        reason="graph_kernels fa2_repulsion_force absent",
+    )
+    def test_deterministic_replay_and_geometry_parity(self, tmp_path: Path, monkeypatch):
+        import helpers.graph.layout as layout
+
+        nodes, edges = self._seeded_graph()
+        monkeypatch.setattr(
+            layout, "edge_rows", lambda conn: [(s, t, et, 1.0) for s, t, et in edges]
+        )
+
+        monkeypatch.setenv(layout.LAYOUT_RUST, "off")
+        numpy_payload = layout.load_or_compute_positions(None, path=tmp_path / "numpy.json")
+        assert numpy_payload["engine"] == layout.ENGINE
+
+        monkeypatch.setenv(layout.LAYOUT_RUST, "1")
+        engine, kernel = layout._fa2_kernel_lane()
+        assert engine == layout.ENGINE_RUST and kernel is not None
+        rust1 = layout.load_or_compute_positions(None, path=tmp_path / "rust1.json")
+        assert rust1["engine"] == layout.ENGINE_RUST
+        rust2 = layout.load_or_compute_positions(None, path=tmp_path / "rust2.json")
+        assert rust2["positions"] == rust1["positions"]  # replay is byte-identical
+
+        np1 = np.array([numpy_payload["positions"][nm] for nm in nodes], dtype=np.float64)
+        np2 = np.array([rust1["positions"][nm] for nm in nodes], dtype=np.float64)
+
+        # Chaos-bounded oracle: per-node coordinates diverge over 600
+        # iterations (pairwise-distance correlation is seed/size dependent:
+        # measured 0.81 at n=220, 0.96 at n=1500, 0.9997 on the live graph),
+        # so parity is asserted on chaos-immune layout summaries instead.
+        # Measured on this fixture: edge_len mean 425.6/437.7, p95
+        # 662.4/670.1, locality ratio 0.440/0.438 (numpy/rust).
+        idx = {nm: i for i, nm in enumerate(nodes)}
+        ei = np.array([[idx[s], idx[t]] for s, t, _ in edges])
+        rng = np.random.default_rng(5)
+        aa = rng.integers(0, len(nodes), 8000)
+        bb = rng.integers(0, len(nodes), 8000)
+        keep = aa != bb
+        aa, bb = aa[keep], bb[keep]
+
+        def summaries(arr: np.ndarray) -> tuple[float, float, float]:
+            el = np.linalg.norm(arr[ei[:, 0]] - arr[ei[:, 1]], axis=1)
+            rl = np.linalg.norm(arr[aa] - arr[bb], axis=1)
+            return float(el.mean()), float(np.percentile(el, 95)), float(el.mean() / rl.mean())
+
+        s_np, s_rs = summaries(np1), summaries(np2)
+        for a, b, label in zip(s_np, s_rs, ("edge mean", "edge p95", "locality ratio")):
+            assert b <= 1.15 * a, f"layout summary {label} diverged: numpy {a:.1f} rust {b:.1f}"
+        # Both engines must draw connected nodes together (locality sanity).
+        assert s_np[2] < 0.75 and s_rs[2] < 0.75, (
+            f"layout lost locality: numpy {s_np[2]:.3f} rust {s_rs[2]:.3f}"
+        )

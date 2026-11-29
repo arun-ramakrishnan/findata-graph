@@ -393,6 +393,12 @@ GATES: dict[str, Gate] = {
             # group suffix never reaches LoadGroupScheduling._split_scope and
             # loadgroup degrades to plain load (2026-11-08; measured 111s
             # loadscope vs 240s loadgroup quiet-box, 336s contended gate).
+            # EXCLUSIVE (wall_time_reclaim S5, 2026-11-29): the live suite's
+            # 4 workers co-running with the short legs on 4 cores inflated
+            # its hot tests 3-6x (test_refresh_resets_connection 87s core →
+            # 280-385s in-gate across runs 4797-4872). qa's pytest leg took
+            # the same exclusive sequencing in gate_wall_time_reclaim S1
+            # (2026-10-01) for the identical reason.
             Step(
                 "live-invariants",
                 (
@@ -410,6 +416,7 @@ GATES: dict[str, Gate] = {
                     str(_JUNIT_DIR / "advisory.metadata.json"),
                     "tests",
                 ),
+                exclusive=True,
             ),
             Step("frontend-check", (_MAKE, "frontend-check")),
             # md-lint was promoted to the qa gate at S5 (markdown_lint_
