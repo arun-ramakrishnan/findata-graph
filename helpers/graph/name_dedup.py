@@ -337,7 +337,10 @@ def _ledger_write_allowed(con, ledger_path: Path) -> tuple[bool, str]:
     except OSError:
         same = False
     if not same:
-        return False, f"ledger is repo-tracked but db is {db} (not a live research store) — not written"
+        return (
+            False,
+            f"ledger is repo-tracked but db is {db} (not a live research store) — not written",
+        )
     return True, ""
 
 
@@ -629,9 +632,7 @@ def _refold_entity_refs(
                 # `c."x" IS v."x"` (SQLite-only null-safe IS) parse-errors on
                 # DuckDB — latent until the S6 cutover made research.duckdb
                 # the canonical the folds run against (2026-11-28).
-                match = " AND ".join(
-                    f'c."{c}" IS NOT DISTINCT FROM v."{c}"' for c in others
-                )
+                match = " AND ".join(f'c."{c}" IS NOT DISTINCT FROM v."{c}"' for c in others)
                 collapsed += con.execute(
                     f'DELETE FROM "{table}" AS v WHERE v."{column}" = ? AND EXISTS ('  # noqa: S608  # table/column from the closed module-level tuple, never input; values parameterized
                     f'  SELECT 1 FROM "{table}" c'
@@ -790,7 +791,7 @@ def apply_plan(  # noqa: C901
         # mid-apply, after the edge re-points and before the registry
         # fold; harmless then because the batch held no edges).
         dupes = con.execute(
-            'DELETE FROM graph_edges WHERE id NOT IN ('
+            "DELETE FROM graph_edges WHERE id NOT IN ("
             "  SELECT MIN(id) FROM graph_edges"
             '  GROUP BY source, target, edge_type, source_ref, "symmetric")'
         ).rowcount

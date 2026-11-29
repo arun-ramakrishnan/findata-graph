@@ -1199,9 +1199,7 @@ def _export_research_duckdb(source: Path, out_dir: Path, logger: logging.Logger)
         schema_path = out_dir.parent / "_schema.sqlite.sql"
         anchor = source.with_suffix(".db")
         anchor_live = (
-            anchor.exists()
-            and anchor.stat().st_size > 0
-            and is_research_store_path(anchor)
+            anchor.exists() and anchor.stat().st_size > 0 and is_research_store_path(anchor)
         )
         if anchor_live:
             # S1: the rollback anchor is a research-store path by name but

@@ -86,7 +86,7 @@ def _loop_write_hits(py: Path, loop: ast.AST, parents: dict[int, ast.AST]) -> li
             continue
         if _inside_nested_loop(loop, node):
             continue
-        verb = WRITE.search(sql).group(1).upper()  # type: ignore[union-attr]
+        verb = WRITE.search(sql).group(1).upper()  # ty: ignore[missing-union-attribute]  # WRITE.search pre-filtered above
         engine = _engine_guard(node, parents)
         # A loop whose body is a single UNNEST batch is set-based (one
         # statement per layer/partition, not per row) — not a per-row site.
@@ -96,7 +96,7 @@ def _loop_write_hits(py: Path, loop: ast.AST, parents: dict[int, ast.AST]) -> li
             {
                 "file": str(py.relative_to(_REPO_ROOT)),
                 "line": node.lineno,
-                "loop_line": loop.lineno,
+                "loop_line": loop.lineno,  # ty: ignore[missing-attribute]  # loop_nodes() yields For/While only
                 "kind": type(loop).__name__,
                 "call": f.attr,
                 "verb": verb,

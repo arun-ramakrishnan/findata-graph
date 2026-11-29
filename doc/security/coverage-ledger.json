@@ -248,7 +248,7 @@
   "reviewed": "2026-09-18",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "e56bd2010eb50750"
+  "fingerprint": "01fa25e8edcca0a9"
  },
  {
   "scope": "app",
@@ -258,7 +258,7 @@
   "reviewed": "2026-09-18",
   "method": "source+observed",
   "verdict": "clean",
-  "fingerprint": "e56bd2010eb50750"
+  "fingerprint": "01fa25e8edcca0a9"
  },
  {
   "scope": "app",
@@ -983,7 +983,7 @@
   "attack_class": "concurrency",
   "reviewed": "2026-10-20",
   "method": "source",
-  "fingerprint": "e56bd2010eb50750",
+  "fingerprint": "01fa25e8edcca0a9",
   "status": "out_of_scope",
   "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
  },
@@ -1505,7 +1505,7 @@
   "attack_class": "web-protocol/auth",
   "reviewed": "2026-10-20",
   "method": "source",
-  "fingerprint": "e56bd2010eb50750",
+  "fingerprint": "01fa25e8edcca0a9",
   "verdict": "note:low"
  },
  {

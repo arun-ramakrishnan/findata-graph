@@ -85,8 +85,13 @@ def test_arbitrary_bytes_decode_typed(raw):
 def test_invalid_utf8_in_str_chunk_raises_decode_error():
     """The specific corrupt-cache-row shape: fixstr(3) with bytes that are
     not valid UTF-8. FIXED 2026-11-01: the seam wraps the bare
-    UnicodeDecodeError into msgspec.DecodeError (chained via __cause__)."""
+    UnicodeDecodeError into msgspec.DecodeError (chained via __cause__).
+    msgspec >= 0.23.0 raises DecodeError natively for this shape — no bare
+    UnicodeDecodeError escapes, so the seam's wrap never fires and
+    __cause__ stays None. The contract under test is the typed error
+    either way; the cause chain is version-dependent."""
     raw = b"\xa3\xff\xfe\xfd"  # fixstr(3), invalid UTF-8 body
     with pytest.raises(msgspec.DecodeError) as excinfo:
         msgpackio.decode(raw)
-    assert isinstance(excinfo.value.__cause__, UnicodeDecodeError)
+    cause = excinfo.value.__cause__
+    assert cause is None or isinstance(cause, UnicodeDecodeError)

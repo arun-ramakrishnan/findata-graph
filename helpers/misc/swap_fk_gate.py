@@ -119,9 +119,7 @@ def _select_store(explicit: str | None) -> tuple[Path, str]:
         canonical = SOURCE.with_suffix(".duckdb")
         if canonical.exists():
             return canonical, "canonical-direct"
-        raise FileNotFoundError(
-            f"source missing: {SOURCE}, and no canonical {canonical} either"
-        )
+        raise FileNotFoundError(f"source missing: {SOURCE}, and no canonical {canonical} either")
     env = os.environ.get("SWAP_CONVERTED_DUCKDB")
     if env:
         p = Path(env)
