@@ -926,6 +926,11 @@ commit, referenced by nothing). Entry numbers point at
   switches/viol/proto + violation-banner removal, and a `fold@…`
   tier-watch heartbeat line distilling the ~8-line bili.log fold
   burst — completed.md #525
+- [`gate_query_single_facts_table.md`](tooling/gate_query_single_facts_table.md) —
+  gate_query: drop the duplicate legacy `tests` table, `tests --run` over the full
+  `test_facts` (slowest first, shown/total header), `--group-by file|class|worker`
+  aggregates; per-run junit copies no longer retained (index refreshed at run end,
+  facts carried forward on re-parse) — completed.md #580
 - [`gate_artifact_sidecar_zstd.md`](tooling/gate_artifact_sidecar_zstd.md) —
   zstd-compress gate artifacts at retain time (library-default level per
   policy #174, `copystat` keeps the reader mtime window honest) — pytest

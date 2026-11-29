@@ -6,7 +6,6 @@ Exercises the runner mechanics against fake steps only — the real gates
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import subprocess
@@ -169,29 +168,31 @@ def test_retain_test_artifacts_copies_current_run_files(tmp_path, monkeypatch):
     assert sorted(path.name for path in retained.iterdir()) == sorted(
         [
             "gate-artifacts.json",
-            "qa.junit.xml.zst",
-            "qa.metadata.gw0.json.zst",
-            "qa.metadata.json.zst",
             "qa.pytest.log.zst",
             *native_names,
         ]
     )
-    # gate_artifact_sidecar_zstd S1/S4/S5/S6: sidecars, junit and step logs
-    # are retained compressed and must round-trip byte-identical, with the
-    # source mtime preserved (the gate_query reader trusts sidecars/junit
-    # only inside a run-time window).
+    # gate_artifact_sidecar_zstd S1/S6: step logs are retained compressed
+    # and must round-trip byte-identical, with the source mtime preserved.
+    # The junit XML and the metadata sidecars are NOT retained any more
+    # (operator ruling 2026-11-29): their per-test facts live in the
+    # gate_query index (test_facts), written by index_run() at run end.
     from compression.zstd import decompress
 
-    assert json.loads(decompress((retained / "qa.metadata.gw0.json.zst").read_bytes())) == {
-        "schema": "test-metadata.v1"
-    }
-    assert decompress((retained / "qa.junit.xml.zst").read_bytes()) == b"<testsuites/>"
     assert decompress((retained / "qa.pytest.log.zst").read_bytes()) == b"fullline\n"
-    src = live / "qa.metadata.gw0.json"
-    assert (retained / "qa.metadata.gw0.json.zst").stat().st_mtime == src.stat().st_mtime
-    assert (retained / "qa.junit.xml.zst").stat().st_mtime == (
-        live / "qa.junit.xml"
+    assert (retained / "qa.pytest.log.zst").stat().st_mtime == (
+        live / "qa.pytest.log"
     ).stat().st_mtime
+    assert not list(retained.glob("*.junit*")) and not list(retained.glob("*.metadata*"))
+
+
+def test_index_run_is_skipped_for_a_foreign_outputs_root(tmp_path, monkeypatch, capsys):
+    # Tests point OUTPUTS_ROOT at a tmp dir; the gate index belongs to the
+    # real outputs tree, so index_run() must not touch it from there.
+    monkeypatch.setattr(rgr, "OUTPUTS_ROOT", tmp_path)
+
+    assert rgr.index_run() is None
+    assert capsys.readouterr().err == ""
 
 
 def test_retain_test_artifacts_without_junit_keeps_step_logs(tmp_path, monkeypatch):

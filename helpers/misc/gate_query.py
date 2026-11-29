@@ -13,7 +13,8 @@ the two prompts actually ask:
                 (--gate defaults to qa; --gate all = newest run PER gate)
     recent      last N runs of a gate, PASS/FAIL each (--tests for ids)
     failures    failed legs + failed test node_ids + error heads
-    tests       full per-test rows for a run (junitxml-backed), or history
+    tests       per-test rows for a run (slowest first; --outcome, --limit),
+                 --group-by file|class|worker aggregates, or history
                  by --node/--marker/--slowest
     compare     compare two indexed runs
     clusters    group recurring normalized test failures
@@ -130,15 +131,6 @@ CREATE TABLE IF NOT EXISTS bench (
     budget_s DOUBLE,
     status TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS tests (
-    run_id INTEGER NOT NULL,
-    leg TEXT NOT NULL,
-    node_id TEXT NOT NULL,
-    outcome TEXT NOT NULL,
-    seconds DOUBLE,
-    err_head TEXT,
-    err_blob TEXT
-);
 CREATE TABLE IF NOT EXISTS artifacts (
     run_id INTEGER NOT NULL,
     kind TEXT NOT NULL,
@@ -235,7 +227,62 @@ def connect() -> duckdb.DuckDBPyConnection:
     # absorbs the transient conflict.
     con = connect_with_lock_retry(lambda: duckdb.connect(str(DB_PATH), **memory_cap_config()))
     con.execute(SCHEMA)
+    _drop_legacy_tests_table(con)
+    _heal_dead_junit_paths(con)
     return con
+
+
+def _drop_legacy_tests_table(con) -> None:
+    """Single per-test store (gate_query_single_facts_table S1).
+
+    The legacy ``tests`` table duplicated every junit row already held in
+    ``test_facts``. Its only non-duplicated rows are failures parsed from the
+    pytest ``-ra`` summary for runs whose junit was never retained; those are
+    carried over (file/phase/worker/seconds NULL, schema tag
+    ``test-facts.text-ra``) before the table is dropped. Idempotent: a no-op
+    once the table is gone. No compatibility view, by operator ruling."""
+    exists = con.execute(
+        "SELECT count(*) FROM information_schema.tables "
+        "WHERE table_schema = 'main' AND table_name = 'tests' AND table_type = 'BASE TABLE'"
+    ).fetchone()[0]
+    if not exists:
+        return
+    con.execute(
+        """INSERT INTO test_facts
+             (run_id, leg, node_id, file, outcome, seconds, phase, markers_json,
+              file_line, err_head, err_blob, error_fingerprint, worker, artifact_schema)
+           SELECT t.run_id, t.leg, t.node_id, NULL, t.outcome, NULL, NULL, NULL,
+                  NULL, t.err_head, t.err_blob, NULL, NULL, 'test-facts.text-ra'
+           FROM tests t
+            WHERE NOT EXISTS (SELECT 1 FROM test_facts f
+                               WHERE f.run_id = t.run_id AND f.node_id = t.node_id)"""
+    )
+    con.execute("DROP TABLE tests")
+
+
+def _heal_dead_junit_paths(con) -> int:
+    """Clear ``runs.junit_path`` rows that name a file which is gone.
+
+    Per-run junit copies under ``.artifacts/`` stopped being retained on
+    2026-11-29 and the existing ones were deleted, so for every earlier run
+    the column pointed at nothing while the facts stayed indexed. Such a
+    row is set to NULL and the run's ``artifact_state`` is recomputed from
+    what its artifact dir still holds (step logs, or nothing). Idempotent:
+    no rows match once healed. Returns the number of runs healed."""
+    rows = con.execute(
+        "SELECT run_id, gate, wt, artifact_dir FROM runs WHERE junit_path LIKE '%/.artifacts/%'"
+    ).fetchall()
+    healed = 0
+    for run_id, gate, wt, artifact_dir in rows:
+        junit, state = _retained_artifact_junit(gate, wt, artifact_dir)
+        if junit is not None:
+            continue  # a copy still exists (older tree): leave the row alone
+        con.execute(
+            "UPDATE runs SET junit_path = NULL, artifact_state = ? WHERE run_id = ?",
+            [state, run_id],
+        )
+        healed += 1
+    return healed
 
 
 # The live index lost every PRIMARY KEY and column default on 2026-11-19
@@ -250,7 +297,7 @@ def connect() -> duckdb.DuckDBPyConnection:
 # re-ingested from the reports by rewinding parse_state, and run_seq
 # restarts past the highest preserved id.
 
-_HEAL_TABLES = ("runs", "legs", "bench", "tests", "artifacts", "test_facts")
+_HEAL_TABLES = ("runs", "legs", "bench", "artifacts", "test_facts")
 
 
 def _index_schema_defects(con) -> list[str]:
@@ -261,7 +308,8 @@ def _index_schema_defects(con) -> list[str]:
     and NOT NULL on every child run_id. parse_state's missing PK is NOT a
     defect — refresh's explicit DELETE+INSERT upsert is deliberately
     correct on both the legacy (no-PK) and current schemas — but the heal
-    rebuilds parse_state with its PK anyway. The maint_* tables are
+    rebuilds parse_state with its PK anyway. The legacy `tests` table is gone (single_facts_table S1):
+    `test_facts` is the only per-test store. The maint_* tables are
     another writer's (maint_timing) and assign ids explicitly, so they
     are not checked here.
     """
@@ -292,7 +340,7 @@ def _index_schema_defects(con) -> list[str]:
             defects.append("runs.run_id lost its DEFAULT nextval('run_seq')")
         if run_id[1] != "NO":
             defects.append("runs.run_id lost NOT NULL")
-    for child in ("legs", "bench", "tests", "artifacts", "test_facts"):
+    for child in ("legs", "bench", "artifacts", "test_facts"):
         col = cols.get((child, "run_id"))
         if col is not None and col[1] != "NO":
             defects.append(f"{child}.run_id lost NOT NULL")
@@ -1431,35 +1479,16 @@ def _insert_rows_batch(con, table: str, columns: str | None, rows: list[tuple]) 
     try:
         collist = f" ({columns})" if columns else ""
         select = ", ".join(f"c{i}" for i in range(tbl.num_columns))
-        con.execute(f"INSERT INTO {table}{collist} SELECT {select} FROM _gq_batch")  # noqa: S608  # identifiers are schema constants at every call site ("tests"/"test_facts" + literal column list); row data rides the registered Arrow view as bound data
+        con.execute(f"INSERT INTO {table}{collist} SELECT {select} FROM _gq_batch")  # noqa: S608  # identifiers are schema constants at every call site ("test_facts" + literal column list); row data rides the registered Arrow view as bound data
     finally:
         con.unregister("_gq_batch")
 
 
 def _store_junit_rows(con, run_id, jfacts) -> None:
-    """Replace a run's tests/test_facts rows from re-derived junit facts.
+    """Replace a run's test_facts rows from re-derived junit facts.
 
-    Shared by the ingest path and the refresh --rebuild-tests backfill so
-    both write identical rows."""
-    con.execute("DELETE FROM tests WHERE run_id = ?", [run_id])
-    if jfacts:
-        _insert_rows_batch(
-            con,
-            "tests",
-            None,
-            [
-                (
-                    run_id,
-                    "pytest",
-                    fact["node_id"],
-                    fact["outcome"],
-                    fact["seconds"],
-                    fact["err_head"] or "",
-                    fact["err_blob"] or "",
-                )
-                for fact in jfacts
-            ],
-        )
+    One writer for both the first ingest and a re-parse that still reaches
+    a junit, so both write identical rows."""
     con.execute("DELETE FROM test_facts WHERE run_id = ?", [run_id])
     if jfacts:
         _insert_rows_batch(
@@ -1507,8 +1536,19 @@ def _store_run(con, rel, wt, gate, kind, lines, rb, meta, boff, nbytes, complete
             "SELECT run_id FROM runs WHERE src_rel = ? AND header_offset = ?", [rel, boff]
         ).fetchall()
     ]
+    # No junit may reach this re-parse (per-run copies are not retained
+    # since 2026-11-29 and the staging file belongs to a newer run), but the
+    # facts were indexed when the run happened: snapshot them before the
+    # cascade so they can be carried over under the new run_id.
+    con.execute("CREATE OR REPLACE TEMP TABLE _carry_facts AS SELECT * FROM test_facts WHERE false")
+    if old_ids:
+        marks = ", ".join("?" for _ in old_ids)
+        con.execute(
+            f"INSERT INTO _carry_facts SELECT * FROM test_facts WHERE run_id IN ({marks})",  # noqa: S608  # `marks` is "?" placeholders, not data
+            old_ids,
+        )
     for old_id in old_ids:
-        for table in ("legs", "bench", "tests", "test_facts", "artifacts"):
+        for table in ("legs", "bench", "test_facts", "artifacts"):
             con.execute(f"DELETE FROM {table} WHERE run_id = ?", [old_id])  # noqa: S608  # table names are a literal tuple
     con.execute("DELETE FROM runs WHERE src_rel = ? AND header_offset = ?", [rel, boff])
     if kind in ("integrity", "verify"):
@@ -1645,11 +1685,26 @@ def _store_run(con, rel, wt, gate, kind, lines, rb, meta, boff, nbytes, complete
     _store_junit_rows(con, run_id, jfacts)
     if junit_path is not None:
         return run_id  # junit ingested — the -ra text fallback would double-count
+    if not con.execute("SELECT 1 FROM _carry_facts LIMIT 1").fetchone():
+        con.execute("DROP TABLE IF EXISTS _carry_facts")
+    else:
+        con.execute(
+            "INSERT INTO test_facts SELECT ?, leg, node_id, file, outcome, seconds, phase, "
+            "phase_seconds_json, markers_json, file_line, err_head, err_blob, "
+            "error_fingerprint, worker, artifact_schema FROM _carry_facts",
+            [run_id],
+        )
+        con.execute("DROP TABLE _carry_facts")
+        return run_id
     for ln in lines:  # fallback: pytest -ra summary lines (no junit / legacy blocks)
         m = _FAILED_LINE_RE.match(ln)
         if m:
             con.execute(
-                "INSERT INTO tests VALUES (?, ?, ?, ?, NULL, ?, NULL)",
+                """INSERT INTO test_facts
+                     (run_id, leg, node_id, file, outcome, seconds, phase, markers_json,
+                      file_line, err_head, err_blob, error_fingerprint, worker, artifact_schema)
+                   VALUES (?, ?, ?, NULL, ?, NULL, NULL, NULL, NULL, ?, NULL, NULL, NULL,
+                           'test-facts.text-ra')""",
                 [run_id, "pytest", m.group(2), m.group(1).lower(), ln.strip()[:400]],
             )
     return run_id
@@ -1679,7 +1734,7 @@ def _pick_run(con, run: int | None, wt: str, gate: str | None, only_failed: bool
     if only_failed:
         q += """ AND run_id IN (
             SELECT run_id FROM legs WHERE status LIKE '%FAIL%'
-            UNION SELECT run_id FROM tests WHERE outcome IN ('failed','error'))"""
+            UNION SELECT run_id FROM test_facts WHERE outcome IN ('failed','error'))"""
     if run:
         q += " AND run_id = ?"
         args.append(run)
@@ -1720,7 +1775,7 @@ def _run_digest(con, r: dict, max_legs: int = 24) -> str:
         [r["run_id"], max_legs],
     ).fetchall()
     ntests = con.execute(
-        "SELECT outcome, COUNT(*) FROM tests WHERE run_id = ? GROUP BY outcome",
+        "SELECT outcome, COUNT(*) FROM test_facts WHERE run_id = ? GROUP BY outcome",
         [r["run_id"]],
     ).fetchall()
     out = [
@@ -1845,7 +1900,7 @@ def cmd_failures(con, args) -> str:
     if r is None:
         return "no failed runs indexed" if not args.any_run else "no runs indexed"
     tests = con.execute(
-        "SELECT node_id, outcome, seconds, err_head, err_blob FROM tests "
+        "SELECT node_id, outcome, seconds, err_head, err_blob FROM test_facts "
         "WHERE run_id = ? AND outcome IN ('failed','error') LIMIT ?",
         [r["run_id"], args.limit],
     ).fetchall()
@@ -1914,7 +1969,7 @@ def cmd_recent(con, args) -> str:
             ).fetchall()
         ]
         failed = con.execute(
-            "SELECT node_id FROM tests WHERE run_id = ? AND outcome IN ('failed','error')",
+            "SELECT node_id FROM test_facts WHERE run_id = ? AND outcome IN ('failed','error')",
             [r["run_id"]],
         ).fetchall()
         status = "FAIL" if (bad_legs or failed) else "PASS"
@@ -1961,7 +2016,7 @@ def _recent_failures(con, args) -> str:
             [r["run_id"]],
         ).fetchall()
         ntests = con.execute(
-            "SELECT COUNT(*) FROM tests WHERE run_id = ? AND outcome IN ('failed','error')",
+            "SELECT COUNT(*) FROM test_facts WHERE run_id = ? AND outcome IN ('failed','error')",
             [r["run_id"]],
         ).fetchone()[0]
         if not legs and not ntests:
@@ -2231,33 +2286,177 @@ def _test_history_rows(con, args) -> tuple[list[dict], str]:
     return rows, metric
 
 
-def cmd_tests(con, args) -> str:
+_FACT_NAMES = [
+    "node_id",
+    "file",
+    "outcome",
+    "seconds",
+    "phase",
+    "phase_seconds_json",
+    "markers_json",
+    "file_line",
+    "error_fingerprint",
+    "worker",
+    "err_head",
+]
+
+_FACT_SELECT = ", ".join(f"tf.{name}" for name in _FACT_NAMES)
+
+# group key -> SQL expression over the `tf` alias. Keys are literals; a row
+# with no value for the key lands in "(unknown)" rather than silently
+# merging with a real group.
+_GROUP_KEYS = {
+    "file": "coalesce(tf.file, '(unknown)')",
+    "class": (
+        "CASE WHEN len(string_split(tf.node_id, '::')) >= 3 "
+        "THEN split_part(tf.node_id, '::', 2) ELSE '(module)' END"
+    ),
+    "worker": "coalesce(tf.worker, '(unknown)')",
+}
+
+_GROUP_NAMES = ["group", "tests", "seconds", "setup", "call", "teardown", "failed", "skipped"]
+
+_GROUP_SELECT = """SELECT {key},
+       count(*),
+       sum(tf.seconds),
+       coalesce(sum(try_cast(json_extract_string(tf.phase_seconds_json, '$.setup.seconds') AS DOUBLE)), 0),
+       coalesce(sum(try_cast(json_extract_string(tf.phase_seconds_json, '$.call.seconds') AS DOUBLE)), 0),
+       coalesce(sum(try_cast(json_extract_string(tf.phase_seconds_json, '$.teardown.seconds') AS DOUBLE)), 0),
+       coalesce(sum(CASE WHEN tf.outcome IN ('failed', 'error') THEN 1 ELSE 0 END), 0),
+       coalesce(sum(CASE WHEN tf.outcome = 'skipped' THEN 1 ELSE 0 END), 0)
+  FROM test_facts tf JOIN runs r USING (run_id)
+ WHERE {where}
+ GROUP BY 1
+ ORDER BY 3 DESC NULLS LAST, 2 DESC, 1"""
+
+
+def _tests_scope(con, args) -> tuple[list[str], list]:
+    """WHERE fragments + params selecting the rows a `tests` query spans.
+
+    `--run` pins one run; otherwise the most recent `--last` runs of the
+    gate/worktree filter. `--outcome` narrows either."""
+    where = ["1 = 1"]
+    params: list = []
     if args.run is not None:
-        q = "SELECT node_id, outcome, seconds, err_head FROM tests WHERE run_id = ?"
-        args_list: list = [args.run]
-        if args.outcome != "all":
-            q += " AND outcome = ?"
-            args_list.append(args.outcome)
-        # --slowest must actually rank descending (gate_wall_time_reclaim
-        # S5): the legacy --run branch had no ORDER BY, so it returned
-        # pytest execution order — the FASTEST tests first — and a timing
-        # analysis reading the default sort would report the opposite of
-        # the truth (found 2026-10-01 on run 1155: 0.01s rows where the
-        # 92.25s maint-chain test was requested).
-        if getattr(args, "slowest", False):
-            q += " ORDER BY seconds DESC"
-        rows = con.execute(q + " LIMIT 200", args_list).fetchall()
-        if args.json:
-            return json.dumps(
-                [dict(zip(("node_id", "outcome", "seconds", "err_head"), r)) for r in rows]
-            )
-        return (
-            "\n".join(
-                f"{o.upper():7s} {n} ({s:.2f}s)" if s else f"{o.upper():7s} {n}"
-                for n, o, s, _e in rows
-            )
-            or "no test rows (junit absent and no failures text-parsed)"
+        where.append("tf.run_id = ?")
+        params.append(args.run)
+    else:
+        where.append(
+            "r.run_id IN (SELECT run_id FROM runs "  # noqa: S608  # schema-constant fragments + ?-binds
+            "WHERE run_id IN (SELECT DISTINCT run_id FROM test_facts) "
+            + ("AND gate = ? " if getattr(args, "gate", None) else "")
+            + ("AND wt = ? " if getattr(args, "wt", "") else "")
+            + "ORDER BY started_at DESC NULLS LAST LIMIT ?)"
         )
+        if getattr(args, "gate", None):
+            params.append(args.gate)
+        if getattr(args, "wt", ""):
+            params.append(args.wt)
+        params.append(max(1, args.last))
+    if args.outcome != "all":
+        where.append("tf.outcome = ?")
+        params.append(args.outcome)
+    return where, params
+
+
+def _run_label(con, run_id: int) -> str:
+    row = con.execute("SELECT gate, wt FROM runs WHERE run_id = ?", [run_id]).fetchone()
+    if row is None:
+        return f"run {run_id}"
+    return f"run {run_id} ({row[0]}{'@' + row[1] if row[1] else ''})"
+
+
+def _test_groups(con, args, where: list[str], params: list) -> list[dict]:
+    rows = con.execute(
+        _GROUP_SELECT.format(key=_GROUP_KEYS[args.group_by], where=" AND ".join(where)),
+        params,
+    ).fetchall()
+    return [dict(zip(_GROUP_NAMES, row, strict=True)) for row in rows]
+
+
+def cmd_tests(con, args) -> str:  # noqa: C901  (three modes: aggregates, one run, history)
+    limit = getattr(args, "limit", 50)
+    if getattr(args, "group_by", None):
+        where, params = _tests_scope(con, args)
+        scope = (
+            _run_label(con, args.run)
+            if args.run is not None
+            else (
+                f"last {max(1, args.last)} run(s)"
+                + (f" of {args.gate}" if getattr(args, "gate", None) else "")
+                + (f"@{args.wt}" if getattr(args, "wt", "") else "")
+            )
+        )
+        groups = _test_groups(con, args, where, params)
+        shown = groups if limit <= 0 else groups[:limit]
+        if args.json:
+            return json.dumps(shown, default=str)
+        if not groups:
+            return f"no test rows for {scope}"
+        total_rows = sum(g["tests"] for g in groups)
+        head = (
+            f"{scope} by {args.group_by}: {len(shown)} of {len(groups)} group(s), "
+            f"{total_rows} row(s); sorted by seconds desc "
+            f"(--limit {limit}; 0 = all)"
+        )
+        out = [
+            head,
+            f"  {'seconds':>9s} {'setup':>8s} {'call':>9s} {'teardown':>8s} "
+            f"{'tests':>6s} {'failed':>6s} {'skipped':>7s}  {args.group_by}",
+        ]
+        for g in shown:
+            out.append(
+                f"  {g['seconds'] or 0.0:9.2f} {g['setup']:8.2f} {g['call']:9.2f} "
+                f"{g['teardown']:8.2f} {g['tests']:6d} {g['failed']:6d} {g['skipped']:7d}  "
+                f"{g['group']}"
+            )
+        return "\n".join(out)
+    if args.run is not None:
+        where, params = _tests_scope(con, args)
+        total = con.execute(
+            f"SELECT outcome, count(*) FROM test_facts tf WHERE {' AND '.join(where)} "  # noqa: S608 (where list appends literal column fragments with ? placeholders — see _tests_scope)
+            "GROUP BY 1 ORDER BY 1",
+            params,
+        ).fetchall()
+        if (
+            not total
+            and con.execute("SELECT 1 FROM runs WHERE run_id = ?", [args.run]).fetchone() is None
+        ):
+            return f"run {args.run} not indexed"
+        # Slowest first is the default: the point of the verb is to find
+        # where the serial time goes. --slowest is kept as an alias.
+        rows = con.execute(
+            f"SELECT {_FACT_SELECT} FROM test_facts tf WHERE {' AND '.join(where)} "  # noqa: S608 (same builder)
+            "ORDER BY tf.seconds DESC NULLS LAST, tf.node_id" + ("" if limit <= 0 else " LIMIT ?"),
+            params + ([] if limit <= 0 else [limit]),
+        ).fetchall()
+        records = []
+        for row in rows:
+            record = dict(zip(_FACT_NAMES, row, strict=True))
+            for key, default in (("phase_seconds_json", "{}"), ("markers_json", "[]")):
+                try:
+                    record[key.removesuffix("_json")] = jsonio.loads(record[key] or default)
+                except jsonio.JSONDecodeError:
+                    record[key.removesuffix("_json")] = default
+            records.append(record)
+        if args.json:
+            return json.dumps(records, default=str)
+        scope = _run_label(con, args.run)
+        n_total = sum(n for _o, n in total)
+        if not records:
+            return f"{scope}: no test rows" + (
+                "" if n_total == 0 else f" for outcome={args.outcome}"
+            )
+        counts = ", ".join(f"{n} {o}" for o, n in total)
+        out = [
+            f"{scope}: showing {len(records)} of {n_total} row(s) for outcome={args.outcome} "
+            f"({counts}); slowest first (--limit {limit}; 0 = all)"
+        ]
+        for record in records:
+            duration = f" ({record['seconds']:.2f}s)" if record["seconds"] is not None else ""
+            worker = f"[{record['worker']}] " if record["worker"] else ""
+            out.append(f"  {record['outcome'].upper():7s} {worker}{record['node_id']}{duration}")
+        return "\n".join(out)
     rows, metric = _test_history_rows(con, args)
     if args.json:
         return json.dumps(rows, default=str, sort_keys=True)
@@ -2585,7 +2784,7 @@ def _cap_output(header: str, lines: list[str], tail: int) -> str:
 def cmd_grep(con, args) -> str:
     rows = con.execute(
         """SELECT r.run_id, r.gate, r.started_at, t.node_id, t.err_head
-           FROM tests t JOIN runs r USING (run_id)
+           FROM test_facts t JOIN runs r USING (run_id)
            WHERE t.err_blob LIKE ? LIMIT ?""",
         [f"%{args.substr}%", args.limit],
     ).fetchall()
@@ -2681,7 +2880,7 @@ def _apply_rotation(con, args, plan: list[tuple]) -> list[str]:
                 ).fetchall()
             ]
             for old_id in stale_ids:
-                for table in ("legs", "bench", "tests", "test_facts", "artifacts"):
+                for table in ("legs", "bench", "test_facts", "artifacts"):
                     con.execute(f"DELETE FROM {table} WHERE run_id = ?", [old_id])  # noqa: S608  # table names are a literal tuple
             if stale_ids:
                 con.execute(
@@ -2707,12 +2906,12 @@ def cmd_rotate(con, args) -> str:
     return header + "\n" + "\n".join(out)
 
 
-# (index name, "table(cols)") for the ART indexes rebuild_test_facts must
+# (index name, "table(cols)") for the ART indexes the schema-heal path must
 # route around: DuckDB 2.0.0 index maintenance fails ("Failed to delete
 # all rows from index") on rows whose entries went missing from the index
 # — measured on the live index 2026-11-09, orphaned test_facts rows are
-# unindexed — so the rebuild drops them up front and re-creates them from
-# the post-rebuild tables, repairing the latent staleness.
+# unindexed — so the heal drops them up front and re-creates them from
+# the post-heal tables, repairing the latent staleness.
 _REBUILD_INDEXES = (
     ("test_facts_node_idx", "test_facts(node_id, run_id)"),
     ("test_facts_error_idx", "test_facts(error_fingerprint, run_id)"),
@@ -2722,7 +2921,7 @@ _REBUILD_INDEXES = (
 
 
 def _rebuild_drop_indexes(con) -> None:
-    """Drop the ART indexes rebuild_test_facts must route around (see
+    """Drop the ART indexes the schema-heal path must route around (see
     _REBUILD_INDEXES); re-created from the post-rebuild tables at the end."""
     for name, _target in _REBUILD_INDEXES:
         con.execute(f"DROP INDEX IF EXISTS {name}")
@@ -2731,81 +2930,6 @@ def _rebuild_drop_indexes(con) -> None:
 def _rebuild_create_indexes(con) -> None:
     for name, target in _REBUILD_INDEXES:
         con.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {target}")
-
-
-def _purge_orphan_rows(con, *, apply: bool) -> int:
-    """Count (and in apply mode delete) child rows whose run row is gone —
-    the old _store_run re-parse path deleted the run row but never its
-    children. Counted even in dry-run so the plan reports them."""
-    total = 0
-    for table in ("legs", "bench", "tests", "test_facts", "artifacts"):
-        n = con.execute(
-            f"SELECT count(*) FROM {table} "  # noqa: S608  # table name from a literal tuple
-            "WHERE run_id NOT IN (SELECT run_id FROM runs)"
-        ).fetchone()[0]
-        total += n
-        if apply and n:
-            con.execute(
-                f"DELETE FROM {table} "  # noqa: S608  # table name from a literal tuple
-                "WHERE run_id NOT IN (SELECT run_id FROM runs)"
-            )
-    return total
-
-
-def rebuild_test_facts(con, *, apply: bool = False) -> dict:
-    """One-time backfill behind refresh --rebuild-tests: re-derive every
-        run's tests/test_facts rows from its RETAINED junit artifact
-    (outputs/.artifacts/<gate>/<run>/), fixing node ids fabricated by the
-    pre-2026-11-09 classname mangler and re-attaching the markers/err text
-    that derivation lost. Runs whose junit is gone keep their existing rows;
-    also purges rows orphaned by the old _store_run re-parse path (children
-    outliving their run row). Dry-run by default; --apply writes."""
-    counts = {
-        "runs_scanned": 0,
-        "runs_with_junit": 0,
-        "rows": 0,
-        "wrong_node_rows": 0,
-        "no_junit": 0,
-        "orphan_rows": 0,
-    }
-    if apply:
-        # Drop before any write: the orphan purge below DELETEs rows that are
-        # missing from the ART indexes (DuckDB 2.0.0 fatal on index
-        # maintenance), and skipping per-round index maintenance also speeds
-        # the per-run DELETE+INSERT cycles. Re-created from the post-rebuild
-        # tables at the end; a crash mid-rebuild is safe because connect()
-        # re-creates them via SCHEMA on the next open.
-        _rebuild_drop_indexes(con)
-    runs = con.execute(
-        "SELECT run_id, gate, wt, started_at, generated_at, artifact_dir "
-        "FROM runs WHERE artifact_dir IS NOT NULL ORDER BY run_id"
-    ).fetchall()
-    for run_id, gate, wt, started, gen, artifact_dir in runs:
-        counts["runs_scanned"] += 1
-        retained, _state = _retained_artifact_junit(gate, wt, artifact_dir)
-        if retained is None:
-            counts["no_junit"] += 1
-            continue
-        _junit_path, facts = _junit_facts(gate, wt, started, gen, retained)
-        if not facts:
-            counts["no_junit"] += 1
-            continue
-        counts["runs_with_junit"] += 1
-        counts["rows"] += len(facts)
-        existing = {
-            row[0]
-            for row in con.execute(
-                "SELECT node_id FROM test_facts WHERE run_id = ?", [run_id]
-            ).fetchall()
-        }
-        new_ids = {fact["node_id"] for fact in facts}
-        counts["wrong_node_rows"] += len(existing - new_ids)
-        if apply:
-            _store_junit_rows(con, run_id, facts)
-    counts["orphan_rows"] = _purge_orphan_rows(con, apply=apply)
-    if apply:
-        _rebuild_create_indexes(con)
-    return counts
 
 
 def _refresh_check_message(counts: dict) -> str:
@@ -2819,16 +2943,6 @@ def _refresh_check_message(counts: dict) -> str:
 
 
 def cmd_refresh(con, args) -> str:
-    if getattr(args, "rebuild_tests", False):
-        counts = rebuild_test_facts(con, apply=args.apply)
-        mode = "apply" if args.apply else "dry-run; --apply to write"
-        return (
-            f"rebuild-tests ({mode}): {counts['runs_scanned']} runs with artifact_dir, "
-            f"{counts['runs_with_junit']} re-derivable, {counts['rows']} test rows "
-            f"({counts['wrong_node_rows']} with a fabricated node id), "
-            f"{counts['no_junit']} without retained junit, "
-            f"{counts['orphan_rows']} orphaned rows"
-        )
     if args.check:
         defects = _index_schema_defects(con)
         counts = refresh(con, full=args.full, check=True)
@@ -2892,7 +3006,11 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: C901
         ("latest", "digest of the newest run"),
         ("recent", "last N runs of a gate, PASS/FAIL each (--tests for node ids)"),
         ("failures", "failed legs/tests of the newest (or given) run"),
-        ("tests", "per-test rows for a run, or historical node/marker/slowest queries"),
+        (
+            "tests",
+            "per-test rows for a run (--group-by file|class|worker for aggregates), "
+            "or historical node/marker/slowest queries",
+        ),
         ("compare", "compare two indexed runs"),
         ("clusters", "group recurring normalized test failures"),
         ("artifacts", "read-only generic gate artifact records"),
@@ -2968,7 +3086,20 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: C901
             sp.add_argument("--last", type=int, default=50, help="maximum records")
             sp.add_argument("--json", action="store_true")
         if name == "tests":
-            sp.add_argument("--run", type=int, default=None, help="show one run (legacy mode)")
+            sp.add_argument("--run", type=int, default=None, help="show one run")
+            sp.add_argument(
+                "--group-by",
+                default=None,
+                choices=tuple(_GROUP_KEYS),
+                help="aggregate serial seconds per file, class or worker "
+                "(one run with --run, else the most recent --last runs)",
+            )
+            sp.add_argument(
+                "--limit",
+                type=int,
+                default=50,
+                help="rows or groups to show for --run / --group-by (0 = all)",
+            )
             sp.add_argument("--node", help="show history for one node ID")
             sp.add_argument("--marker", help="show history for one pytest marker")
             sp.add_argument("--slowest", action="store_true", help="rank serial testcase seconds")
@@ -3031,17 +3162,6 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: C901
                 "--check",
                 action="store_true",
                 help="report drift without indexing (exit 1 when behind; make gate-fresh default)",
-            )
-            sp.add_argument(
-                "--rebuild-tests",
-                action="store_true",
-                help="one-time backfill: re-derive tests/test_facts from retained junit "
-                "artifacts (fixes fabricated node ids + lost markers); dry-run by default",
-            )
-            sp.add_argument(
-                "--apply",
-                action="store_true",
-                help="execute the --rebuild-tests plan (default: dry-run plan)",
             )
     return ap
 

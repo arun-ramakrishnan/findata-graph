@@ -38,6 +38,21 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
+- *(filed 2026-11-29)* — `wall_time_reclaim_fa2_n1_pytest.md` — wall-time
+  reclaim: fused FA2 layout kernel (85-112 s solve on the
+  `POST /api/graph/refresh` path), `collect_hyperedges` event N+1,
+  `extract_relations` repeated full scans, qa-pytest fixture fan-out in
+  `tests/test_integration_parse_newsletter.py`, advisory scheduling +
+  `gate_query` per-run aggregates. Status: proposed, nothing executed.
+
+## Archived proposals
+
+- *(archived 2026-11-29)* — `gate_query_single_facts_table` (tooling/, filed +
+  executed 2026-11-29, completed.md #580 — gate_query: one per-test store
+  (`test_facts`), `tests --run` over the full facts with a shown/total header,
+  `--group-by file|class|worker` aggregates; per-run junit copies no longer
+  retained, index refreshed at the end of each gate run).
+
 - *(archived 2026-11-28)* — `sql_write_txn_autocommit` (database/, filed +
   executed 2026-11-28, completed.md #577 — write-path transaction
   discipline: `write_txn` for raw DuckDB bulk writers,

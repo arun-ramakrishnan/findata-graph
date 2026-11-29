@@ -69,6 +69,9 @@ gate_query latest                                    # newest run digest (defaul
 gate_query failures [--full] [--recent 15]           # newest failure; landscape
 gate_query recent --gate qa --last 10 --tests        # PASS/FAIL + failed ids
 gate_query timing --leg <leg> --last 10              # where the time goes
+gate_query tests --run <id>                          # one run's tests, slowest first; header says shown-of-total
+gate_query tests --run <id> --group-by worker        # serial seconds per worker | file | class
+gate_query tests --group-by file --gate qa --last 3  # aggregate over the most recent N runs
 ```
 
 - `witr` (`/usr/local/bin/witr`, `man witr`) — WHY a process/resource
@@ -78,6 +81,9 @@ gate_query timing --leg <leg> --last 10              # where the time goes
   full ancestry (bare `witr <pid>` does NOT match PIDs — always -p).
 - gate_query indexes `outputs/*_report.md` (main +
   `outputs/wt/<name>/`) incrementally — query BEFORE tailing reports.
+  Per-test facts live in ONE table (`test_facts` in
+  `outputs/gate_runs.duckdb`; the legacy `tests` table is gone) — run
+  `gate_query` calls one at a time, they lock that file.
 
 ## company_query
 

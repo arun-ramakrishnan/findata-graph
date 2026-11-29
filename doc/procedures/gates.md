@@ -81,6 +81,35 @@ instruction, say so in the trailer as `make perf — SKIPPED (operator)`
 rather than omitting it; a skipped leg and a parked leg are different
 records.
 
+### Per-test numbers and aggregates (`gate_query tests`, added 2026-11-29)
+
+`test_facts` in `outputs/gate_runs.duckdb` is the one per-test store: every
+test of every qa / advisory / integration run, with its seconds, phase split,
+worker, markers and error text. The gate reports do not carry per-test
+durations, so this is where a wall-time question gets its numbers:
+
+    gate_query tests --run 4871                          # slowest first, shown/total header
+    gate_query tests --run 4871 --group-by file          # also: class, worker
+    gate_query tests --run 4871 --group-by file --json   # same rows, machine-readable
+    gate_query tests --node "tests/test_graph.py::TestBfsShortestPath::test_bfs_matches_cte_oracle"
+    gate_query tests --slowest --last 10                 # across runs; --limit 0 = all
+
+- `--group-by` prints one row per group with count, serial seconds, setup /
+  call / teardown seconds and failures. By `file` finds the expensive test
+  modules; by `worker` shows how evenly xdist spread a run; by `class`
+  isolates a fixture-heavy class. Compare a run against its predecessors
+  with `--last N` to tell a slow test from a growing one.
+- Read a group's wall time as serial seconds: with four xdist workers the
+  gate wall is the slowest worker, not the sum.
+- Rows tagged `test-facts.text-ra` come from the `-ra` summary of a run that
+  ended without a junit file. They carry no timing, phase or worker.
+- The index is refreshed at the end of every gate run (2026-11-29), so the
+  run just finished is queryable immediately. Per-run junit copies are no
+  longer kept under `outputs/.artifacts/`; a fact row that is deleted cannot
+  be re-derived for an old run.
+- `gate_query` takes an exclusive lock on `outputs/gate_runs.duckdb`: never
+  run two invocations concurrently.
+
 ### The full gate surface (why some names are missing from the battery)
 
 `outputs/gate_runs.duckdb` indexes SEVEN gate names — `qa`, `integration`,

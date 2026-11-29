@@ -456,7 +456,9 @@ def test_junit_ingestion_and_fallback(corpus):
     # report's Generated from NOW (parser allows [start-120s, gen+300s])
     con = gq.connect()
     gq.refresh(con)
-    rows = con.execute("SELECT node_id, outcome FROM tests WHERE outcome != 'passed'").fetchall()
+    rows = con.execute(
+        "SELECT node_id, outcome FROM test_facts WHERE outcome != 'passed'"
+    ).fetchall()
     assert ("tests/test_x.py::test_bad", "failed") in rows
     # -ra fallback line from the report text also lands (legacy blocks)
     con.close()
@@ -793,11 +795,18 @@ def test_retained_worktree_artifact_rebuilds_test_facts(corpus):
     con.close()
 
 
-def test_rebuild_tests_fixes_fabricated_node_ids_and_orphans(corpus):
+def test_connect_clears_junit_paths_of_deleted_copies(corpus):
+    """Per-run junit copies are not retained (2026-11-29): a runs row whose
+    junit_path names a deleted copy must not keep advertising it. The facts
+    stay; artifact_state is recomputed from what the dir still holds."""
+    from compression.zstd import compress
+
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    artifact_dir = ".artifacts/qa/run-rebuild"
+    artifact_dir = ".artifacts/qa/run-gone"
     retained = corpus / artifact_dir
-    _write(retained / "qa.junit.xml", JUNIT_CLASS_BASED)
+    retained.mkdir(parents=True, exist_ok=True)
+    (retained / "qa.junit.xml.zst").write_bytes(compress(JUNIT_FACTS.encode()))
+    (retained / "qa.pytest.log.zst").write_bytes(compress(b"line\n"))
     block = _gate_block(now, now).replace(
         "**Python:** 3.14.0",
         f"**Python:** 3.14.0  ·  **Artifacts:** {artifact_dir}",
@@ -805,48 +814,51 @@ def test_rebuild_tests_fixes_fabricated_node_ids_and_orphans(corpus):
     _write(corpus / "qa_report.md", block)
     con = gq.connect()
     gq.refresh(con)
-    run_id = one(con, "SELECT run_id FROM runs")[0]
-    # simulate the pre-2026-11-09 state: the classname mangler fabricated
-    # the node id and the marker merge silently failed for class-based rows
-    mangled = "tests/test_facts/TestThing.py::test_it"
-    con.execute("UPDATE tests SET node_id = ? WHERE run_id = ?", [mangled, run_id])
-    con.execute(
-        "UPDATE test_facts SET node_id = ?, file = ?, markers_json = NULL WHERE run_id = ?",
-        [mangled, "tests/test_facts/TestThing.py", run_id],
-    )
-    # rows orphaned by the old _store_run re-parse path (children outliving
-    # their run row)
-    con.execute(
-        "INSERT INTO test_facts VALUES (9999, 'pytest', 'tests/gone.py::test_gone', "
-        "'tests/gone.py', 'passed', 0.1, NULL, NULL, NULL, NULL, NULL, NULL, "
-        "NULL, NULL, 'test-facts.v1')"
-    )
-    con.execute("INSERT INTO legs VALUES (9999, 'pytest', 1.0, 'OK', NULL)")
-    # dry-run reports the plan without writing
-    counts = gq.rebuild_test_facts(con, apply=False)
-    assert counts["runs_scanned"] == 1
-    assert counts["runs_with_junit"] == 1
-    assert counts["rows"] == 1
-    assert counts["wrong_node_rows"] == 1
-    assert counts["orphan_rows"] == 2
-    assert one(con, "SELECT node_id FROM test_facts WHERE run_id = ?", [run_id])[0] == mangled
-    # apply re-derives from the retained junit and purges the orphans
-    counts = gq.rebuild_test_facts(con, apply=True)
-    assert counts["orphan_rows"] == 2
-    fixed = "tests/test_facts.py::TestThing::test_it"
-    assert one(con, "SELECT node_id FROM tests WHERE run_id = ?", [run_id])[0] == fixed
-    row = one(
+    facts_before = one(con, "SELECT COUNT(*) FROM test_facts")[0]
+    row = one(con, "SELECT artifact_state, junit_path FROM runs")
+    assert row[0] == "retained" and row[1].endswith("qa.junit.xml.zst")
+    con.close()
+    (retained / "qa.junit.xml.zst").unlink()
+    con = gq.connect()
+    assert one(con, "SELECT artifact_state, junit_path FROM runs") == ("logs", None)
+    assert one(con, "SELECT COUNT(*) FROM test_facts")[0] == facts_before
+    out = gq.cmd_latest(
         con,
-        "SELECT node_id, file, markers_json FROM test_facts WHERE run_id = ?",
-        [run_id],
+        SimpleNamespace(run=None, gate="qa", wt="", json=False, brief=False, full=False, limit=10),
     )
-    assert row[0] == fixed
-    assert row[1] == "tests/test_facts.py"
-    assert "integration" in (row[2] or "")
-    assert one(con, "SELECT COUNT(*) FROM test_facts WHERE run_id = 9999")[0] == 0
-    assert one(con, "SELECT COUNT(*) FROM legs WHERE run_id = 9999")[0] == 0
-    # the ART indexes survive the rebuild (dropped + re-created)
-    assert one(con, "SELECT COUNT(*) FROM duckdb_indexes()")[0] >= 4
+    assert "junit=" not in out
+    assert gq._heal_dead_junit_paths(con) == 0  # idempotent
+    con.close()
+
+
+def test_reparse_without_junit_carries_facts_forward(corpus):
+    """Per-run junit copies are not retained any more (operator ruling
+    2026-11-29), so a full re-parse cannot reach the junit of an old run.
+    The facts indexed when the run happened must survive the re-parse under
+    the new run_id instead of being dropped and re-derived as degraded
+    -ra text rows."""
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    artifact_dir = ".artifacts/qa/run-carry"
+    _write(corpus / artifact_dir / "qa.junit.xml", JUNIT_CLASS_BASED)
+    block = _gate_block(now, now, fail=True).replace(
+        "**Python:** 3.14.0",
+        f"**Python:** 3.14.0  ·  **Artifacts:** {artifact_dir}",
+    )
+    _write(corpus / "qa_report.md", block)
+    con = gq.connect()
+    gq.refresh(con)
+    before = one(con, "SELECT run_id, COUNT(*) FROM test_facts GROUP BY run_id")
+    assert before[1] > 0
+    # the per-run copy is gone and the block is re-parsed from scratch
+    (corpus / artifact_dir / "qa.junit.xml").unlink()
+    gq.refresh(con, full=True)
+    after = one(con, "SELECT run_id, COUNT(*) FROM test_facts GROUP BY run_id")
+    assert after[1] == before[1]
+    assert one(con, "SELECT COUNT(*) FROM runs")[0] == 1
+    assert (
+        one(con, "SELECT COUNT(*) FROM test_facts WHERE artifact_schema = 'test-facts.text-ra'")[0]
+        == 0
+    )
     con.close()
 
 
@@ -890,7 +902,7 @@ def test_junit_suppresses_fallback_dupes(corpus):
     con = gq.connect()
     gq.refresh(con)
     rows = con.execute(
-        "SELECT outcome, COUNT(*) FROM tests WHERE node_id = 'tests/test_x.py::test_bad' GROUP BY outcome"
+        "SELECT outcome, COUNT(*) FROM test_facts WHERE node_id = 'tests/test_x.py::test_bad' GROUP BY outcome"
     ).fetchall()
     assert rows == [("failed", 1)]  # junit once, fallback suppressed
     con.close()
@@ -948,7 +960,11 @@ def test_compare_and_historical_test_queries(corpus):
         con,
         SimpleNamespace(run_a=run_a[0], run_b=run_b[0], gate="qa", json=False),
     )
-    legacy = json.loads(gq.cmd_tests(con, SimpleNamespace(run=run_a[0], outcome="all", json=True)))
+    legacy = json.loads(
+        gq.cmd_tests(
+            con, SimpleNamespace(run=run_a[0], outcome="all", json=True, limit=50, group_by=None)
+        )
+    )
     assert len(legacy) == 3
     history_args = SimpleNamespace(
         run=None,
@@ -1566,14 +1582,18 @@ def test_tests_slowest_ranks_descending(corpus):
     _write(corpus / ".junit" / "qa.junit.xml", JUNIT_SLOWEST)
     con = gq.connect()
     gq.refresh(con)
-    run_row = con.execute("SELECT MAX(run_id) FROM tests").fetchone()
+    run_row = con.execute("SELECT MAX(run_id) FROM test_facts").fetchone()
     assert run_row is not None
     run_id = run_row[0]
     out = gq.cmd_tests(
         con,
-        SimpleNamespace(run=run_id, outcome="all", slowest=True, json=False),
+        SimpleNamespace(
+            run=run_id, outcome="all", slowest=True, json=False, limit=50, group_by=None
+        ),
     )
-    secs = [float(line.split("(")[1].rstrip("s)")) for line in out.splitlines()]
+    header, *lines = out.splitlines()
+    assert "showing 3 of 3 row(s)" in header
+    secs = [float(line.split("(")[1].rstrip("s)")) for line in lines]
     assert secs == [3.25, 1.10, 0.01]
     con.close()
 
@@ -1768,4 +1788,198 @@ def test_integrity_and_verify_store_their_artifact_dir(corpus):
     dirs = dict(con.execute("SELECT gate, artifact_dir FROM runs").fetchall())
     assert dirs["integrity"] == integrity_dir
     assert dirs["verify"] == verify_dir
+    con.close()
+
+
+def test_connect_drops_legacy_tests_table_and_keeps_text_rows(corpus):
+    """Single per-test store (gate_query_single_facts_table S1). The legacy
+    `tests` table duplicated junit rows already in `test_facts`; its only
+    unique rows are -ra text-parsed failures for runs without junit. Those
+    must be carried over before the table is dropped, and the drop must be
+    idempotent."""
+    db = str(corpus / "gate_runs.duckdb")
+    con = gq.duckdb.connect(db)
+    con.execute(gq.SCHEMA)
+    con.execute(
+        "CREATE TABLE tests (run_id INTEGER, leg TEXT, node_id TEXT, outcome TEXT, seconds DOUBLE, err_head TEXT, err_blob TEXT)"
+    )
+    con.execute(
+        "INSERT INTO runs (src_rel, gate, started_at, header_offset) VALUES ('qa_report.md', 'qa', now(), 0)"
+    )
+    run_id = one(con, "SELECT run_id FROM runs")[0]
+    con.execute(
+        "INSERT INTO test_facts (run_id, leg, node_id, file, outcome, artifact_schema) VALUES (?, 'pytest', 'tests/test_x.py::test_ok', 'tests/test_x.py', 'passed', 'test-facts.v1')",
+        [run_id],
+    )
+    # one row already duplicated in test_facts, one that only `tests` holds
+    con.execute(
+        "INSERT INTO tests VALUES (?, 'pytest', 'tests/test_x.py::test_ok', 'passed', 0.1, '', '')",
+        [run_id],
+    )
+    con.execute(
+        "INSERT INTO tests VALUES (?, 'pytest', 'tests/test_x.py::test_bad', 'failed', NULL, 'FAILED tests/test_x.py::test_bad - assert 1 == 2', NULL)",
+        [run_id],
+    )
+    con.close()
+
+    con = gq.connect()
+    tables = {
+        row[0]
+        for row in con.execute(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = 'main'"
+        ).fetchall()
+    }
+    assert "tests" not in tables
+    rows = con.execute(
+        "SELECT node_id, outcome, file, seconds, artifact_schema FROM test_facts ORDER BY node_id"
+    ).fetchall()
+    assert rows == [
+        ("tests/test_x.py::test_bad", "failed", None, None, "test-facts.text-ra"),
+        ("tests/test_x.py::test_ok", "passed", "tests/test_x.py", None, "test-facts.v1"),
+    ]
+    con.close()
+    # second connect is a no-op
+    con = gq.connect()
+    assert one(con, "SELECT count(*) FROM test_facts")[0] == 2
+    con.close()
+
+
+def test_text_fallback_failures_land_in_test_facts(corpus):
+    """A run without junit still reports its -ra failures through the
+    `latest` outcome counts and `failures`."""
+    rep = corpus / "qa_report.md"
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    _write(
+        rep, _gate_block(now, now, fail=True) + "FAILED tests/test_x.py::test_bad - assert 1 == 2\n"
+    )
+    con = gq.connect()
+    gq.refresh(con)
+    run_id = one(con, "SELECT run_id FROM runs")[0]
+    assert one(
+        con,
+        "SELECT outcome, artifact_schema FROM test_facts WHERE run_id = ? AND outcome != 'passed'",
+        [run_id],
+    ) == ("failed", "test-facts.text-ra")
+    assert "1 failed" in gq.cmd_latest(con, SimpleNamespace(gate="qa", wt="", run=None, json=False))
+    out = gq.cmd_tests(
+        con,
+        SimpleNamespace(
+            run=run_id, outcome="all", slowest=False, json=False, limit=50, group_by=None
+        ),
+    )
+    assert "showing 1 of 1 row(s)" in out
+    assert "FAILED  tests/test_x.py::test_bad" in out
+    con.close()
+
+
+def test_tests_run_shows_total_and_honours_limit(corpus):
+    """`tests --run N` must state how many of the run's rows it shows; the
+    old branch capped at 200 rows in execution order without saying so."""
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    _write(corpus / "qa_report.md", _gate_block(now, now))
+    _write(corpus / ".junit" / "qa.junit.xml", JUNIT_SLOWEST)
+    con = gq.connect()
+    gq.refresh(con)
+    run_id = one(con, "SELECT run_id FROM test_facts")[0]
+    out = gq.cmd_tests(
+        con,
+        SimpleNamespace(
+            run=run_id, outcome="all", slowest=False, json=False, limit=2, group_by=None
+        ),
+    )
+    header, *lines = out.splitlines()
+    assert "showing 2 of 3 row(s)" in header
+    assert "3 passed" in header
+    assert [line.split("::")[-1].split(" ")[0] for line in lines] == ["test_heavy", "test_mid"]
+    rows = json.loads(
+        gq.cmd_tests(
+            con,
+            SimpleNamespace(
+                run=run_id, outcome="all", slowest=False, json=True, limit=0, group_by=None
+            ),
+        )
+    )
+    assert [row["node_id"] for row in rows] == [
+        "tests/test_order.py::test_heavy",
+        "tests/test_order.py::test_mid",
+        "tests/test_order.py::test_fast",
+    ]
+    assert rows[0]["seconds"] == 3.25
+    assert (
+        gq.cmd_tests(
+            con,
+            SimpleNamespace(
+                run=run_id + 1, outcome="all", slowest=False, json=False, limit=50, group_by=None
+            ),
+        )
+        == f"run {run_id + 1} not indexed"
+    )
+    con.close()
+
+
+JUNIT_GROUPS = """<testsuites><testsuite tests="4" failures="1">
+  <testcase classname="tests.test_a.TestOne" name="test_heavy" time="4.0">
+    <properties><property name="worker" value="gw1"/></properties>
+  </testcase>
+  <testcase classname="tests.test_a.TestOne" name="test_light" time="1.0">
+    <properties><property name="worker" value="gw0"/></properties>
+  </testcase>
+  <testcase classname="tests.test_b" name="test_mid" time="2.0">
+    <properties><property name="worker" value="gw1"/></properties>
+  </testcase>
+  <testcase classname="tests.test_b" name="test_bad" time="0.5">
+    <failure message="assert 1 == 2">boom</failure>
+    <properties><property name="worker" value="gw0"/></properties>
+  </testcase>
+</testsuite></testsuites>"""
+
+
+def _groups(con, run_id, key, **extra):
+    fields = {
+        "run": run_id,
+        "outcome": "all",
+        "slowest": False,
+        "json": True,
+        "limit": 50,
+        "group_by": key,
+        "last": 10,
+        "gate": None,
+        "wt": "",
+    }
+    fields.update(extra)
+    args = SimpleNamespace(**fields)
+    return json.loads(gq.cmd_tests(con, args)) if fields["json"] else gq.cmd_tests(con, args)
+
+
+def test_tests_group_by_file_class_worker(corpus):
+    """--group-by aggregates serial seconds per file, class or worker,
+    slowest group first (gate_query_single_facts_table S4)."""
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    _write(corpus / "qa_report.md", _gate_block(now, now))
+    _write(corpus / ".junit" / "qa.junit.xml", JUNIT_GROUPS)
+    con = gq.connect()
+    gq.refresh(con)
+    run_id = one(con, "SELECT run_id FROM test_facts")[0]
+    by_file = _groups(con, run_id, "file")
+    assert [(g["group"], g["tests"], g["seconds"], g["failed"]) for g in by_file] == [
+        ("tests/test_a.py", 2, 5.0, 0),
+        ("tests/test_b.py", 2, 2.5, 1),
+    ]
+    by_class = _groups(con, run_id, "class")
+    assert [g["group"] for g in by_class] == ["TestOne", "(module)"]
+    assert by_class[0]["tests"] == 2 and by_class[1]["tests"] == 2
+    by_worker = _groups(con, run_id, "worker")
+    assert [(g["group"], g["tests"], g["seconds"]) for g in by_worker] == [
+        ("gw1", 2, 6.0),
+        ("gw0", 2, 1.5),
+    ]
+    limited = _groups(con, run_id, "file", limit=1, json=False)
+    assert "1 of 2 group(s), 4 row(s)" in limited
+    assert limited.splitlines()[2].endswith("tests/test_a.py")
+    # outcome filter narrows the rows before grouping
+    failed_only = _groups(con, run_id, "file", outcome="failed")
+    assert [(g["group"], g["tests"]) for g in failed_only] == [("tests/test_b.py", 1)]
+    # no --run: the most recent --last runs of the gate
+    across = _groups(con, None, "file", last=1, gate="qa")
+    assert sum(g["tests"] for g in across) == 4
     con.close()

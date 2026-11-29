@@ -694,22 +694,16 @@ def retain_test_artifacts(gate_name: str, run_id: str, started: datetime) -> str
         return None
     destination = _ARTIFACT_ROOT / gate_name / run_id
     destination.mkdir(parents=True, exist_ok=True)
-    # gate_artifact_sidecar_zstd S1/S5/S6: the pytest metadata sidecars
-    # (63% of .artifacts), the junit XML and the per-step logs are retained
+    # gate_artifact_sidecar_zstd S1/S6: the per-step logs are retained
     # zstd-compressed as <name>.zst (append-only suffix, the zstd_io.zst_path
-    # convention; library-default level per the #174 policy). Measured
-    # 2026-11-19: sidecars 111.7 MB -> 14.4%, junit 34.2 MB -> 15.2%, logs
-    # 31.0 MB -> 17.2%. copystat keeps the source mtime so gate_query's
-    # freshness windows — which gate sidecar/junit trust on run-time
-    # proximity — stay honest.
-    if has_junit:
-        _retain_zst(junit, destination)
-    for source in (
-        _JUNIT_DIR / f"{gate_name}.metadata.json",
-        *sorted(_JUNIT_DIR.glob(f"{gate_name}.metadata.*.json")),
-    ):
-        if source.exists() and source.stat().st_mtime >= cutoff:
-            _retain_zst(source, destination)
+    # convention; library-default level per the #174 policy). copystat keeps
+    # the source mtime so gate_query's freshness windows stay honest.
+    # The junit XML and the pytest metadata sidecars are NOT retained
+    # (gate_query_single_facts_table close-out, operator ruling 2026-11-29):
+    # their per-test facts are indexed into test_facts by index_run() at the
+    # end of this run, so a per-run copy was a second store of the same facts
+    # (170 junit + 850 sidecar files, 34.2 MB at keep-40). The live staging
+    # files in .junit/ stay — they are the ingestion source.
     manifest = _JUNIT_DIR / f"{gate_name}.gate-artifacts.json"
     if manifest.exists() and manifest.stat().st_mtime >= cutoff:
         shutil.copy2(manifest, destination / "gate-artifacts.json")
@@ -738,6 +732,33 @@ def retain_test_artifacts(gate_name: str, run_id: str, started: datetime) -> str
     for log in fresh_logs:
         _retain_zst(log, destination)
     return str(destination.relative_to(OUTPUTS_ROOT))
+
+
+def index_run() -> dict | None:
+    """Index the run just appended, while its staging junit is still fresh.
+
+    The staging junit (``.junit/<gate>.junit.xml`` + metadata sidecars) is
+    the only per-test source now that per-run copies are not retained, and
+    the next run of the same gate overwrites it. gate_query reads it only
+    inside the run's own time window, so the run must be indexed before that
+    happens. Returns None (and never fails the gate) when the gate ran
+    against a tree gate_query does not index — tests point OUTPUTS_ROOT at a
+    tmp dir — or when the index is busy.
+    """
+    try:
+        from helpers.misc import gate_query  # noqa: PLC0415  (import cost paid once per gate run)
+
+        if gate_query.ROOT != OUTPUTS_ROOT:
+            return None
+        con = gate_query.connect()
+        try:
+            counts = gate_query.refresh(con)
+        finally:
+            con.close()
+    except Exception as exc:  # noqa: BLE001  (indexing is housekeeping, never a gate verdict)
+        print(f"WARNING: gate index refresh skipped: {exc!r}", file=sys.stderr)
+        return None
+    return counts
 
 
 def prune_test_artifacts(gate_name: str) -> list[Path]:
@@ -918,6 +939,7 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError:  # linked-worktree copy lives in the MAIN repo tree
             shown = report
         print(f"appended to {shown}")
+        index_run()
     finally:
         _HEARTBEAT.unlink(missing_ok=True)
     return 0 if overall_ok(results) else 1
