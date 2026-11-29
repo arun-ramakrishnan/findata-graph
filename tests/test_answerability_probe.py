@@ -713,3 +713,87 @@ def test_live_and_snapshot_agree():
     set exactly as the live store does, or a probe result is not a
     statement about the store."""
     assert probe.check_parity() == []
+
+
+# --------------------------------------------------------------------------- #
+# Persisted coverage artifact (proposal nl_to_sql_certified_attributes S1)     #
+# --------------------------------------------------------------------------- #
+def _fake_report() -> dict:
+    return {
+        "version": 9,
+        "source": "fake/ontology_questions.json",
+        "bank": {"source": "fake/bank.json", "version": 9, "questions": 1},
+        "questions": 2,
+        "totals": {probe.STATUS_ANSWERED: 2},
+        "by_intent": {
+            "identity": {probe.STATUS_ANSWERED: 1},
+            "metrics": {probe.STATUS_ANSWERED: 1},
+        },
+        "cohorts": [],
+        "records": [
+            {
+                "id": "frozen-1",
+                "shape": "resolve_identifier",
+                "intent": "identity",
+                "status": probe.STATUS_ANSWERED,
+                "set": "frozen",
+                "error": None,
+                "expected_n": 1,
+                "rows": 1,
+                "lost_n": 0,
+                "lost": [],
+                "added_n": 0,
+                "added": [],
+            },
+            {
+                "id": "bank-1",
+                "shape": "sql",
+                "intent": "metrics",
+                "status": probe.STATUS_ANSWERED,
+                "set": "bank",
+                "error": None,
+                "expected_n": 1,
+                "rows": 1,
+                "lost_n": 0,
+                "lost": [],
+                "added_n": 0,
+                "added": [],
+            },
+        ],
+    }
+
+
+class TestCoverageArtifact:
+    def test_write_coverage_persists_markdown_and_json(self, tmp_path: Path):
+        report = _fake_report()
+        md = tmp_path / "nested" / "answerability_coverage.md"
+        js = tmp_path / "nested" / "answerability_coverage.json"
+        probe._write_coverage(report, md_path=md, json_path=js)
+        text = md.read_text(encoding="utf-8")
+        assert text.startswith("# Answerability coverage\n")
+        assert "- generated: " in text and "(UTC)" in text
+        assert "1 frozen questions" in text
+        assert "fake/bank.json" in text
+        assert "answerability probe" in text
+        assert json.loads(js.read_text(encoding="utf-8")) == report
+
+    def test_out_paths_are_optional(self, tmp_path: Path):
+        probe._write_coverage(_fake_report(), md_path=None, json_path=None)
+        assert list(tmp_path.iterdir()) == []
+
+    def test_parity_refuses_out_flags(self):
+        rc = probe.main(["--parity", "--out", "unused.md"])
+        assert rc == 2
+
+
+@pytest.mark.skipif(not SNAPSHOTS.is_dir(), reason="no git-tracked parquet snapshot")
+class TestCoverageCli:
+    def test_cli_out_flags_write_one_run(self, tmp_path: Path):
+        md = tmp_path / "coverage.md"
+        js = tmp_path / "coverage.json"
+        rc = probe.main(["--out", str(md), "--out-json", str(js), "--no-bank"])
+        assert rc == 0
+        assert "answerability probe" in md.read_text(encoding="utf-8")
+        payload = json.loads(js.read_text(encoding="utf-8"))
+        assert payload["questions"] == len(payload["records"])
+        assert payload["bank"] is None

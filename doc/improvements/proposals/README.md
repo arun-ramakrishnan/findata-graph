@@ -38,14 +38,22 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
-- *(filed 2026-11-29)* — `wall_time_reclaim_fa2_n1_pytest.md` — wall-time
-  reclaim: fused FA2 layout kernel (85-112 s solve on the
-  `POST /api/graph/refresh` path), `collect_hyperedges` event N+1,
-  `extract_relations` repeated full scans, qa-pytest fixture fan-out in
-  `tests/test_integration_parse_newsletter.py`, advisory scheduling +
-  `gate_query` per-run aggregates. Status: proposed, nothing executed.
+- *(filed 2026-11-29)* — `nl_to_sql_certified_attributes.md` (S1 persist the
+  answerability coverage artifact under `outputs/`, S2 certified SQL attribute
+  registry over existing views, S3 bank expansion behind `draft: true` + operator
+  attestation, S4 semantic term catalog; S1/S2 in progress).
 
 ## Archived proposals
+
+- *(archived 2026-11-29)* — `wall_time_reclaim_fa2_n1_pytest.md` (tooling/, filed +
+  executed 2026-11-29, completed.md #581 — wall-time reclaim: fused AVX2 FA2
+  layout kernel `fa2_repulsion_force` (83.9 s → 7.7 s = 10.9×, geometry-parity
+  contract, `LAYOUT_RUST=auto|on|off`, engine `fa2-anchored-rust`),
+  `collect_hyperedges` N+1 → 2 grouped scans (1.98 → 0.50 s), `promote_relation_sidecars`
+  single `existing=` load (6–7 full scans → 1), qa fixture-leak fixes
+  (`test_hyper_incidence` tmp_path pin, `test_git_search_index` fixture-repo check),
+  advisory `live-invariants` `exclusive=True` (176.28 s quiet-box), S6 measure-first
+  parked, S7 parked).
 
 - *(archived 2026-11-29)* — `gate_query_single_facts_table` (tooling/, filed +
   executed 2026-11-29, completed.md #580 — gate_query: one per-test store

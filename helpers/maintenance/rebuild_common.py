@@ -101,6 +101,7 @@ class QueryCliSpec:
     render_hits: Callable[[list[dict]], None]
     extra_args: Callable[[argparse.ArgumentParser], None] | None = None
     search_kwargs: Callable[[argparse.Namespace], dict] | None = None
+    connect_read_only: bool = False
 
 
 # --------------------------------------------------------------------------- #
@@ -747,7 +748,15 @@ def run_query_cli(argv: list[str] | None, spec: QueryCliSpec) -> int:
     )
     args = p.parse_args(argv)
 
-    conn = spec.connect_fn(Path(args.db) if args.db else spec.default_db())
+    db_path = Path(args.db) if args.db else spec.default_db()
+    if spec.connect_read_only and not db_path.exists():
+        print(spec.not_built_msg, file=sys.stderr)
+        return 1
+    conn = (
+        spec.connect_fn(db_path, read_only=True)
+        if spec.connect_read_only
+        else spec.connect_fn(db_path)
+    )
     try:
         if not spec.ready_fn(conn):
             print(spec.not_built_msg, file=sys.stderr)

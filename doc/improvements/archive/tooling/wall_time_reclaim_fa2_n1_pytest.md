@@ -1,9 +1,9 @@
 ---
 title: "Wall-time reclaim: FA2 layout kernel, N+1 reads, qa-pytest fixture fan-out, gate-report aggregates"
-status: "proposed"
+status: "executed"
 filed: "2026-11-29"
-executed: null
-completed_md: null
+executed: "2026-11-29"
+completed_md: "581"
 area: "helpers/graph/layout.py + derive_hyperedges.py + extract_relations.py, tests/test_integration_parse_newsletter.py, Makefile advisory scheduling, helpers/misc/gate_query.py"
 ---
 

@@ -704,6 +704,50 @@
       "expected": [
         "11"
       ]
+    },
+    {
+      "id": "bank-attribute-identity-isin-reliance",
+      "question": "Which company is identified by ISIN INE002A01018?",
+      "intent": "identity",
+      "shape": "attribute",
+      "params": {
+        "attribute": "entity_by_identifier",
+        "args": [
+          "INE002A01018"
+        ]
+      },
+      "expected": [
+        "Reliance Industries"
+      ]
+    },
+    {
+      "id": "bank-attribute-nary-sector-members",
+      "question": "Name the companies in the Financial Services sector hyperedge.",
+      "intent": "nary",
+      "shape": "attribute",
+      "params": {
+        "attribute": "hyperedge_members",
+        "args": [
+          "sector",
+          "Financial_Services"
+        ]
+      },
+      "expected": [
+        "360 ONE WAM",
+        "BlackRock",
+        "CRIF High Mark",
+        "Clix Capital",
+        "Housing and Urban Development Corporation",
+        "Indian Railway Finance",
+        "Indian Renewable Energy Development Agency",
+        "PAGAC Ecstasy",
+        "POWERGRID Infrastructure Investment Trust",
+        "Paul Merchants Finance",
+        "Prudential plc",
+        "REC",
+        "Samayat Services LLP",
+        "Sun Life Financial"
+      ]
     }
   ]
 }

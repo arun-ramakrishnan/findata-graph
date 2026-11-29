@@ -114,6 +114,7 @@ def main(argv: list[str] | None = None) -> int:
             default_db=lambda: rgs.GIT_SEARCH_DB,
             db_flag_help="sidecar path (default: module GIT_SEARCH_DB)",
             connect_fn=rgs.connect_git_db,
+            connect_read_only=True,
             ready_fn=rgs.git_index_ready,
             not_built_msg=(
                 "git_search index not built. Run:\n"

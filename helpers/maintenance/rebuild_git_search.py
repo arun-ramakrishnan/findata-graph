@@ -226,16 +226,23 @@ GIT_SEARCH_BODY_DDL = (
 _ROW_COLS = "sha, adate, subject, files, content, embedding"
 
 
-def connect_git_db(db_path: Path | str | None = None):
+def connect_git_db(db_path: Path | str | None = None, *, read_only: bool = False):
     """Open (creating if needed) the git_search sidecar.
 
     Engine dispatch (duckdb_sidecar_fold S4): a ``.duckdb`` suffix opens a
     DuckDB-native store (native FTS + inline embeddings + the body-chunk
     table, house memory cap); anything else opens the legacy FTS5 sidecar
     via the house sqlite helper (standard pragmas: Row factory, WAL,
-    busy_timeout)."""
+    busy_timeout).
+
+    ``read_only=True`` is for the query paths (git_query CLI): it never
+    creates the index and never takes a write lock — hermeticity tier A
+    (2026-11-29). A live rebuild blocks a read-only DuckDB open by
+    config; the CLI surfaces the error instead of queueing.
+    """
     path = Path(db_path) if db_path is not None else GIT_SEARCH_DB
-    path.parent.mkdir(parents=True, exist_ok=True)
+    if not read_only:
+        path.parent.mkdir(parents=True, exist_ok=True)
     if path.suffix.lower() == ".duckdb":
         from helpers.core.duckdb_shared import memory_cap_config
         from helpers.misc.duckdb_lock import (
@@ -246,13 +253,13 @@ def connect_git_db(db_path: Path | str | None = None):
         # Queue behind a live holder instead of asserting (same opener
         # serves git_query readers and the rebuild APPLY).
         return connect_with_lock_retry(
-            lambda: duckdb.connect(str(path), **memory_cap_config()),
+            lambda: duckdb.connect(str(path), read_only=read_only, **memory_cap_config()),
             delays=_EXTENDED_RETRY_DELAYS_S,
         )
 
     from helpers.core.db import connect as _db_connect
 
-    return _db_connect(path)
+    return _db_connect(path, read_only=read_only)
 
 
 # --------------------------------------------------------------------------- #
@@ -1875,7 +1882,9 @@ def _summary_line(stats: dict) -> str:
 
 def _stamp_label() -> str:
     try:
-        conn = connect_git_db(GIT_SEARCH_DB)
+        # Read-only: this label re-opens the LIVE index even when the CLI
+        # ran against a --db sidecar (hermeticity Tier A, 2026-11-29).
+        conn = connect_git_db(GIT_SEARCH_DB, read_only=True)
         try:
             return _stored_embed_model(conn) or "n/a"
         finally:

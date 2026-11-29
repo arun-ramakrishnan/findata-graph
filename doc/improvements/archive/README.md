@@ -1511,6 +1511,16 @@ commit, referenced by nothing). Entry numbers point at
   cProfile 48.19M → 30.82M calls / 13.439 s, residue check 5.649 → 4.240 s,
   `ast.walk` 1,575,033 → 1,153,430; 161 targeted tests + parity OK —
   completed.md #575
+- [`wall_time_reclaim_fa2_n1_pytest.md`](tooling/wall_time_reclaim_fa2_n1_pytest.md) —
+  wall-time reclaim: fused AVX2 FA2 layout kernel `fa2_repulsion_force`
+  (83.9 s → 7.7 s = 10.9×, geometry-parity contract, `LAYOUT_RUST=auto|on|off`,
+  engine `fa2-anchored-rust`, numpy oracle + self-cell-after-overlap fix),
+  `collect_hyperedges` N+1 → 2 grouped scans (1.98 → 0.50 s),
+  `promote_relation_sidecars` single `existing=` load (6–7 scans → 1),
+  qa fixture-leak fixes (`test_hyper_incidence` tmp_path pin,
+  `test_git_search_index` fixture-repo check), advisory `live-invariants`
+  `exclusive=True` (176.28 s quiet-box), S6 measure-first parked, S7 parked —
+  completed.md #581
 
 ## maintenance/ — Maintenance, backfills, and operational tooling
 

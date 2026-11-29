@@ -1209,13 +1209,28 @@ def _export_research_duckdb(source: Path, out_dir: Path, logger: logging.Logger)
             # creates the file empty, and exporting schema from it would
             # clobber the pinned DDL with a bare "PRAGMA foreign_keys=OFF;"
             # (happened 2026-11-28 — treat as absent, same as integrity
-            # check).
+            # check). Same for a non-empty but SCHEMA-LESS anchor — a 4 KB
+            # tombstone that only ever saw pragmas (happened 2026-11-29:
+            # `make snapshot` clobbered the pinned 554-line DDL from such a
+            # file and every template-restoring qa fixture then failed with
+            # "UNEXPECTED SNAPSHOT FILE ... not a table created by the
+            # snapshot schema DDL"). Verify the capture carries at least one
+            # CREATE TABLE before it may replace the pinned DDL.
             ac = _sqlite_connect(anchor, read_only=True)
             try:
-                schema_path.write_text(_export_sqlite_schema(ac))
+                schema_sql = _export_sqlite_schema(ac)
             finally:
                 ac.close()
-            logger.info(f"  Parquet research: schema DDL → {schema_path} (SQLite rollback anchor)")
+            if "CREATE TABLE" not in schema_sql:
+                logger.warning(
+                    f"  Parquet research: {anchor.name} carries no CREATE TABLE DDL "
+                    "— not a rollback anchor; pinned schema kept"
+                )
+            else:
+                schema_path.write_text(schema_sql)
+                logger.info(
+                    f"  Parquet research: schema DDL → {schema_path} (SQLite rollback anchor)"
+                )
         elif schema_path.exists():
             logger.info(f"  Parquet research: schema DDL kept (pinned): {schema_path}")
         else:

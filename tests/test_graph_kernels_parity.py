@@ -429,6 +429,7 @@ class TestFa2RepulsionParity:
         reason="graph_kernels fa2_repulsion_force absent",
     )
     def test_one_iteration_force_matches_numpy_chunk_loop(self):
+        assert graph_kernels is not None
         rng = np.random.default_rng(3)
         n, m, chunk = 500, 128, 256
         pos = rng.uniform(-1500.0, 1500.0, size=(n, 2)).astype(np.float32)
@@ -475,6 +476,7 @@ class TestFa2RepulsionParity:
         reason="graph_kernels fa2_repulsion_force absent",
     )
     def test_deterministic_replay_and_geometry_parity(self, tmp_path: Path, monkeypatch):
+        assert graph_kernels is not None
         import helpers.graph.layout as layout
 
         nodes, edges = self._seeded_graph()

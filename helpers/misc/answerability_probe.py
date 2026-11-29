@@ -49,6 +49,8 @@ Usage:
     python3 helpers/misc/answerability_probe.py --parity     # live vs parquet
     python3 helpers/misc/answerability_probe.py --fail-on drifted
     python3 helpers/misc/answerability_probe.py --shape sql --params '<json>'
+    python3 helpers/misc/answerability_probe.py --out outputs/answerability_coverage.md \
+        --out-json outputs/answerability_coverage.json   # persist one run
 """
 
 from __future__ import annotations
@@ -58,6 +60,7 @@ import re
 import sqlite3
 import sys
 from collections import Counter, defaultdict
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # noqa: E402
@@ -119,6 +122,7 @@ SHAPE_INTENTS: dict[str, tuple[str, str]] = {
     "provenance_agents_for": ("provenance", "which agent wrote a fact table (§4)"),
     "sql": ("adhoc", "freeform bank SQL — the Path A question-bank entry point"),
     "metric_value": ("metrics", "certified-grain metric lookup (grain proposal §3.1/§3.2)"),
+    "attribute": ("adhoc", "certified SQL attribute (Path B reusable expression)"),
 }
 
 # Sample/drift detail caps: the report is a signal, not a data dump.
@@ -402,6 +406,33 @@ def _answer_metric_value(con: duckdb.DuckDBPyConnection, params: dict) -> list[s
     return sorted({str(r[0]) for r in rows if r[0] is not None})
 
 
+def _answer_attribute(con: duckdb.DuckDBPyConnection, params: dict) -> list[str]:
+    """Answer through a certified SQL attribute (``helpers/core/sql_attributes``).
+
+    The bank entry names the attribute and its arguments; the body lives in
+    the registry, so the same question can move between snapshot and live
+    stores without copying SQL. Arguments are bound, never spliced.
+    """
+    from helpers.core import sql_attributes
+
+    name = params.get("attribute")
+    args = params.get("args") or []
+    if not isinstance(name, str) or not name:
+        raise ProbeError("attribute question needs params.attribute (a certified attribute name)")
+    if not isinstance(args, list):
+        raise ProbeError("attribute params.args must be a list")
+    try:
+        attr = sql_attributes.get(name)
+    except KeyError as exc:
+        raise ProbeError(str(exc)) from None
+    sql_attributes.install(con, prefix="sqlite__")
+    sql, bound = sql_attributes.query(attr, args)
+    rows = con.execute(sql, bound).fetchall()
+    if attr.kind == sql_attributes.SCALAR:
+        return [str(row[0]) for row in rows if row and row[0] is not None]
+    return [" | ".join("" if cell is None else str(cell) for cell in row) for row in rows]
+
+
 _SHAPES = {
     "subtree": _answer_subtree,
     "event_counterparties": _answer_counterparties,
@@ -416,6 +447,7 @@ _SHAPES = {
     "insight_counterparts": _answer_insight_counterparts,
     "sql": _answer_sql,
     "metric_value": _answer_metric_value,
+    "attribute": _answer_attribute,
 }
 
 
@@ -728,56 +760,115 @@ def check_parity(
     return mismatches
 
 
-def _print_drift(records: list[dict]) -> None:
+def _render_report(report: dict) -> str:
+    """The human-readable coverage body (stdout and the persisted artifact)."""
+    lines: list[str] = []
+    totals = report["totals"]
+    lines.append(
+        f"answerability probe — question set v{report['version']}, {report['questions']} questions"
+    )
+    lines.append(f"source: {report['source']}")
+    if report.get("bank"):
+        b = report["bank"]
+        lines.append(f"bank: {b['source']} (v{b['version']}, {b['questions']} questions)")
+    lines.append("  " + " · ".join(f"{s} {totals.get(s, 0)}" for s in STATUSES if totals.get(s, 0)))
+    stale = report.get("cohorts") or []
+    stale = [c for c in stale if c.get("reason")]
+    if stale:
+        lines.append("")
+        lines.append(f"--- derived cohorts not verifiable as fresh ({len(stale)}) ---")
+        for cohort in stale:
+            lines.append(f"  {cohort['table']:<22} [{cohort['reason']}]  {cohort['message']}")
+    lines.append("")
+    cols = ("answered", "negative", "drifted", "empty", "errored")
+    header = f"{'intent':<14}" + "".join(f"{c:>10}" for c in cols)
+    lines.append(header)
+    for intent, counts in report["by_intent"].items():
+        row = f"{intent:<14}" + "".join(f"{counts.get(c, 0):>10}" for c in cols)
+        lines.append(row)
+    for status in (STATUS_ERRORED, STATUS_DRIFTED, STATUS_EMPTY):
+        rows = [r for r in report["records"] if r["status"] == status]
+        if not rows:
+            continue
+        lines.append("")
+        lines.append(f"--- {status} ({len(rows)}) ---")
+        if status == STATUS_DRIFTED:
+            lines.extend(_drift_lines(rows))
+        else:
+            for rec in rows[:40]:
+                detail = rec["error"] or "no rows"
+                lines.append(f"  {rec['id']}  [{rec['shape']}]  {detail}")
+            if len(rows) > 40:
+                lines.append(f"  ... {len(rows) - 40} more")
+    return "\n".join(lines)
+
+
+def _drift_lines(records: list[dict]) -> list[str]:
+    lines: list[str] = []
     for rec in records[:40]:
         bits = [f"{rec['expected_n']} pinned, {rec['rows']} now"]
         if rec["lost_n"]:
             bits.append(f"-{rec['lost_n']} lost e.g. {rec['lost'][:3]}")
         if rec["added_n"]:
             bits.append(f"+{rec['added_n']} added e.g. {rec['added'][:3]}")
-        print(f"  {rec['id']}  [{rec['shape']}]  " + " · ".join(bits))
+        lines.append(f"  {rec['id']}  [{rec['shape']}]  " + " · ".join(bits))
     if len(records) > 40:
-        print(f"  ... {len(records) - 40} more")
+        lines.append(f"  ... {len(records) - 40} more")
+    return lines
 
 
 def _print_report(report: dict) -> None:
+    print(_render_report(report))
+
+
+def _coverage_header(report: dict) -> str:
+    """Provenance block for the persisted markdown artifact."""
+    generated = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     totals = report["totals"]
-    print(
-        f"answerability probe — question set v{report['version']}, {report['questions']} questions"
-    )
-    print(f"source: {report['source']}")
+    records = report.get("records") or []
+    frozen = sum(1 for r in records if r.get("set", "frozen") == "frozen")
+    lines = [
+        f"- generated: {generated} (UTC)",
+        f"- question set: v{report['version']} ({frozen} frozen questions)",
+    ]
     if report.get("bank"):
         b = report["bank"]
-        print(f"bank: {b['source']} (v{b['version']}, {b['questions']} questions)")
-    print("  " + " · ".join(f"{s} {totals.get(s, 0)}" for s in STATUSES if totals.get(s, 0)))
-    stale = report.get("cohorts") or []
-    stale = [c for c in stale if c.get("reason")]
-    if stale:
-        print()
-        print(f"--- derived cohorts not verifiable as fresh ({len(stale)}) ---")
-        for cohort in stale:
-            print(f"  {cohort['table']:<22} [{cohort['reason']}]  {cohort['message']}")
-    print()
-    cols = ("answered", "negative", "drifted", "empty", "errored")
-    header = f"{'intent':<14}" + "".join(f"{c:>10}" for c in cols)
-    print(header)
-    for intent, counts in report["by_intent"].items():
-        row = f"{intent:<14}" + "".join(f"{counts.get(c, 0):>10}" for c in cols)
-        print(row)
-    for status in (STATUS_ERRORED, STATUS_DRIFTED, STATUS_EMPTY):
-        rows = [r for r in report["records"] if r["status"] == status]
-        if not rows:
-            continue
-        print()
-        print(f"--- {status} ({len(rows)}) ---")
-        if status == STATUS_DRIFTED:
-            _print_drift(rows)
-        else:
-            for rec in rows[:40]:
-                detail = rec["error"] or "no rows"
-                print(f"  {rec['id']}  [{rec['shape']}]  {detail}")
-            if len(rows) > 40:
-                print(f"  ... {len(rows) - 40} more")
+        lines.append(f"- bank: {b['source']} (v{b['version']}, {b['questions']} questions)")
+    lines.append(f"- source: {report['source']}")
+    lines.append(
+        "- totals: " + " · ".join(f"{s} {totals.get(s, 0)}" for s in STATUSES if totals.get(s, 0))
+    )
+    lines.append("- regenerated by: `make answerability-coverage`")
+    return "\n".join(lines)
+
+
+def _write_coverage(
+    report: dict,
+    *,
+    md_path: Path | str | None,
+    json_path: Path | str | None,
+) -> None:
+    """Persist the coverage artifact from ONE probe run (md and/or json).
+
+    The file names deliberately avoid the ``*_report.md`` gate-report suffix
+    (``helpers/misc/search_tui.py`` ``_REPORTS``): this is a coverage
+    snapshot, not a gate run, and must never be indexed as one.
+    """
+    if md_path:
+        p = Path(md_path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(
+            "# Answerability coverage\n\n"
+            + _coverage_header(report)
+            + "\n\n"
+            + _render_report(report)
+            + "\n",
+            encoding="utf-8",
+        )
+    if json_path:
+        p = Path(json_path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(jsonio.dumps(report, indent=2) + "\n", encoding="utf-8")
 
 
 def _restrict(report: dict, intent: str) -> dict:
@@ -810,6 +901,14 @@ def main(argv: list[str] | None = None) -> int:
         help="compare live-store answers with snapshot answers and exit 1 on drift",
     )
     ap.add_argument(
+        "--out",
+        help="write the human-readable coverage report to this path (markdown)",
+    )
+    ap.add_argument(
+        "--out-json",
+        help="write the machine-readable coverage report to this path (JSON)",
+    )
+    ap.add_argument(
         "--fail-on",
         choices=tuple(_FAILURE_SETS),
         default="none",
@@ -819,6 +918,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.parity:
+            if args.out or args.out_json:
+                raise ProbeError("--out/--out-json cannot be combined with --parity")
             mismatches = check_parity(args.questions, bank_path=None if args.no_bank else args.bank)
             payload = {"parity_mismatches": len(mismatches), "details": mismatches}
             if args.json:
@@ -853,6 +954,7 @@ def main(argv: list[str] | None = None) -> int:
         print(jsonio.dumps(report, indent=2))
     else:
         _print_report(report)
+    _write_coverage(report, md_path=args.out, json_path=args.out_json)
     failing = _FAILURE_SETS[args.fail_on]
     return 1 if any(report["totals"].get(s) for s in failing) else 0
 

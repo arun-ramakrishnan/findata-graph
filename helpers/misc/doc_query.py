@@ -64,6 +64,7 @@ def main(argv: list[str] | None = None) -> int:
             default_db=lambda: rds.DOC_DB,
             db_flag_help="sidecar path (default: module DOC_DB)",
             connect_fn=rds.connect_doc_db,
+            connect_read_only=True,
             ready_fn=rds.doc_index_ready,
             not_built_msg=(
                 "doc_search index not built. Run:\n  python3 helpers/maintenance/rebuild_doc_search.py"

@@ -241,7 +241,7 @@ class TestDocsSearch:
 
         expr = rds.fts_match_expr("sector")
         if rds.DOC_DB.suffix == ".duckdb":
-            probe = rds.connect_doc_db(rds.DOC_DB)
+            probe = rds.connect_doc_db(rds.DOC_DB, read_only=True)
             match_sql = (
                 "SELECT COUNT(*) FROM doc_search WHERE file_path = ? "
                 "AND fts_main_doc_search.match_bm25(id, ?) IS NOT NULL"

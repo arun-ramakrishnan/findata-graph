@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -83,6 +84,20 @@ def test_stage6_skipped_without_with_analytics_flag(monkeypatch, fake_newsletter
         captured["called"] = True
         raise AssertionError("run_graph_analytics must not be called")
 
+    # Hermeticity tier A (2026-11-29): this test drives main() end-to-end on
+    # the live tree, so the --apply connection and the stage-2b graph
+    # cross-check must be severed — nothing downstream of the stubs reads
+    # them. Production APPLY runs still open write-capable by design.
+    monkeypatch.setattr("helpers.core.db.connect", lambda *a, **k: mock.MagicMock(name="noop-conn"))
+    monkeypatch.setattr(
+        "helpers.graph.query.connect",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no graph in unit test")),
+    )
+    # main() eagerly refreshes the DuckDB graph cache after --apply
+    # (graph_rebuild_fast_path S2). The stubs never read the cache, so
+    # the rebuild is dead work that would touch the live memory/ store.
+    monkeypatch.setattr("helpers.graph.query.rebuild", lambda *a, **k: None)
+
     monkeypatch.setattr(pn, "capture_images", lambda *_a, **_k: True)
     monkeypatch.setattr(pn, "extract_companies", lambda _content, _sector_dirs: [])
     monkeypatch.setattr(pn, "classify", lambda _c, _e, _a=None, fuzzy_candidates=None: ([], [], []))
@@ -108,6 +123,17 @@ def test_stage6_invoked_when_both_flags_set(monkeypatch, fake_newsletter):
     def _stub():
         captured["called"] = True
         return True
+
+    # Hermeticity tier A (2026-11-29): same severing as the skipped test —
+    # the --apply connection and the stage-2b graph cross-check are never
+    # read by the stubs, so the test must not open the live stores.
+    monkeypatch.setattr("helpers.core.db.connect", lambda *a, **k: mock.MagicMock(name="noop-conn"))
+    monkeypatch.setattr(
+        "helpers.graph.query.connect",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no graph in unit test")),
+    )
+    # Same post-apply rebuild severing as the skipped test above.
+    monkeypatch.setattr("helpers.graph.query.rebuild", lambda *a, **k: None)
 
     monkeypatch.setattr(pn, "capture_images", lambda *_a, **_k: True)
     monkeypatch.setattr(pn, "extract_companies", lambda _content, _sector_dirs: [])

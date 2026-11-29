@@ -1696,7 +1696,7 @@ def _docs_index_search(query: str, limit: int, offset: int, hybrid_on: bool):
 
         if not Path(rds.DOC_DB).exists():
             return None
-        conn = rds.connect_doc_db()
+        conn = rds.connect_doc_db(read_only=True)
     except Exception:
         # Range review M11: the suppression comment here claimed a bound the
         # code did not make. A missing sidecar returns None and the CALLER
@@ -1776,7 +1776,7 @@ def api_docs_search():  # noqa: C901
         from helpers.maintenance import rebuild_doc_search as rds
 
         if Path(rds.DOC_DB).exists():
-            probe = rds.connect_doc_db()
+            probe = rds.connect_doc_db(read_only=True)
             try:
                 stale = rds.doc_index_ready(probe) and rds.doc_index_stale(probe)
             finally:

@@ -3,6 +3,21 @@
 Full annotated triage map with live-verified trigger status.
 Open items below keep their revisit triggers inline; executed work is compressed to records.
 
+- **Data-quality sweep 2026-11-29 — no outstanding operator action**:
+  dup-census is `0 <= baseline 0` (closed above); the Zetwerk fold is
+  certified — `findata/Misc/_name_fold_ledger.jsonl:202` carries
+  `Zetwerk Manufacturing Businesses → Zetwerk Manufacturing Business`
+  as `kind=alias`, `ruled_by=gate_fixes 2026-11-28`, and the live
+  `tests/test_name_dedup.py::TestS2FoldLedgerInvariants::test_ledger_scope_and_variants_gone`
+  passes (1 passed). Null `valid_from` stays advisory by design
+  (`hyper_incidences.valid_from` = unbounded when NULL; the integrity
+  check warns only on the should-be-dated `acquired` / `subsidiary_of`
+  types): live census 24/56 `acquired` and 17,324/17,359
+  `subsidiary_of` missing — dateless structural shareholding edges, no
+  provenance-backed salvage path in this arc, monitor as coverage drift.
+  `ticker_hygiene` D2 was last re-measured 2026-11-17 (quarterly, not
+  due) and D1 thin-tail needs new newsletter editions — both parked.
+
 - **maint skip-masking — served-store no-ops report as "✓ OK" in a
   10/10 PASS — FIXED 2026-11-21 (was: OPEN, filed 2026-11-20,
   gate-triage incident)**. `_StepResult.skip_reason` +
@@ -60,8 +75,12 @@ Open items below keep their revisit triggers inline; executed work is compressed
   `graph_kernels.hop_hist_sources` folds the per-hop histogram into the
   BFS and serves both the all-universe pass (32.91 s → 3.32 s = 9.91×)
   and the contract closeness/harmonic pair (7.54 s → 0.56 s = 13.4×)
-  behind `SB_RUST=auto` — see completed.md #572. A real-run re-time of
-  `stamp-centrality` is still owed (maint chain is operator-owned).
+  behind `SB_RUST=auto` — see completed.md #572. **Re-timed 2026-11-29
+  (real run, served quack stopped for the duration, restarted after):
+  `make stamp-centrality` completed in 17.05 s wall / 667,144 KB peak
+  RSS** (three lane-served metrics skipped per ROUTING; vs the 59.17 →
+  93.28 s five-real-run creep that motivated the watch item). Watch item
+  closed; maint chain itself remains operator-owned.
 
 - **Parquet snapshot leg does not read the DuckDB research store — DONE
   2026-11-21** (multi-slice proposal `parquet_snapshot_duckdb_reader`,
@@ -136,11 +155,12 @@ Open items below keep their revisit triggers inline; executed work is compressed
   integrity 100%. **Verified**: buyers 547→517, duplicate pairs gone
   from the co-supply top — genuine peers now rank (ACC×Ambuja 0.97,
   TMPV×Tata Steel, Adani group pairs); pair mass 6,603→4,942 (high
-  band 3,196→1,959). **Open**: dup-census gate FAIL 80 > baseline 0
-  (the 19 un-ruled plan rows + post-baseline ingest growth) — next
-  operator ruling round, do NOT re-baseline to silence; Bharti
-  Airtel×Bharti Hexacom (0.97) is the live example the S2 prereg's
-  alias-exclusion rule covers.
+  band 3,196→1,959). **Closed 2026-11-29**: live `name_dedup.py --check`
+  is `0 <= baseline 0` (census 0 clusters); operator-requested apply
+  of the 6-case duplicate-ticker plan found all 6 variants already
+  absent / no graph rows changed; no re-baseline. Bharti
+  Airtel×Bharti Hexacom (0.97) remains the live example the S2
+  prereg's alias-exclusion rule covers.
 
 - **Co-supply peer lane — S1+S2 LANDED 2026-11-08**
   (`co_supply_peer_lane.md`; parent: archive/graph/algorithms_adoption_sweep.md S3 verdict). S1: `helpers/graph/co_supply.py` + `make co-supply-peers`
@@ -745,8 +765,14 @@ Open items below keep their revisit triggers inline; executed work is compressed
      per order → e-means/k-means; ARI vs sector taxonomy as QA target;
      `--orders reducible` default per item 2 above; persists
      `spectral_community_order<N>`). ARI ≈ 0 at every representative
-     order (max 0.0418 at order 101) — the named entity-clustering ask
-     remains open.
+     order (max 0.0418 at order 101). **Null-signal CLOSED 2026-11-29:**
+     that is a taxonomy-blind QA instrument, not taxonomy rediscovery —
+     `make hyper-spectral-check` pins the live band (`--max-ari 0.15`)
+     and `tests/test_hyper_spectral_cluster.py` proves the instrument can
+     still recover aligned (sector ARI >0.5) and crossing (theme ARI
+     >0.95, sector ARI <0.1) structure on a hermetic grid. The ask that
+     stays open is an entity-clustering CONSUMER with its own gate, not
+     a spectral→sector mapping (see item 6 below).
   4. **s-walk shortest paths** (`calc_HO_shortest_paths` et al.) —
      still gated: first UI/API path-explanation ask that traverses
      hyperedges. Directed B/F-hyperpath (Gallo) remains out of HGX;
@@ -775,6 +801,32 @@ Open items below keep their revisit triggers inline; executed work is compressed
      variant; needs the sklearn install from lane 6's correction to run).
      With `allow_giant=True` the size-850 country edge collapses HyMMSBM
      to one block (894/919 nodes). Signal: `archive/database/market_cap_f1_hypergated.md` §3.2 S5 (deferred #480).
+     **Gate DEFINED 2026-11-29 (entity-clustering / community lanes;
+     no lane wired by this definition):** measurement protocol, not a
+     production change. Before wiring any of HySC/HypergraphMT/
+     core_periphery/hyperlink_communities as an entity-clustering
+     consumer, all three must hold: (G1) seeded planted-hypergraph
+     positive control via `helpers/bench/hyper_community_probe.py` —
+     ARI vs planted truth ≥0.60 at the 12,023-incidence scale (banked:
+     bipartite louvain 0.694 PASSES, Hy-MMSBM 0.177 FAILS and stays
+     QA-only); (G2) live second-opinion ARI ≥0.15 between the candidate
+     and the incumbent `bipartite_louvain_community`
+     (`helpers/graph/bipartite_communities.py:33`, Wall 4 S3), over a
+     common node set on `DEFAULT_SOURCES=sector,theme,industry,
+     sub_sector` with `_exclude_degenerate(max_frac=0.25)` applied
+     identically and no `allow_giant` arm (giant-collapse case above
+     stays excluded until a giant arm is defined) — calibration: live
+     spectral-vs-sector null ≤0.0418 and semantic-vs-hy-MMSBM floor
+     0.053 (`doc/local/engineering/emeans_algorithm.md:185`), so
+     ARI <0.05 = null/no-go, 0.05–0.15 = inconclusive (second seed or
+     family, re-measure), ≥0.15 = second opinion; (G3) seed stability
+     42→43 ARI ≥0.80 with block count within ±25% of the incumbent —
+     a giant edge collapsing a fit to one block is a no-go for that
+     family. Sector-taxonomy ARI is NOT part of the gate: crossing
+     structure can be real while taxonomy-blind (hermetic theme ARI
+     1.0 vs sector −0.0604 in `tests/test_hyper_spectral_cluster.py`).
+     These close the S5 "gate metric undefined" blocker; the named
+     consumer still has to appear before any lane is wired.
 
 - **Convo gemma embedder upgrade** (deferred #442,
   `archive/tooling/convo_gemma_adoption.md`). S0 bank + hardened verdict
@@ -1037,7 +1089,14 @@ Open items below keep their revisit triggers inline; executed work is compressed
   business intents on 2026-11-11 — NL text, shape, params and a pin each); what
   remains open from it is the NL front door runtime (a question router over the
   bank) and the certified SQL attribute layer behind it, not the
-  `term→table/column/filter/grain` mapping); the ownership side of the bank
+  `term→table/column/filter/grain` mapping); **NL front door SHIPPED
+  2026-11-29**: `helpers/misc/answerability_router.py` (make
+  `answerability-router ARGS="<question>"`) routes NL text to the bank by
+  exact/fuzzy token match with an explicit ambiguity guard, then answers
+  through the ontology eval gate (or the probe's read-only SQL runner) and
+  reports id/intent/pin/status — 12 targeted tests green; it certifies
+  only bank entries and never invents SQL, so the generic certified SQL
+  attribute layer behind arbitrary NL remains the open half); the ownership side of the bank
   is now backed too — completed.md #507 (2026-11-12, RPT attribution: the
   filer-subject defect that rooted Reliance at Reliance Lithium Werks B.V is
   fixed, `uparent-reliance-industries` landed in frozen v8 as self-root,

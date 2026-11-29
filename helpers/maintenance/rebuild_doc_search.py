@@ -149,7 +149,7 @@ DOC_EMBEDDER_ENV = "DOC_EMBEDDER"
 _H2 = "## "
 
 
-def connect_doc_db(db_path: Path | str | None = None):
+def connect_doc_db(db_path: Path | str | None = None, *, read_only: bool = False):
     """Open (creating if needed) the doc_search sidecar.
 
     Path suffix decides the engine: ``.duckdb`` → a DuckDB-native store
@@ -157,9 +157,19 @@ def connect_doc_db(db_path: Path | str | None = None):
     else → the house SQLite connection helper (standard pragmas: Row
     factory, WAL, busy_timeout — so concurrent app.py readers never
     collide with a maint rebuild).
+
+    ``read_only=True`` is for the query/serve paths (doc_query CLI, app
+    handler): it never creates the index and never takes a write lock —
+    hermeticity tier A (2026-11-29): a search must not open the live
+    index write-capable. The caller guards existence (app.py checks
+    ``DOC_DB.exists()``; run_query_cli checks when
+    ``connect_read_only`` is set). A live rebuild (read-write holder)
+    blocks a read-only DuckDB open by config — callers degrade (the app
+    falls back to the filesystem scan) rather than queue behind it.
     """
     path = Path(db_path) if db_path is not None else DOC_DB
-    path.parent.mkdir(parents=True, exist_ok=True)
+    if not read_only:
+        path.parent.mkdir(parents=True, exist_ok=True)
     if path.suffix.lower() == ".duckdb":
         from helpers.core.duckdb_shared import memory_cap_config
         from helpers.misc.duckdb_lock import (
@@ -170,12 +180,12 @@ def connect_doc_db(db_path: Path | str | None = None):
         # Queue behind a live holder (rebuild/apply in flight) instead of
         # asserting — query CLIs share this opener with the rebuild paths.
         return connect_with_lock_retry(
-            lambda: duckdb.connect(str(path), **memory_cap_config()),
+            lambda: duckdb.connect(str(path), read_only=read_only, **memory_cap_config()),
             delays=_EXTENDED_RETRY_DELAYS_S,
         )
     from helpers.core.db import connect as _db_connect
 
-    return _db_connect(path)
+    return _db_connect(path, read_only=read_only)
 
 
 def _iter_doc_files(root: Path | None = None):

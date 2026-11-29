@@ -106,7 +106,7 @@ class TestPromoteSidecarsValidation:
             monkeypatch.setattr("helpers.graph.extract_relations.RELATIONS_DIR", Path(tmp))
             from helpers.core.db import connect
 
-            conn = connect()
+            conn = connect(read_only=True)  # dry-run promote only reads; hermeticity Tier A
             try:
                 promoted, skipped = promote_relation_sidecars(conn, dry_run=True)
             finally:
@@ -121,7 +121,7 @@ class TestPromoteSidecarsValidation:
             monkeypatch.setattr("helpers.graph.extract_relations.RELATIONS_DIR", Path(tmp))
             from helpers.core.db import connect
 
-            conn = connect()
+            conn = connect(read_only=True)  # dry-run promote only reads; hermeticity Tier A
             try:
                 promoted, skipped = promote_relation_sidecars(conn, dry_run=True)
             finally:
@@ -136,7 +136,7 @@ class TestPromoteSidecarsValidation:
             monkeypatch.setattr("helpers.graph.extract_relations.RELATIONS_DIR", Path(tmp))
             from helpers.core.db import connect
 
-            conn = connect()
+            conn = connect(read_only=True)  # dry-run promote only reads; hermeticity Tier A
             try:
                 promoted, skipped = promote_relation_sidecars(conn, dry_run=True)
             finally:
@@ -151,7 +151,7 @@ class TestPromoteSidecarsValidation:
 
             from helpers.core.db import connect
 
-            conn = connect()
+            conn = connect(read_only=True)  # dry-run promote only reads; hermeticity Tier A
             try:
                 promoted, skipped = promote_relation_sidecars(conn, dry_run=True)
             finally:
@@ -205,7 +205,7 @@ class TestPromoteSidecarsEmission:
 
             from helpers.core.db import connect
 
-            conn = connect()
+            conn = connect(read_only=True)  # dry-run promote only reads; hermeticity Tier A
             try:
                 with mock.patch("helpers.graph.extract_relations.apply_edges", fake_apply_edges):
                     promote_relation_sidecars(conn, dry_run=True)
@@ -257,7 +257,7 @@ class TestPromoteSidecarsEmission:
 
             from helpers.core.db import connect
 
-            conn = connect()
+            conn = connect(read_only=True)  # dry-run promote only reads; hermeticity Tier A
             try:
                 with mock.patch("helpers.graph.extract_relations.apply_edges", fake_apply_edges):
                     promote_relation_sidecars(conn, dry_run=True)
@@ -292,7 +292,7 @@ class TestPromoteSidecarsEmission:
 
             from helpers.core.db import connect
 
-            conn = connect()
+            conn = connect(read_only=True)  # dry-run promote only reads; hermeticity Tier A
             try:
                 with mock.patch("helpers.graph.extract_relations.apply_edges", fake_apply_edges):
                     promoted, skipped = promote_relation_sidecars(conn, dry_run=True)
