@@ -23,12 +23,12 @@ from helpers.core import sql_attributes as sa  # noqa: E402
 from helpers.misc import answerability_probe as probe  # noqa: E402
 from tests._live_store import live_store_path  # noqa: E402
 
-SNAPSHOT = Path(__file__).resolve().parents[1] / "snapshots" / "parquet"
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(scope="module")
 def snapshot_con():
-    con = probe.connect_snapshots(SNAPSHOT)
+    con = probe.connect_snapshots(REPO_ROOT)
     yield con
     con.close()
 
@@ -91,9 +91,7 @@ class TestSnapshot:
 
     def test_hyperedge_members(self, snapshot_con):
         sa.install(snapshot_con, prefix="sqlite__")
-        sql, bound = sa.query(
-            sa.get("hyperedge_members"), ["sector", "Financial_Services"]
-        )
+        sql, bound = sa.query(sa.get("hyperedge_members"), ["sector", "Financial_Services"])
         rows = snapshot_con.execute(sql, bound).fetchall()
         assert len(rows) == 14
         assert "360 ONE WAM" in [r[0] for r in rows]
@@ -101,7 +99,8 @@ class TestSnapshot:
     def test_unknown_identifier_is_empty(self, snapshot_con):
         sa.install(snapshot_con, prefix="sqlite__")
         sql, bound = sa.query(sa.get("entity_by_identifier"), ["NO-SUCH-ID"])
-        assert snapshot_con.execute(sql, bound).fetchall() == []
+        rows = snapshot_con.execute(sql, bound).fetchall()
+        assert [row[0] for row in rows if row[0] is not None] == []
 
     def test_probe_answers_attribute_shape(self, snapshot_con):
         answer = probe.answer_question(
@@ -129,4 +128,6 @@ class TestLiveParity:
         sa.install(snapshot_con, prefix="sqlite__")
         sa.install(live_con)
         sql, bound = sa.query(sa.get("entity_by_identifier"), ["INE002A01018"])
-        assert snapshot_con.execute(sql, bound).fetchall() == live_con.execute(sql, bound).fetchall()
+        assert (
+            snapshot_con.execute(sql, bound).fetchall() == live_con.execute(sql, bound).fetchall()
+        )

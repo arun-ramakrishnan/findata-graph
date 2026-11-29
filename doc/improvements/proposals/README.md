@@ -38,14 +38,24 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
-- *(filed 2026-11-29)* — `nl_to_sql_certified_attributes.md` (S1 persist the
-  answerability coverage artifact under `outputs/`, S2 certified SQL attribute
-  registry over existing views, S3 bank expansion behind `draft: true` + operator
-  attestation, S4 semantic term catalog; S1/S2 in progress).
+- *(none)*
 
 ## Archived proposals
 
-- *(archived 2026-11-29)* — `wall_time_reclaim_fa2_n1_pytest.md` (tooling/, filed +
+- *(archived 2026-11-29)* — `nl_to_sql_certified_attributes` (tooling/, filed +
+  executed 2026-11-29, completed.md #582 — S1 persisted coverage artifact
+  (`--out/--out-json`, make `answerability-coverage` → `outputs/answerability_coverage.md` + `.json`),
+  S2 certified SQL attribute registry (`helpers/core/sql_attributes.py`, 10 read-only
+  DuckDB macros installed TEMP on the read-only snapshot connection; new `attribute`
+  bank shape through probe/parity/router), S3 draft gate (`draft: true` +
+  operator attestation; entry attested same day → bank 50 entries, 0 drafts),
+  S4 semantic term catalog (`helpers/core/nl_term_catalog.py`, 35 terms,
+  `doc/reference/nl_term_catalog.md`, operator rulings R1–R4 recorded);
+  side fix: `helpers/graph/metapath.py` optional `con=` reuse so
+  `make derive-relational-insights APPLY=1` runs under DuckDB's single-config
+  connection rule — 4 stale cohorts refreshed, snapshots re-exported, pin re-pinned).
+
+- *(archived 2026-11-29)* — `wall_time_reclaim_fa2_n1_pytest` (tooling/, filed +
   executed 2026-11-29, completed.md #581 — wall-time reclaim: fused AVX2 FA2
   layout kernel `fa2_repulsion_force` (83.9 s → 7.7 s = 10.9×, geometry-parity
   contract, `LAYOUT_RUST=auto|on|off`, engine `fa2-anchored-rust`),

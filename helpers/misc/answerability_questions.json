@@ -625,9 +625,9 @@
         "sql": "SELECT COUNT(*) AS n FROM sqlite__hidden_connections"
       },
       "expected": [
-        "41328"
+        "41324"
       ],
-      "note": "re-pinned 2026-11-11 after the ruled rpt_attribution replay (proposal archive/graph/rpt_attribution_filer_resolution_and_group_family.md): filer-subject artifacts corrected under entity-relative attribution re-pinned 2026-11-12 after the name-dedup fold (#508-era derived rebuild); re-pinned 2026-11-17 after gate arc re-derivation (the 2026-11-16 name-dedup fold edited hidden_connections directly — it carries no FK — leaving 41,319 vs the derived 41,328)"
+      "note": "re-pinned 2026-11-11 after the ruled rpt_attribution replay (proposal archive/graph/rpt_attribution_filer_resolution_and_group_family.md): filer-subject artifacts corrected under entity-relative attribution re-pinned 2026-11-12 after the name-dedup fold (#508-era derived rebuild); re-pinned 2026-11-17 after gate arc re-derivation (the 2026-11-16 name-dedup fold edited hidden_connections directly — it carries no FK — leaving 41,319 vs the derived 41,328); re-pinned 2026-11-29 by operator ruling (session m02022) after the derive-relational-insights refresh closed the 4 stale cohort fingerprints — honest derived-table refresh 41,328 -> 41,324 on the current edge base, snapshot re-exported in the same cycle so live == snapshot == pin"
     },
     {
       "id": "bank-sql-insight-overlap-20microns",
@@ -748,6 +748,22 @@
         "Samayat Services LLP",
         "Sun Life Financial"
       ]
+    },
+    {
+      "id": "bank-draft-control-ultimate-parent-reliance",
+      "question": "Who is the ultimate parent of Reliance Industries?",
+      "intent": "control",
+      "shape": "attribute",
+      "params": {
+        "attribute": "ultimate_parent_of",
+        "args": [
+          "Reliance Industries"
+        ]
+      },
+      "expected": [
+        "Reliance Industries"
+      ],
+      "note": "Attested 2026-11-29: live attribute answer matches pin (operator action §7.1)"
     }
   ]
 }

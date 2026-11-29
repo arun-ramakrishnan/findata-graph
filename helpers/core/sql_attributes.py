@@ -174,9 +174,7 @@ def get(name: str) -> Attribute:
         raise KeyError(f"unknown SQL attribute {name!r} (known: {sorted(_BY_NAME)})") from None
 
 
-def install(
-    con: duckdb.DuckDBPyConnection, *, prefix: str = "", temp: bool = True
-) -> list[str]:
+def install(con: duckdb.DuckDBPyConnection, *, prefix: str = "", temp: bool = True) -> list[str]:
     """Install every attribute on ``con``; returns the installed signatures.
 
     ``prefix`` is the store's table prefix: ``""`` for the live store,
@@ -193,8 +191,7 @@ def install(
         else:
             definition = f"({attr.render(prefix)})"
         sql = (
-            f"CREATE OR REPLACE {scope}MACRO {attr.name}({', '.join(attr.params)}) "
-            f"AS {definition}"
+            f"CREATE OR REPLACE {scope}MACRO {attr.name}({', '.join(attr.params)}) AS {definition}"
         )
         con.execute(sql)  # noqa: S608  # name/params/body are module constants
         installed.append(attr.signature)
@@ -212,10 +209,8 @@ def describe() -> str:
 def query(attr: Attribute, args: list[Any]) -> tuple[str, list[Any]]:
     """Build the SELECT for one attribute call (params are bound, not spliced)."""
     if len(args) != len(attr.params):
-        raise ValueError(
-            f"{attr.name} takes {len(attr.params)} argument(s), got {len(args)}"
-        )
+        raise ValueError(f"{attr.name} takes {len(attr.params)} argument(s), got {len(args)}")
     placeholders = ", ".join("?" for _ in attr.params)
     if attr.kind == TABLE:
-        return f"SELECT * FROM {attr.name}({placeholders})", list(args)
-    return f"SELECT {attr.name}({placeholders})", list(args)
+        return f"SELECT * FROM {attr.name}({placeholders})", list(args)  # noqa: S608  # name is a module constant
+    return f"SELECT {attr.name}({placeholders})", list(args)  # noqa: S608  # name is a module constant

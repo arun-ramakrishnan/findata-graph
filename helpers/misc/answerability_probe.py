@@ -60,14 +60,17 @@ import re
 import sqlite3
 import sys
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
+
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # noqa: E402
 
 import duckdb  # noqa: E402
 
 from helpers.core import jsonio  # noqa: E402
+from helpers.core.sql_attributes import Attribute, SCALAR as SA_SCALAR  # noqa: E402
 from helpers.maintenance.analytics.query import connect_snapshots  # noqa: E402
 
 DEFAULT_QUESTIONS = Path(__file__).resolve().parent / "ontology_questions.json"
@@ -81,6 +84,7 @@ STATUS_NEGATIVE = "negative"
 STATUS_EMPTY = "empty"
 STATUS_DRIFTED = "drifted"
 STATUS_ERRORED = "errored"
+STATUS_DRAFT = "draft"
 
 STATUSES = (
     STATUS_ANSWERED,
@@ -88,6 +92,7 @@ STATUSES = (
     STATUS_EMPTY,
     STATUS_DRIFTED,
     STATUS_ERRORED,
+    STATUS_DRAFT,
 )
 
 # Statuses that make the probe exit non-zero for --fail-on a single status.
@@ -97,7 +102,8 @@ _FAILURE_SETS: dict[str, frozenset[str]] = {
     STATUS_DRIFTED: frozenset({STATUS_DRIFTED}),
     STATUS_EMPTY: frozenset({STATUS_EMPTY}),
     STATUS_ERRORED: frozenset({STATUS_ERRORED}),
-    "any": frozenset({STATUS_DRIFTED, STATUS_EMPTY, STATUS_ERRORED}),
+    STATUS_DRAFT: frozenset({STATUS_DRAFT}),
+    "any": frozenset({STATUS_DRIFTED, STATUS_EMPTY, STATUS_ERRORED, STATUS_DRAFT}),
     "none": frozenset(),
 }
 
@@ -406,13 +412,8 @@ def _answer_metric_value(con: duckdb.DuckDBPyConnection, params: dict) -> list[s
     return sorted({str(r[0]) for r in rows if r[0] is not None})
 
 
-def _answer_attribute(con: duckdb.DuckDBPyConnection, params: dict) -> list[str]:
-    """Answer through a certified SQL attribute (``helpers/core/sql_attributes``).
-
-    The bank entry names the attribute and its arguments; the body lives in
-    the registry, so the same question can move between snapshot and live
-    stores without copying SQL. Arguments are bound, never spliced.
-    """
+def _attribute_call(params: dict) -> tuple[Attribute, list[Any]]:
+    """Shared validation for an attribute call on either store."""
     from helpers.core import sql_attributes
 
     name = params.get("attribute")
@@ -425,12 +426,44 @@ def _answer_attribute(con: duckdb.DuckDBPyConnection, params: dict) -> list[str]
         attr = sql_attributes.get(name)
     except KeyError as exc:
         raise ProbeError(str(exc)) from None
-    sql_attributes.install(con, prefix="sqlite__")
-    sql, bound = sql_attributes.query(attr, args)
-    rows = con.execute(sql, bound).fetchall()
-    if attr.kind == sql_attributes.SCALAR:
+    return attr, list(args)
+
+
+def _attribute_rows(attr: Attribute, rows: list[tuple]) -> list[str]:
+    """Stringify one attribute result set like every other probe shape."""
+    if attr.kind == SA_SCALAR:
         return [str(row[0]) for row in rows if row and row[0] is not None]
     return [" | ".join("" if cell is None else str(cell) for cell in row) for row in rows]
+
+
+def _answer_attribute(con: duckdb.DuckDBPyConnection, params: dict) -> list[str]:
+    """Answer through a certified SQL attribute (``helpers/core/sql_attributes``).
+
+    The bank entry names the attribute and its arguments; the body lives in
+    the registry, so the same question can move between snapshot and live
+    stores without copying SQL. Arguments are bound, never spliced.
+    """
+    from helpers.core import sql_attributes
+
+    attr, args = _attribute_call(params)
+    sql_attributes.install(con, prefix="sqlite__")
+    sql, bound = sql_attributes.query(attr, args)
+    return _attribute_rows(attr, con.execute(sql, bound).fetchall())
+
+
+def _answer_attribute_live(conn: Any, params: dict) -> list[str]:
+    """Live-side twin: same registry, no ``sqlite__`` prefix (bare tables).
+
+    The eval gate has no ``attribute`` shape, so the parity path answers it
+    here — the shape is defined by its certified attribute body on both
+    sides, not by a second implementation in the gate.
+    """
+    from helpers.core import sql_attributes
+
+    attr, args = _attribute_call(params)
+    sql_attributes.install(conn)
+    sql, bound = sql_attributes.query(attr, args)
+    return _attribute_rows(attr, conn.execute(sql, bound).fetchall())
 
 
 _SHAPES = {
@@ -484,7 +517,7 @@ def probe_question(con: duckdb.DuckDBPyConnection, question: dict) -> dict:
         "question": question.get("question"),
         "intent": question.get("intent") or default_intent,
         "capability": question.get("capability") or default_capability,
-        "status": STATUS_ERRORED,
+        "status": STATUS_DRAFT if question.get("draft") else STATUS_ERRORED,
         "rows": 0,
         "sample": [],
         "pinned": "expected" in question,
@@ -495,6 +528,9 @@ def probe_question(con: duckdb.DuckDBPyConnection, question: dict) -> dict:
         "added_n": 0,
         "error": None,
     }
+    if question.get("draft"):
+        record["error"] = "draft: operator has not attested this question's pin"
+        return record
     try:
         answer = answer_question(con, question)
     except (ProbeError, duckdb.Error) as exc:
@@ -717,15 +753,28 @@ def check_parity(
         bank_path = Path(bank_path)
         if bank_path.is_file():
             questions.extend(_load_questions(bank_path)["questions"])
-    live = connect_live()
+    live = connect_live(read_only=True)  # parity only reads; keeps hermeticity-watch Tier A quiet
     snapshot = connect_snapshots(repo_root)
     mismatches: list[dict] = []
     try:
         for q in questions:
             try:
+                if q.get("draft"):
+                    mismatches.append(
+                        {
+                            "id": q["id"],
+                            "side": "live",
+                            "error": "draft: operator has not attested this question's pin",
+                        }
+                    )
+                    continue
                 if q.get("shape") == "sql":
                     live_answer = sorted(
                         set(map(str, _answer_sql_live(live, q.get("params") or {})))
+                    )
+                elif q.get("shape") == "attribute":
+                    live_answer = sorted(
+                        set(map(str, _answer_attribute_live(live, q.get("params") or {})))
                     )
                 else:
                     live_answer = sorted(set(map(str, answer_live(live, q))))
@@ -780,13 +829,13 @@ def _render_report(report: dict) -> str:
         for cohort in stale:
             lines.append(f"  {cohort['table']:<22} [{cohort['reason']}]  {cohort['message']}")
     lines.append("")
-    cols = ("answered", "negative", "drifted", "empty", "errored")
+    cols = ("answered", "negative", "drifted", "empty", "errored", "draft")
     header = f"{'intent':<14}" + "".join(f"{c:>10}" for c in cols)
     lines.append(header)
     for intent, counts in report["by_intent"].items():
         row = f"{intent:<14}" + "".join(f"{counts.get(c, 0):>10}" for c in cols)
         lines.append(row)
-    for status in (STATUS_ERRORED, STATUS_DRIFTED, STATUS_EMPTY):
+    for status in (STATUS_ERRORED, STATUS_DRIFTED, STATUS_EMPTY, STATUS_DRAFT):
         rows = [r for r in report["records"] if r["status"] == status]
         if not rows:
             continue
@@ -823,7 +872,7 @@ def _print_report(report: dict) -> None:
 
 def _coverage_header(report: dict) -> str:
     """Provenance block for the persisted markdown artifact."""
-    generated = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    generated = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     totals = report["totals"]
     records = report.get("records") or []
     frozen = sum(1 for r in records if r.get("set", "frozen") == "frozen")

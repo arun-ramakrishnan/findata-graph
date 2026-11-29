@@ -158,7 +158,7 @@ def _closure(subject: str, parents: dict[str, list[tuple[str, str]]]) -> tuple[l
 def derive_ultimate_parent(
     conn: sqlite3.Connection, *, now: str, db_path: str | Path | None = None
 ) -> list[tuple]:
-    parents = ownership_parents(db_path or DEFAULT_DB_PATH)
+    parents = ownership_parents(db_path or DEFAULT_DB_PATH, con=conn)
     coalition: dict[str, float] = {}
     for holder, target, props_json in conn.execute(
         "SELECT source, target, properties FROM graph_edges WHERE edge_type='invested_in'"

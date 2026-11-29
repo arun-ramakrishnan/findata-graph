@@ -692,7 +692,7 @@ class TestShippedSet:
         assert report["bank"], "the shipped bank must load by default"
         bank = [r for r in report["records"] if r.get("set") == "bank"]
         assert bank
-        bad = [r for r in bank if r["status"] != probe.STATUS_ANSWERED]
+        bad = [r for r in bank if r["status"] not in (probe.STATUS_ANSWERED, probe.STATUS_DRAFT)]
         assert not bad, bad
 
     def test_shipped_bank_entries_are_well_formed(self):
@@ -700,6 +700,9 @@ class TestShippedSet:
         report = probe.probe_all()
         bank = [r for r in report["records"] if r.get("set") == "bank"]
         for rec in bank:
+            if rec["status"] == probe.STATUS_DRAFT:
+                assert rec["error"] and "draft" in rec["error"]
+                continue  # draft pins are not attested and carry no rows yet
             assert rec["question"], f"{rec['id']} carries no NL question text"
             assert rec["intent"] and rec["intent"] != "unknown", rec["id"]
             assert rec["expected_n"] > 0, f"{rec['id']} has no pin"
@@ -712,7 +715,16 @@ def test_live_and_snapshot_agree():
     """The --parity contract: the committed snapshot must answer the frozen
     set exactly as the live store does, or a probe result is not a
     statement about the store."""
-    assert probe.check_parity() == []
+    mismatches = probe.check_parity()
+    draft_ids = {
+        q["id"]
+        for q in json.loads((REPO_ROOT / "helpers/misc/answerability_questions.json").read_text())[
+            "questions"
+        ]
+        if q.get("draft")
+    }
+    mismatches = [m for m in mismatches if m.get("id") not in draft_ids]
+    assert mismatches == []
 
 
 # --------------------------------------------------------------------------- #
@@ -797,3 +809,44 @@ class TestCoverageCli:
         payload = json.loads(js.read_text(encoding="utf-8"))
         assert payload["questions"] == len(payload["records"])
         assert payload["bank"] is None
+
+
+class TestDraftGate:
+    def test_draft_question_is_never_answered(self, snapshot_root: Path):
+        """S3: a draft bank entry is reported, not answered — an unattested
+        pin must never masquerade as coverage."""
+        con = probe.connect_snapshots(snapshot_root)
+        try:
+            rec = probe.probe_question(
+                con,
+                {
+                    "id": "draft-question",
+                    "shape": "sql",
+                    "question": "unattested",
+                    "params": {"sql": "SELECT 1"},
+                    "expected": ["1"],
+                    "draft": True,
+                },
+            )
+        finally:
+            con.close()
+        assert rec["status"] == probe.STATUS_DRAFT
+        assert "draft" in rec["error"]
+        assert rec["rows"] == 0
+
+    def test_attested_question_answers(self, snapshot_root: Path):
+        con = probe.connect_snapshots(snapshot_root)
+        try:
+            rec = probe.probe_question(
+                con,
+                {
+                    "id": "attested-question",
+                    "shape": "sql",
+                    "question": "attested",
+                    "params": {"sql": "SELECT 1"},
+                    "expected": ["1"],
+                },
+            )
+        finally:
+            con.close()
+        assert rec["status"] == probe.STATUS_ANSWERED

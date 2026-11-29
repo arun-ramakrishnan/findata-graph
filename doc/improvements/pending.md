@@ -1095,8 +1095,12 @@ Open items below keep their revisit triggers inline; executed work is compressed
   exact/fuzzy token match with an explicit ambiguity guard, then answers
   through the ontology eval gate (or the probe's read-only SQL runner) and
   reports id/intent/pin/status — 12 targeted tests green; it certifies
-  only bank entries and never invents SQL, so the generic certified SQL
-  attribute layer behind arbitrary NL remains the open half); the ownership side of the bank
+  only bank entries and never invents SQL; the certified SQL attribute
+  layer behind it SHIPPED 2026-11-29 too (completed.md #582: 10 read-only
+  DuckDB macros in `helpers/core/sql_attributes.py`, new `attribute` bank
+  shape, semantic term catalog `helpers/core/nl_term_catalog.py`), so what
+  remains open is only arbitrary-NL SQL generation, deliberately out of
+  scope); the ownership side of the bank
   is now backed too — completed.md #507 (2026-11-12, RPT attribution: the
   filer-subject defect that rooted Reliance at Reliance Lithium Werks B.V is
   fixed, `uparent-reliance-industries` landed in frozen v8 as self-root,

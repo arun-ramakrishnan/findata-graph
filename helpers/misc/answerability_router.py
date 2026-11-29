@@ -35,8 +35,9 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:  # noqa: E402
@@ -204,6 +205,11 @@ def answer(
             "grain": entry.get("grain"),
         }
     )
+    if entry.get("draft"):
+        result["status"] = "draft"
+        result["reason"] = "draft: operator has not attested this question's pin"
+        result["answer"] = []
+        return result
     owns_conn = conn is None
     if owns_conn:
         from helpers.core.db import connect  # noqa: PLC0415
@@ -218,6 +224,12 @@ def answer(
             )
 
             rows = _answer_sql_live(conn, entry.get("params") or {})
+        elif entry.get("shape") == "attribute":
+            from helpers.misc.answerability_probe import (  # noqa: PLC0415
+                _answer_attribute_live,
+            )
+
+            rows = _answer_attribute_live(conn, entry.get("params") or {})
         else:
             from helpers.misc.ontology_eval_gate import (  # noqa: PLC0415
                 answer_question as answer_live,

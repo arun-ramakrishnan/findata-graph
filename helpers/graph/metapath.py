@@ -169,15 +169,25 @@ def clear_cache() -> None:
     _HYPER_CACHE.clear()
 
 
-def _live_generation(db_path: str | Path) -> str | None:
-    con = _db_connect(db_path, read_only=True, row_factory=None)
+def _live_generation(db_path: str | Path, con=None) -> str | None:
+    """Read the store's generation stamp, reusing ``con`` when supplied.
+
+    Callers that already own a connection to the store (the derive lane holds
+    a read-write one while it calls ``ownership_parents``) MUST pass it here:
+    DuckDB refuses a second read-only connection to a file that is open
+    read-write in the same process.
+    """
+    owned = con is None
+    if owned:
+        con = _db_connect(db_path, read_only=True, row_factory=None)
     try:
         row = con.execute("SELECT value FROM db_meta WHERE key='generation'").fetchone()
         return None if row is None else str(row[0])
     except Exception:  # noqa: BLE001  # no db_meta / pre-migration store
         return None
     finally:
-        con.close()
+        if owned:
+            con.close()
 
 
 def _properties_column(con) -> str:
@@ -185,23 +195,8 @@ def _properties_column(con) -> str:
     return "properties" if "properties" in cols else "properties_json"
 
 
-def _build_adjacency(db_path: str | Path) -> _Adjacency:
-    adj = _Adjacency()
-    con = _db_connect(db_path, read_only=True, row_factory=None)
-    try:
-        prop_col = _properties_column(con)
-        rows = con.execute(
-            f"SELECT source, target, edge_type, source_ref, {prop_col} "  # noqa: S608
-            "FROM graph_edges"
-        ).fetchall()
-        # S5 (co_mentioned_in retirement): the attention family projects its
-        # connectivity from the canonical edition hyperedge family — read
-        # INSIDE the try (the connection closes in the finally below).
-        from helpers.graph.derive_co_mentions import project_co_mention_pairs  # noqa: PLC0415
-
-        comention_pairs = project_co_mention_pairs(con)
-    finally:
-        con.close()
+def _classify_edges(adj: _Adjacency, rows: list, comention_pairs: list) -> None:
+    """Fold fetched edge rows + co-mention pairs into the adjacency families."""
     for src, dst, etype, ref, props in rows:
         if etype == "subsidiary_of":
             if _trust_ownership_edge(ref, props):
@@ -223,15 +218,38 @@ def _build_adjacency(db_path: str | Path) -> _Adjacency:
                 adj._add_any(src, dst, etype)
     for a, b, _w in comention_pairs:
         adj.add_undirected("attention", a, b, "co_mentioned_in")
+
+
+def _build_adjacency(db_path: str | Path, con=None) -> _Adjacency:
+    adj = _Adjacency()
+    owned = con is None
+    if owned:
+        con = _db_connect(db_path, read_only=True, row_factory=None)
+    try:
+        prop_col = _properties_column(con)
+        rows = con.execute(
+            f"SELECT source, target, edge_type, source_ref, {prop_col} "  # noqa: S608
+            "FROM graph_edges"
+        ).fetchall()
+        # S5 (co_mentioned_in retirement): the attention family projects its
+        # connectivity from the canonical edition hyperedge family — read
+        # INSIDE the try (a connection we opened closes in the finally below).
+        from helpers.graph.derive_co_mentions import project_co_mention_pairs  # noqa: PLC0415
+
+        comention_pairs = project_co_mention_pairs(con)
+    finally:
+        if owned:
+            con.close()
+    _classify_edges(adj, rows, comention_pairs)
     return adj
 
 
-def _adjacency(db_path: str | Path) -> _Adjacency:
-    gen = _live_generation(db_path)
+def _adjacency(db_path: str | Path, con=None) -> _Adjacency:
+    gen = _live_generation(db_path, con=con)
     key = (str(db_path), gen)
     hit = _CACHE.get(key)
     if hit is None:
-        hit = _build_adjacency(db_path)
+        hit = _build_adjacency(db_path, con=con)
         _CACHE.clear()  # single-entry: one live store, tests rebuild per tmp path
         _CACHE[key] = hit
     return hit
@@ -239,6 +257,7 @@ def _adjacency(db_path: str | Path) -> _Adjacency:
 
 def ownership_parents(
     db_path: str | Path = DB_PATH,
+    con=None,
 ) -> dict[str, list[tuple[str, str]]]:
     """Trusted ownership parent map — child → [(parent, edge_type)].
 
@@ -246,8 +265,12 @@ def ownership_parents(
     ``connect(semantics='ownership')`` walks, exposed for derive lanes
     (graph_relational_depth R3 ``ultimate_parent`` closure) so closure
     and path search share ONE trust filter and cannot drift.
+
+    ``con`` lets a caller that already owns a connection to the store (the
+    derive lane's read-write connection) hand it in, so no second —
+    config-mismatched — connection is opened to the same DuckDB file.
     """
-    return _adjacency(db_path).out["ownership"]
+    return _adjacency(db_path, con=con).out["ownership"]
 
 
 # --------------------------------------------------------------------------- #

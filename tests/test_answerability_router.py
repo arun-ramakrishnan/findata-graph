@@ -135,3 +135,25 @@ def test_live_bank_loads_and_routes():
 @pytest.mark.parametrize("text", ["", "   ", "???"])
 def test_empty_question_is_unresolved(text):
     assert route(text, BANK["questions"])["status"] == "unresolved"
+
+
+class TestDraftRouting:
+    def test_draft_entry_is_reported_not_answered(self):
+        doc = {
+            "version": 1,
+            "questions": [
+                {
+                    "id": "draft-entry",
+                    "question": "Who is the ultimate parent of Reliance Industries?",
+                    "intent": "control",
+                    "shape": "attribute",
+                    "params": {"attribute": "ultimate_parent_of", "args": ["Reliance Industries"]},
+                    "expected": ["Reliance Industries"],
+                    "draft": True,
+                }
+            ],
+        }
+        result = answer("Who is the ultimate parent of Reliance Industries?", bank=doc)
+        assert result["status"] == "draft"
+        assert "draft" in result["reason"]
+        assert result["answer"] == []

@@ -1521,6 +1521,18 @@ commit, referenced by nothing). Entry numbers point at
   `test_git_search_index` fixture-repo check), advisory `live-invariants`
   `exclusive=True` (176.28 s quiet-box), S6 measure-first parked, S7 parked —
   completed.md #581
+- [`nl_to_sql_certified_attributes.md`](tooling/nl_to_sql_certified_attributes.md) —
+  NL-to-SQL certified attributes: S1 persisted answerability coverage artifact
+  (`--out/--out-json`, make `answerability-coverage` → `outputs/answerability_coverage.md` + `.json`),
+  S2 certified SQL attribute registry (`helpers/core/sql_attributes.py`, 10 read-only
+  DuckDB TEMP macros; new `attribute` bank shape through probe/parity/router),
+  S3 draft gate (`draft: true` + operator attestation; attested same day → bank 50,
+  0 drafts), S4 semantic term catalog (`helpers/core/nl_term_catalog.py`, 35 terms,
+  `doc/reference/nl_term_catalog.md`, operator rulings R1–R4); side fix:
+  `helpers/graph/metapath.py` optional `con=` reuse (DuckDB single-config
+  connection rule) — 4 stale cohorts refreshed, snapshots re-exported,
+  `bank-sql-insight-hidden-count` re-pinned 41328 → 41324 —
+  completed.md #582
 
 ## maintenance/ — Maintenance, backfills, and operational tooling
 
