@@ -17,7 +17,7 @@ last_modified: '2026-09-10'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'
-stale_after: '2027-02-11'
+stale_after: '2027-05-29'
 sources:
 - id: A_Quarter_That_Refuses_To_Behave
   resource: /findata/The_Chatter/A_Quarter_That_Refuses_To_Behave.md
@@ -27,6 +27,10 @@ sources:
   resource: /findata/The_Chatter/Micron_SpaceX_Palantir.md
   title: 'Global Chatter: Micron, SpaceX, Palantir & More'
   last_modified: '2026-08-15'
+- id: SpaceX_Nvidia_Tesla
+  resource: /findata/The_Chatter/SpaceX_Nvidia_Tesla.md
+  title: 'Global Chatter: SpaceX, Nvidia, Tesla, Microsoft, Amazon, Disney, Xiaomi & More'
+  last_modified: '2026-11-30'
 ---
 
 # SpaceX
@@ -165,3 +169,16 @@ Space Exploration Technologies Corp. (SpaceX) develops reusable launch vehicles,
 > — Gwynne Shotwell, President & COO, SpaceX
 
 *Source: The Chatter — Global Chatter: Micron, SpaceX, Palantir & More (Jul 5, 2026)*
+
+## The Chatter — SpaceX Nvidia Tesla
+
+- **Calls removing a high-performing founder-CEO a strategic blunder** — Jensen Huang's value is deep supply-chain relationships and technical leadership; leadership stability matters more to shareholders than reacting to short-term errors.
+- **Admits the midterm political-spending attempt failed** ("I feel pretty foolish") — future capital and management bandwidth stay on company operations rather than donations; "American elections are not just about money."
+- **Keeps a hard civilian/military boundary** — Starlink stays civilian (speed capped at ~80 mph in Ukraine); any offensive action must route through Starshield, with the kill decision in government hands, mitigating geopolitical and legal risk.
+- **Direct-to-Cell V2 launches next year** — roughly 40× V1 bandwidth, 800 MHz spectrum plus compact micro-ground stations; expects telco displacement and demand from "billions of robots communicating at trillions of bits per second."
+- **SpaceX–Tesla merger now more plausible than five years ago** on AI/robotics convergence — orbital compute is "where superintelligence will scale"; no need to merge, but the two "would probably execute better and create more value together," subject to shareholder approval.
+
+> "There is really no one who can replace Jensen. He does the work of several people: he manages the supply chain… he has long-term relationships built over decades… Kicking Michael Jordan off your team during a winning streak does not seem good for shareholders."
+> — Elon Musk, CEO of Tesla & SpaceX
+
+*Source: Global Chatter: SpaceX, Nvidia, Tesla, Microsoft, Amazon, Disney, Xiaomi & More (Nov 27, 2026)*

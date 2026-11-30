@@ -21,6 +21,12 @@ generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'
 stale_after: '2027-04-26'
+last_modified: '2026-11-30'
+sources:
+- id: SpaceX_Nvidia_Tesla
+  resource: /findata/The_Chatter/SpaceX_Nvidia_Tesla.md
+  title: 'Global Chatter: SpaceX, Nvidia, Tesla, Microsoft, Amazon, Disney, Xiaomi & More'
+  last_modified: '2026-11-30'
 ---
 # Xiaomi
 
@@ -83,3 +89,15 @@ _Source: yfinance | Refreshed: 2026-10-28_
 - Investing steadily in robotics for four to five years, with the immediate focus on embodied robots in its own factories for closed-loop use cases; broader commercialization is still distant due to high technical difficulty.
 - Core identity remains smartphones and IoT-connected smart hardware, complemented by laptops, home appliances, and the emerging EV business.
 - Leadership perspective: Lu Weibing, President.
+
+## The Chatter — SpaceX Nvidia Tesla
+
+- **Custom silicon push: three next-generation XRING chips unveiled in August** — the O3 flagship SoC is the first to surpass 5 million points on AnTuTu; XRING D100 is China's first 3nm high-compute intelligent-driving chip (6nm wafer-on-wafer packaging, 1.22 TB/s AI bandwidth).
+- **Embodied robotics in own factories** — robots completed an eight-hour continuous shift in the EV plant with two autonomous self-charging cycles; multi-room task trials underway.
+- **EV + AI segment is now ~a quarter of revenue**: RMB 23.9 billion segment revenue, RMB 22.7 billion from 100,975 EV deliveries; gross margin positive but a segment operating loss of RMB 3.4 billion on continued AI/R&D spend.
+- **Memory is a named 2027 headwind** — DRAM prices keep rising while NAND is only slightly up; management is steering toward premium tiers to protect earnings quality.
+
+> "We renamed our EV segment to 'New Energy Vehicles, AI, and Other New Initiatives.' Segment revenue reached RMB 23.9 billion, comprising RMB 22.7 billion from 100,975 EV deliveries."
+> — Alain Lam, Vice President & CFO
+
+*Source: Global Chatter: SpaceX, Nvidia, Tesla, Microsoft, Amazon, Disney, Xiaomi & More (Nov 27, 2026)*
