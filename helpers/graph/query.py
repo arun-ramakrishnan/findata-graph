@@ -145,7 +145,15 @@ def _current_generation_for_cache(duckdb_path: Path | None = None, *, con=None) 
         for c in (DB_PATH, Path(cand).with_suffix(".db")):
             if c.exists():
                 try:
-                    con = _dbc(str(c))
+                    # read_only (hermeticity_unit_fixture_duckdb_redirect S3,
+                    # 2026-12-01): this lookup only READS one db_meta string,
+                    # but a bare connect() lands write-capable on the live
+                    # research store (db_engine's sibling redirect) — a
+                    # write-lock acquisition on the hot /api/graph/stats and
+                    # centrality/onager cache-key paths, and the exact shape
+                    # hermeticity-watch tier A flags when any non-live test
+                    # reaches here. Read-only open, same generation value.
+                    con = _dbc(str(c), read_only=True)
                     try:
                         row = con.execute(
                             "SELECT value FROM db_meta WHERE key='generation'"

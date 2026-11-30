@@ -49,7 +49,7 @@ from helpers.core.vec_search import knn_similarities  # noqa: E402
 _MOJO_BIN = _REPO_ROOT / "Mojo" / "bin" / "bench_cosine"
 _SCRIPT_DB = _REPO_ROOT / "memory" / "script_search.duckdb"
 _SCRIPT_DB_LEGACY = _REPO_ROOT / "memory" / "script_search.db"
-_RESEARCH_DB = _REPO_ROOT / "memory" / "research.db"
+_NOTE_DB = _REPO_ROOT / "memory" / "note_search.duckdb"
 _SCRATCH_ROOT = Path(os.environ.get("TMPDIR", "/mnt/data/tmp"))
 
 
@@ -165,7 +165,7 @@ def _decode_rows(rows: list[tuple[Any, Any]], source: str) -> tuple[list[str], l
 
 def _load_note_corpus() -> Corpus:
     """Load the BLOB-backed note rows consumed by the app fallback."""
-    conn = connect(_RESEARCH_DB, read_only=True)
+    conn = connect(_NOTE_DB, read_only=True)
     try:
         rows = conn.execute(
             "SELECT file_path, embedding FROM note_search ORDER BY rowid"
@@ -175,7 +175,7 @@ def _load_note_corpus() -> Corpus:
     keys, vectors = _decode_rows(rows, "note_search")
     return Corpus(
         name="note",
-        source="memory/research.db:note_search (BLOB f32)",
+        source="memory/note_search.duckdb:note_search (BLOB f32)",
         keys=keys,
         vectors=vectors,
         matrix=np.ascontiguousarray(np.stack(vectors), dtype=np.float32),
@@ -467,7 +467,7 @@ def _bench_corpus(
 
 def _check_note_production(corpus: Corpus) -> tuple[bool, float]:
     """Validate the production DuckDB note path against the BLOB source."""
-    conn = connect(_RESEARCH_DB, read_only=True)
+    conn = connect(_NOTE_DB, read_only=True)
     try:
         query = corpus.matrix[0].tolist()
         knn_similarities(conn, query, None, corpus.dims)  # warm-up

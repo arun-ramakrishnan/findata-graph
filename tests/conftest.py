@@ -440,6 +440,80 @@ _UNIT_PROJECTED = [(member, sector, "part_of", "seed") for sector, member in _UN
 _UNIT_ALL_EDGES = _UNIT_EDGES + _UNIT_PROJECTED
 
 
+def _generation_redirect(qmod):
+    """Build (bindings, real_fn, fixture_fn) for the unit fixture's
+    generation-lookup redirect (hermeticity_unit_fixture_duckdb_redirect
+    S1, 2026-12-01).
+
+    _current_generation_for_cache() called WITHOUT a con walks
+    (DB_PATH, <cache>.db) and opens the first one that exists through
+    helpers.core.db.connect -> research_store_connect. The 0-byte
+    memory/research.db exists, and the funnel resolves it onto its
+    write-capable memory/research.duckdb sibling — a path the connect
+    mock never sees (it wraps query.connect, not db.connect). That is
+    the hermeticity-watch tier-A FIRE behind
+    test_api_availability_budgets[/api/graph/stats] (advisory 4983: six
+    write-touches, two per request — graph_metrics + onager's
+    _onager_cache_key).
+
+    The fixture function: with a con, the real lookup reads the
+    fixture's own db_meta (the hermetic path the production docstring
+    documents); without one there is no fixture store to key on, so the
+    generation is unknown (None) — the autouse _clear_graph_query_cache
+    makes None-keyed entries sound. algorithms.py binds the name at
+    import time, so every module holding the real function is
+    redirected via bindings, not just query.
+    """
+    real = qmod._current_generation_for_cache
+
+    def fixture_generation(duckdb_path=None, *, con=None):
+        if con is not None:
+            return real(con=con)
+        return None
+
+    bindings = [
+        (mod, getattr(mod, "_current_generation_for_cache"))
+        for mod in list(sys.modules.values())
+        if getattr(mod, "_current_generation_for_cache", None) is real
+    ]
+    return bindings, real, fixture_generation
+
+
+def _restore_unit_graph_fixture(
+    *,
+    app_module,
+    qmod,
+    saved_get_db_connection,
+    real_connect,
+    real_rebuild,
+    real_fresh_rebuild,
+    generation_bindings,
+    real_generation,
+    open_conns,
+):
+    """Undo every patch installed by ``seeded_graph_sqlite_db``.
+
+    Order matters: restore the query layer first, then the generation
+    bindings, then the app connection hook, and finally close the sqlite
+    connections opened during the test.
+    """
+    qmod.connect = real_connect  # ty: ignore[invalid-assignment]
+    qmod.rebuild = real_rebuild  # ty: ignore[invalid-assignment]
+    qmod.fresh_rebuild = real_fresh_rebuild  # ty: ignore[invalid-assignment]
+    for mod, _binding in generation_bindings:
+        mod._current_generation_for_cache = real_generation  # ty: ignore[invalid-assignment]
+    app_module.get_db_connection = saved_get_db_connection  # ty: ignore[invalid-assignment]
+    try:
+        app_module._reset_graph_connection()
+    except Exception:  # noqa: S110  # defensive
+        pass
+    for conn in open_conns:
+        try:
+            conn.close()
+        except sqlite3.Error:
+            pass
+
+
 @contextmanager
 def seeded_graph_sqlite_db(tmp_path):
     """Build a tiny SQLite DB with the schema + seed data above.
@@ -503,6 +577,11 @@ def seeded_graph_sqlite_db(tmp_path):
     _real_q_rebuild = _q.rebuild
     _real_q_fresh_rebuild = _q.fresh_rebuild
 
+    # Hermetic generation lookup (hermeticity_unit_fixture_duckdb_redirect
+    # S1, 2026-12-01) — the what/why lives on _generation_redirect(); here
+    # just the wiring (kept inline count low: C901 lint-audit).
+    _generation_bindings, _real_q_generation, _fixture_generation = _generation_redirect(_q)
+
     def _mock_q_connect(*args, **kwargs):
         kwargs.pop("db_path", None)
         return _real_q_connect(db_path, *args, **kwargs)
@@ -529,22 +608,22 @@ def seeded_graph_sqlite_db(tmp_path):
     _q.connect = _mock_q_connect  # ty: ignore[invalid-assignment]
     _q.rebuild = _mock_rebuild  # ty: ignore[invalid-assignment]
     _q.fresh_rebuild = _mock_rebuild  # ty: ignore[invalid-assignment]
+    for mod, _binding in _generation_bindings:
+        mod._current_generation_for_cache = _fixture_generation  # ty: ignore[invalid-assignment]
     try:
         yield A.app.test_client()
     finally:
-        _q.connect = _real_q_connect
-        _q.rebuild = _real_q_rebuild
-        _q.fresh_rebuild = _real_q_fresh_rebuild
-        A.get_db_connection = saved
-        try:
-            A._reset_graph_connection()
-        except Exception:  # noqa: S110  # defensive
-            pass
-        for c in _open_conns:
-            try:
-                c.close()
-            except sqlite3.Error:
-                pass
+        _restore_unit_graph_fixture(
+            app_module=A,
+            qmod=_q,
+            saved_get_db_connection=saved,
+            real_connect=_real_q_connect,
+            real_rebuild=_real_q_rebuild,
+            real_fresh_rebuild=_real_q_fresh_rebuild,
+            generation_bindings=_generation_bindings,
+            real_generation=_real_q_generation,
+            open_conns=_open_conns,
+        )
 
 
 @pytest.fixture(autouse=True)

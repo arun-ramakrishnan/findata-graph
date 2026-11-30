@@ -29,6 +29,7 @@ median / min over the scored seeds in cohort order.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import sys
 import time
@@ -200,6 +201,41 @@ def _projection_family(
     db_path: str | Path,
     subsets: tuple[tuple[str, ...], ...],
 ) -> dict[tuple[str, ...], tuple[Any, list[str]]]:
+    """Return the per-type-set projection family, reusing a warm family.
+
+    The store is identified by resolved path + mtime/size, so a run in the
+    same process reuses the ten CSRs when the store has not changed. The
+    returned CSRs are read-only by contract (the PPR kernel only reads).
+    """
+    path = Path(db_path)
+    try:
+        stat = path.stat()
+    except OSError:
+        return _build_projection_family(str(path), subsets)
+    return _projection_family_cached(str(path.resolve()), stat.st_mtime_ns, stat.st_size, subsets)
+
+
+@functools.lru_cache(maxsize=2)
+def _projection_family_cached(
+    db_path: str,
+    mtime_ns: int,
+    size: int,
+    subsets: tuple[tuple[str, ...], ...],
+) -> dict[tuple[str, ...], tuple[Any, list[str]]]:
+    """Cache layer; ``mtime_ns``/``size`` are cache-key identity only."""
+    del mtime_ns, size
+    return _build_projection_family(db_path, subsets)
+
+
+def clear_projection_cache() -> None:
+    """Drop the in-process projection family cache (tests, store swaps)."""
+    _projection_family_cached.cache_clear()
+
+
+def _build_projection_family(
+    db_path: str | Path,
+    subsets: tuple[tuple[str, ...], ...],
+) -> dict[tuple[str, ...], tuple[Any, list[str]]]:
     """Fetch the typed edge rows once, build one CSR per type-set.
 
     Same construction as ``load_centrality_projection`` — alphabetically
@@ -235,12 +271,16 @@ def _projection_family(
         if node_codes.size:
             pos_s = np.searchsorted(node_codes, s_k)
             pos_t = np.searchsorted(node_codes, t_k)
-            eb = np.unique(
-                np.stack([np.minimum(pos_s, pos_t), np.maximum(pos_s, pos_t)], axis=1),
-                axis=0,
-            )
-            r = np.concatenate([eb[:, 0], eb[:, 1]])
-            c = np.concatenate([eb[:, 1], eb[:, 0]])
+            # Encode the canonical (min, max) pair as one uint64 key; a 1-D
+            # unique is substantially cheaper than np.unique(axis=0) and
+            # preserves the same lexicographic edge order.
+            lo = np.minimum(pos_s, pos_t).astype(np.uint64)
+            hi = np.maximum(pos_s, pos_t).astype(np.uint64)
+            keys = np.unique((lo << np.uint64(32)) | hi)
+            rr = (keys >> np.uint64(32)).astype(np.int64)
+            cc = (keys & np.uint64(0xFFFFFFFF)).astype(np.int64)
+            r = np.concatenate([rr, cc])
+            c = np.concatenate([cc, rr])
             A = csr_matrix((np.ones(r.size), (r, c)), shape=(len(names_t),) * 2)
         else:
             A = csr_matrix(

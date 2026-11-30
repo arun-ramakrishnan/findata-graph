@@ -1598,3 +1598,4 @@ commit, referenced by nothing). Entry numbers point at
   not this in-memory path); 20k edges 882–1013 ms → 7.7–8.9 ms, 100k
   5281–5629 ms → 28–45 ms in scratch microbench; schema/empty contract
   preserved; parity test + 113 targeted tests — completed.md #574
+- [`hermeticity_unit_fixture_duckdb_redirect.md`](testing/hermeticity_unit_fixture_duckdb_redirect.md) — Hermetic unit fixtures — redirect the research duckdb mirror: generation-lookup redirect in the unit fixture + read-only `_current_generation_for_cache` walk (production write-lock on `/api/graph/stats` hot path removed); con-forwarding rejected (graph cache has no `db_meta`); 3-cycle qa+advisory burn-in, hermeticity-watch OK x3 — completed.md #591

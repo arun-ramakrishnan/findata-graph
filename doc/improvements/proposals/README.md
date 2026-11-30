@@ -38,10 +38,17 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
-Nothing filed today — the next proposal lands here.
+- *(none)*
 
 ## Archived proposals
 
+- *(archived 2026-12-01)* — `hermeticity_unit_fixture_duckdb_redirect`
+  (testing/, filed 2026-11-30 + executed 2026-12-01, completed.md #591 —
+  S1 generation-lookup redirect in `seeded_graph_sqlite_db`
+  (`_generation_redirect` + bindings sweep), S3 read-only walk in
+  `helpers/graph/query.py:148`, S2 burn-in qa 4994/4999/5004 all PASS +
+  hermeticity-watch OK x3 (advisory 4998/5003/5008); con-forwarding
+  rejected — graph cache has no `db_meta`).
 - *(archived 2026-11-30)* — `overlap_duplicates_and_pair_presence`
   (graph/, filed + executed 2026-11-30, completed.md #588 — S1 duplicates
   detector (`hyper_motifs --check`: 0 collision groups post-fold / 19

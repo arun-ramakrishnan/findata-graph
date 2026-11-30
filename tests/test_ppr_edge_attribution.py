@@ -10,17 +10,20 @@ existence, coverage, determinism, metric range), never exact float values.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from pathlib import Path
 
+import numpy as np
 import pytest
 
+from helpers.graph import ppr_edge_attribution as ppr
 from helpers.graph.ppr_edge_attribution import (
     _resolve_cohort,
     _topk_others,
     run,
 )
-from helpers.graph.scipy_bridge import PPR_INCLUDE_EDGE_TYPES
+from helpers.graph.scipy_bridge import PPR_INCLUDE_EDGE_TYPES, load_centrality_projection
 
 # Triangle via competes_with (A-B, B-C) + a supplier chain (A->D, B->D)
 # + semantic peers (C-E, D-E). E is a leaf reachable only through
@@ -131,3 +134,47 @@ def test_run_cross_projection_diff_within_range(store):
     x = r["cross_projection"]
     assert 0.0 <= x["metrics"]["topk_jaccard_mean"] <= 1.0
     assert x["metrics"]["seeds_scored"] == 3
+
+
+def test_projection_family_matches_load_centrality_projection(store):
+    ppr.clear_projection_cache()
+    types = tuple(PPR_INCLUDE_EDGE_TYPES)
+    subsets = (
+        types,
+        *(tuple(t for t in types if t != dropped) for dropped in types),
+        tuple(ppr.ECONOMIC_EDGE_TYPES),
+    )
+    family = ppr._projection_family(store, subsets)
+    for subset in subsets:
+        got, got_names = family[subset]
+        want, want_names = load_centrality_projection(store, include_edge_types=subset)
+        assert got_names == want_names
+        np.testing.assert_array_equal(got.indptr, want.indptr)
+        np.testing.assert_array_equal(got.indices, want.indices)
+        np.testing.assert_array_equal(got.data, want.data)
+
+
+def test_projection_family_cache_reuses_until_store_changes(store, monkeypatch):
+    ppr.clear_projection_cache()
+    calls: list[str | Path] = []
+    real = ppr.centrality_typed_edge_rows
+
+    def counting(db_path):
+        calls.append(db_path)
+        return real(db_path)
+
+    monkeypatch.setattr(ppr, "centrality_typed_edge_rows", counting)
+    _report(store, seeds=["A", "B", "C"], cohort_size=5)
+    _report(store, seeds=["A", "B", "C"], cohort_size=5)
+    assert len(calls) == 1
+
+    con = sqlite3.connect(store)
+    con.execute("INSERT INTO graph_edges VALUES (?, ?, ?, 1.0)", ("E", "A", "supplier_to"))
+    con.commit()
+    con.close()
+    # Force a distinct key even on a filesystem with coarse mtime resolution.
+    st = store.stat()
+    os.utime(store, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+    _report(store, seeds=["A", "B", "C"], cohort_size=5)
+    assert len(calls) == 2
+    ppr.clear_projection_cache()
