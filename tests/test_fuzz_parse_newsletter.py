@@ -75,11 +75,27 @@ _TEXT = st.text(
 def test_extract_companies_shape(content: str):
     """Every yielded item is a (name:str>=3, line:int>=1) pair in-range."""
     n_lines = content.count("\n") + 1
-    for name, line in extract_companies(content):
+    for name, line, *_rest in extract_companies(content):
         assert isinstance(name, str), f"name not str: {name!r}"
         assert len(name) >= 3, f"name too short: {name!r}"
         assert isinstance(line, int) and line >= 1, f"bad line: {line!r}"
         assert line <= n_lines, f"line {line} exceeds {n_lines} lines"
+
+
+def test_bare_heading_yields_bare_4tuple():
+    """Bare-heading visibility (2026-11-30 SpaceX arc): a heading with no
+    cap token and no pipe yields a bare 4-tuple instead of dropping."""
+    content = "## Notes\n\n### SpaceX & Tesla\n\nSome body.\n"
+    items = list(extract_companies(content))
+    assert items == [("SpaceX & Tesla", 3, None, True)]
+
+
+def test_sector_banner_bare_heading_skipped():
+    """A bare sector banner stays skipped even with sector_dirs supplied."""
+    content = "### Media & Entertainment\n\n### SpaceX & Tesla\n"
+    items = list(extract_companies(content, {"Media_Entertainment"}))
+    assert [i[0] for i in items] == ["SpaceX & Tesla"]
+    assert all(len(i) == 4 for i in items)
 
 
 # ---------------------------------------------------------------------------

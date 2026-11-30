@@ -122,6 +122,44 @@ def _is_noise_entity(name: str) -> bool:
     return bool(_NOISE_NAME_RE.search(name))
 
 
+# Bare-heading chrome gate (extract_companies bare yield): marker-wrapped,
+# attribution-dash and role headings are not company candidates. Sibling of
+# derive_insights._is_non_structural_heading (kept local: parse_newsletter
+# must not import the graph-derivation module).
+_BARE_HEADING_SKIP_RE = re.compile(
+    r"^(\[|[-–—]|(management|executive|leadership|board)\b)", re.IGNORECASE
+)
+# Chrome headings that must never surface as bare company candidates
+# (worklist noise): casefold equality on the canonical, plus a prefix rule
+# for 'The Chatter — <title>' edition banners.
+_BARE_CHROME_WORDS = frozenset(
+    {
+        "notes",
+        "sources",
+        "disclaimer",
+        "references",
+        "appendix",
+        "tags",
+        "related",
+        "edition",
+        "editions",
+        "the chatter",
+        "summary",
+        "recap",
+        "attribution",
+        "credits",
+        "index",
+        "contents",
+        "newsletter",
+    }
+)
+# Banner tails ('Banking Sector Overview', 'Weekly Roundup') are section
+# chrome, not company names — no company is named '... Overview'.
+_BARE_CHROME_TAIL_RE = re.compile(
+    r"\b(overview|outlook|roundup|wrap.?up|review|highlights|takeaways)$",
+    re.IGNORECASE,
+)
+
 # Heading regex — reused across calls.
 _HEADING_RE = re.compile(r"^(#{1,3})\s+(.+)$", re.MULTILINE)
 
@@ -292,6 +330,9 @@ def extract_companies(content: str, sector_dirs: set | None = None):
     Handles both newsletter heading formats:
       ## Foo Limited | Large Cap | Sector     (pipe-separated)
       ## Foo Limited Mid Cap Sector           (no pipes; cap token inline)
+    Bare headings with no cap token and no pipe ("SpaceX & Tesla") yield a
+    4-tuple (name, line, None, True); classify() routes bare rows to
+    uncertain — never new (2026-11-30 bare-heading visibility fix).
     """
     _nl_offsets = [i for i, c in enumerate(content) if c == "\n"]
 
@@ -306,6 +347,28 @@ def extract_companies(content: str, sector_dirs: set | None = None):
         has_cap = any(tok in lower for tok in _CAP_TOKENS)
         has_pipe = "|" in raw
         if not (has_cap or has_pipe):
+            # Bare-heading visibility (2026-11-30 SpaceX arc): a bare
+            # heading ("SpaceX & Tesla") was dropped SILENTLY here - it
+            # never reached classify's uncertain tier, so the stage-2
+            # report and worklist never saw the section and its quotes
+            # routed to a sector catch-all. Yield as a bare 4-tuple;
+            # classify() routes bare rows to uncertain, never new.
+            # Sector banners and chrome stay skipped.
+            name = _WS_RE.sub(" ", raw).strip()
+            if name and name.lower() not in _SECTOR_WORDS:
+                canonical = SUFFIX_RE.sub("", name).strip()
+                canonical = _SUFFIX2_RE.sub("", canonical).strip()
+                if (
+                    canonical
+                    and len(canonical) >= 3
+                    and not _is_noise_entity(canonical)
+                    and not _BARE_HEADING_SKIP_RE.match(raw)
+                    and canonical.lower() not in _BARE_CHROME_WORDS
+                    and not canonical.lower().startswith("the chatter")
+                    and not _BARE_CHROME_TAIL_RE.search(canonical)
+                    and not (sector_dirs and normalize_name(canonical) in sector_dirs)
+                ):
+                    yield canonical, line_no, None, True
             continue
         header_sector = _header_sector_of(raw, sector_dirs)
         # Isolate the name: text before the first '|' OR before the cap token.
@@ -397,6 +460,7 @@ def classify(
             continue
         # Use shared fuzzy matcher (exact -> abbreviation -> word_overlap -> spellfix)
         fuzzy, method, score = fuzzy_match(name, fuzzy_list)
+        bare = len(company) > 3 and bool(company[3])
         if fuzzy:
             uncertain_co.append(
                 {
@@ -404,6 +468,20 @@ def classify(
                     "likely_existing": fuzzy,
                     "section_line": line,
                     "header_sector": header_sector,
+                    "bare_heading": bare,
+                }
+            )
+        elif bare:
+            # Bare heading with no fuzzy match: uncertain with no target -
+            # NEVER auto-create (2026-11-30 SpaceX arc; the operator names
+            # the entity on the worklist, quotes stay in the catch-all).
+            uncertain_co.append(
+                {
+                    "candidate": name,
+                    "likely_existing": None,
+                    "section_line": line,
+                    "header_sector": header_sector,
+                    "bare_heading": True,
                 }
             )
         else:
@@ -1185,9 +1263,16 @@ def main(argv: list[str] | None = None):  # noqa: C901
     log(
         "2",
         f"{len(new_cos)} NEW, {len(existing_cos)} existing to enhance, "
-        f"{len(uncertain_cos)} uncertain (fuzzy match — needs confirmation)",
+        f"{len(uncertain_cos)} uncertain (fuzzy match or bare heading - needs confirmation)",
     )
     for u in uncertain_cos:
+        if u.get("bare_heading") and not u.get("likely_existing"):
+            log(
+                "2",
+                f"  ? {u['candidate']}  [BARE heading - no entity match; "
+                f"confirm manually or its quotes stay in the catch-all]",
+            )
+            continue
         hint = "  [STUB — author the note on it (D17)]" if u["likely_existing"] in stubs else ""
         log("2", f"  ? {u['candidate']}  ~=  existing '{u['likely_existing']}'{hint}")
     if args.cross_check and new_cos:
@@ -1287,6 +1372,24 @@ def main(argv: list[str] | None = None):  # noqa: C901
     # after the first). The trailing closes below become no-ops.
     if args.apply:
         conn.close()
+    # graph_rebuild_fast_path S2 (rebuild-on-apply), MOVED BEFORE stage-5
+    # validation (2026-11-30 rc-conflation fix): the stage-5 integrity
+    # validator reads the DuckDB cache, so a post-validation rebuild let
+    # the validator grade the PRE-ingest cache and fail the whole parse
+    # (rc 1) on drift the rebuild was about to fix. Rebuild first -
+    # validation then grades the post-ingest state. S1's dirty tracking
+    # keeps an idempotent re-run a cheap no-op.
+    if args.apply:
+        try:
+            from helpers.graph.query import rebuild as _rebuild
+
+            log("7", "rebuilding graph cache...")
+            _rebuild()
+        except Exception as exc:  # noqa: BLE001  # the ingest is applied; a stale cache fails loud downstream
+            print(
+                f"WARNING: graph cache rebuild failed: {exc} - run: make maint-full",
+                file=sys.stderr,
+            )
     ok = run_validation(args.apply)
     if not ok:
         if args.apply:
@@ -1302,20 +1405,13 @@ def main(argv: list[str] | None = None):  # noqa: C901
         log("done", "OK" + "" if analytics_ok else " (analytics reported issues)")
     else:
         log("done", "OK")
-    # graph_rebuild_fast_path S2 (rebuild-on-apply): the apply wrote
-    # entities/edges — refresh the DuckDB cache NOW so the first graph
-    # query after the ingest doesn't pay the rebuild inline. S1's dirty
-    # tracking makes this proportionate; an idempotent re-run patches to
-    # a cheap no-op.
     if args.apply:
-        try:
-            from helpers.graph.query import rebuild as _rebuild
-
-            log("7", "rebuilding graph cache...")
-            _rebuild()
-        except Exception as exc:  # noqa: BLE001  # the ingest is applied; the stale cache fails loud downstream
-            print(f"WARNING: post-apply graph rebuild failed: {exc}", file=sys.stderr)
-    if args.apply:
+        # The rebuild swapped the cache file inode; a RUNNING quack
+        # server keeps serving the pre-rebuild handle until restarted.
+        print(
+            "→ graph cache rebuilt; restart the quack server "
+            "(make quack-restart) if you query through it"
+        )
         conn.close()
     sys.exit(0)
 

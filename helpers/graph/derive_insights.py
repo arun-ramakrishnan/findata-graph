@@ -714,6 +714,27 @@ def _classify_bare_heading(raw: str, known_bare: set[str] | None) -> str | None:
     return None
 
 
+def _classify_bare_heading_qualifier(raw: str, known_bare: set[str] | None) -> str | None:
+    """Bare heading whose qualifier-stripped tail hits a known name
+    ("Xiaomi Corporation" -> "xiaomi"; 2026-11-30 arc: the entity is
+    named "Xiaomi" and _canonicalize does not strip "Corporation").
+    Returns the FULL canonical so the S2 qualifier tier resolves the
+    section to the company."""
+    if not known_bare:
+        return None
+    bare = _canonicalize(raw)
+    if not bare or len(bare) < 3:
+        return None
+    tokens = bare.split()
+    while tokens and tokens[-1].lower() in _QUALIFIER_TOKENS:
+        tokens.pop()
+    if not tokens or " ".join(tokens).lower() == bare.lower():
+        return None
+    if " ".join(tokens).lower() in known_bare:
+        return bare
+    return None
+
+
 def _structural_boundaries(
     content: str, known_bare: set[str] | None = None
 ) -> list[tuple[int, int, str | None, str]]:
@@ -741,6 +762,21 @@ def _structural_boundaries(
         lower = raw.lower()
         has_cap = any(tok in lower for tok in _CAP_TOKENS)
         has_pipe = "|" in raw
+        if not (has_cap or has_pipe):
+            # g4sec Class C (2026-11-30 Disney/Xiaomi follow-up): a bare
+            # heading that names a KNOWN company is structural-company
+            # even when a chrome heuristic would claim it ("The Walt
+            # Disney Company" is article-led so the prose gate would eat
+            # it; "Xiaomi Corporation" needs the qualifier-stripped
+            # match). Chrome markers never hit the known-name set, so the
+            # marker/speaker/prose gates below stay in charge of all
+            # non-company headings.
+            bare = _classify_bare_heading(raw, known_bare)
+            if bare is None:
+                bare = _classify_bare_heading_qualifier(raw, known_bare)
+            if bare is not None:
+                structural.append((m.start(), idx, bare, raw))
+                continue
         if _is_non_structural_heading(raw, lower):
             continue
         if not (has_cap or has_pipe):

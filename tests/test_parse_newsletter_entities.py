@@ -270,9 +270,14 @@ def test_extract_companies_with_pipe():
 
 
 def test_extract_companies_no_cap_or_pipe():
+    """Bare-heading visibility (2026-11-30 SpaceX arc): a bare heading
+    with no cap token and no pipe yields a bare 4-tuple (visible on the
+    worklist, routed to uncertain by classify - never auto-created).
+    Chrome words and sector banners stay skipped (bare-gate tests live
+    in test_fuzz_parse_newsletter.py)."""
     content = "## Some Random Heading\n\nText."
     results = list(pn.extract_companies(content))
-    assert len(results) == 0
+    assert results == [("Some Random Heading", 1, None, True)]
 
 
 def test_extract_companies_dedup():
@@ -481,6 +486,29 @@ class TestClassify:
         new, existing, uncertain = pn.classify(companies, {"Acme"})
         assert existing == [("Acme", 1, None)]
         assert new == []
+
+    def test_bare_heading_never_auto_creates(self):
+        """Bare 4-tuple rows (2026-11-30 SpaceX arc) with no fuzzy match land
+        in uncertain with a bare_heading marker and NO target - never new."""
+        new, existing, uncertain = pn.classify([("SpaceX & Tesla", 12, None, True)], set())
+        assert new == [] and existing == []
+        assert len(uncertain) == 1
+        assert uncertain[0]["bare_heading"] is True
+        assert uncertain[0]["likely_existing"] is None
+
+    def test_bare_heading_fuzzy_still_flags_target(self):
+        new, existing, uncertain = pn.classify([("SpaceX & Tesla", 12, None, True)], {"SpaceX"})
+        assert new == [] and existing == []
+        assert len(uncertain) == 1
+        assert uncertain[0]["likely_existing"] == "SpaceX"
+        assert uncertain[0]["bare_heading"] is True
+
+    def test_bare_exact_existing_hit_routes_existing(self):
+        """A bare heading whose canonical exact-hits a stored entity is a
+        known company - the ordinary existing path wins over bare routing."""
+        new, existing, uncertain = pn.classify([("Google", 3, None, True)], {"Google"})
+        assert new == [] and uncertain == []
+        assert existing == [("Google", 3, None)]
 
 
 def test_get_alias_map_reads_aliases():
