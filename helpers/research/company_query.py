@@ -45,9 +45,10 @@ import json
 import re
 import statistics
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
@@ -1289,7 +1290,7 @@ def _relation_walk(src: Sources, name: str, relation: str, depth: int, cap: int 
     return {"relation": relation, "depth": depth, "edges": out, "truncated": truncated}
 
 
-def _relation_edges(
+def _relation_edges(  # noqa: C901  chunked IN-list walk: one straight-line fetch+extend per relation chunk
     src: Sources, node_names: list[str], relation: str
 ) -> dict[str, list[tuple[str, str]]]:
     """One IN-list query per relation (chunked) → {node: [(other, source_ref)]}.

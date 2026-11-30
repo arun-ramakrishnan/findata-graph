@@ -2462,7 +2462,7 @@ def _fuzz_escape(ch: str, rng: random.Random) -> str:
             return f"\\u{n:04x}"
         if kind == "N":
             try:
-                return "\\N{%s}" % unicodedata.name(ch)
+                return f"\\N{{{unicodedata.name(ch)}}}"
             except ValueError:
                 return ch
     return ch

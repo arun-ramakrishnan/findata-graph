@@ -40,7 +40,7 @@ import re
 import socket
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast
@@ -306,7 +306,7 @@ def memory_cap_config() -> dict[str, Any]:
 
 
 @contextmanager
-def write_txn(con: duckdb.DuckDBPyConnection) -> Iterator[None]:
+def write_txn(con: duckdb.DuckDBPyConnection) -> Generator[None]:
     """One transaction around a block of writes on a RAW DuckDB connection.
 
     Outside a transaction DuckDB auto-commits every statement, and each

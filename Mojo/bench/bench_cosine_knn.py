@@ -339,7 +339,7 @@ def _bench_scale(
     rust_score = float("nan")
     t_rust = float("nan")
     try:
-        import cosine_knn
+        import cosine_knn  # ty: ignore[import-not-found] -- mojopkg, resolved at Mojo build time
 
         def rust_lane() -> tuple[int, float]:
             hits = cosine_knn.knn(query_raw, matrix, 10)
