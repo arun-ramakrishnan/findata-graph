@@ -137,6 +137,12 @@ commit, referenced by nothing). Entry numbers point at
   SCC cycle truth in `derive_ultimate_parent` (`cycle-member` vs `cycle-guard`),
   frontier-batched `_relation_walk`, path-tracked belongs_to probe, parity batch
   worker; executed 2026-11-30 (#585)
+- [`overlap_duplicates_and_pair_presence.md`](graph/overlap_duplicates_and_pair_presence.md) —
+  overlap QA instruments: `hyper_motifs --check` duplicates detector
+  (0 collision groups post-fold / 19 subset pairs / 1 placeholder live),
+  `edition_pair_check.py` pair-presence (`--entities`, `--pairs-file`) +
+  newsletter completeness (tier-0 label match, 31/32 Reports/ PDFs
+  processed); executed 2026-11-30 (#588)
 
 - [`write_path_setbased_completion.md`](graph/write_path_setbased_completion.md) —
   write-path set-based completion: advisory census tool `audit_per_row_writes.py`

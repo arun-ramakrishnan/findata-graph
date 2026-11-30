@@ -86,6 +86,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from helpers.core.db import connect  # noqa: E402
+from helpers.core.edition_index import norm_key as edition_norm_key  # noqa: E402
 from helpers.core.frontmatter import split_frontmatter, yaml_safe_load  # noqa: E402
 from helpers.core.vec_search import _is_duckdb_conn  # noqa: E402  # engine branch for batched UPDATE-FROM
 from helpers.graph import derive_cli as dcli  # noqa: E402  # S6 shared CLI scaffold
@@ -1386,6 +1387,24 @@ def validate_family_seeds(
     return filtered, dropped
 
 
+_CHATTER_PREFIX_RE = re.compile(r"^the chatter\s*:\s*", re.IGNORECASE)
+
+
+def edition_fold_key(title: str) -> str:
+    """Grouping key for edition titles: 'The Chatter: ' prefix stripped, then
+    edition_index.norm_key (NFKD, lowercase, non-alphanumerics -> space).
+    Display-only — never stored."""
+    return edition_norm_key(_CHATTER_PREFIX_RE.sub("", title, count=1))
+
+
+def edition_display_rank(label: str) -> tuple[int, int, int]:
+    """Sort key choosing which spelling of a folded edition becomes the
+    stored label: (has_underscore, -len(label), 0) — no underscores first,
+    then the richest spelling, so a punctuation-stripped staging variant
+    never displaces the live label."""
+    return (0 if "_" not in label else 1, -len(label), 0)
+
+
 def collect_hyperedges(  # noqa: C901
     conn, companies_dir: Path | None = None
 ) -> tuple[dict[str, dict[str, set[str]]], dict[tuple[str, str, str], float]]:
@@ -1456,6 +1475,8 @@ def collect_hyperedges(  # noqa: C901
     # however captured. Concall-title as_of_edition values ride along —
     # the consumer's degeneracy guard drops the tiny ones.
     weights: dict[tuple[str, str, str], float] = {}
+    raw_quotes: list[tuple[str, str, float]] = []
+    raw_staging: list[tuple[str, str]] = []
     try:
         for label, member, n_quotes in conn.execute(
             "SELECT q.as_of_edition AS label, q.entity AS member, COUNT(*) AS n "
@@ -1463,8 +1484,7 @@ def collect_hyperedges(  # noqa: C901
             "WHERE e.entity_type = 'company' "
             "GROUP BY 1, 2"
         ):
-            out.setdefault("edition", {}).setdefault(label, set()).add(member)
-            weights[("edition", label, member)] = float(n_quotes)
+            raw_quotes.append((label, member, float(n_quotes)))
     except sqlite3.OperationalError:
         pass  # no quotes table (fresh/test DBs) — unweighted edition sets
 
@@ -1485,9 +1505,39 @@ def collect_hyperedges(  # noqa: C901
             for label, member in conn.execute(
                 "SELECT edition_title, entity_name FROM co_mention_editions"
             ):
-                out.setdefault("edition", {}).setdefault(label, set()).add(member)
+                raw_staging.append((label, member))
     except sqlite3.OperationalError:
         pass  # fresh DB without entities — nothing staged to union
+
+    # Edition-title variant fold (edition_title_variant_fold, 2026-11-30).
+    # The capture paths spell the same newsletter edition differently —
+    # measured live: 107/300 stored labels were underscore re-captures
+    # ('A_Quarter_That_Refuses_To_Behave') of a space-form edition, 20 more
+    # carried a 'The Chatter: ' prefix the staging lane strips, and 5 pairs
+    # differed only by punctuation. Raw-spelling keys made one edition two
+    # hyperedges and 76.2% of edition incidence duplicate-borne.
+    # edition_fold_key is the GROUPING key (prefix-stripped edition_index
+    # .norm_key); the STORED label stays the display spelling — preferred:
+    # no underscores, then the richest (longest) spelling, then first-seen —
+    # so readers never see a lowercased or punctuation-stripped title.
+    editions: dict[str, set[str]] = {}
+    display_of: dict[str, str] = {}
+
+    def _fold(raw_label: str) -> str:
+        key = edition_fold_key(raw_label)
+        cur = display_of.get(key)
+        if cur is None or edition_display_rank(raw_label) < edition_display_rank(cur):
+            display_of[key] = raw_label
+        return key
+
+    for label, member in raw_staging:
+        editions.setdefault(_fold(label), set()).add(member)
+    for label, member, _n in raw_quotes:
+        editions.setdefault(_fold(label), set()).add(member)
+    for key, members in editions.items():
+        out.setdefault("edition", {})[display_of[key]] = members
+    for label, member, n_quotes in raw_quotes:
+        weights[("edition", display_of[edition_norm_key(label)], member)] = n_quotes
 
     # S9: event hyperedges — one PER EVENT ROW (participants from the
     # event_participants store, person_ontology_spine S4). NOT grouped by
@@ -1661,6 +1711,77 @@ def prune_stale_group_edges(conn, wanted_labels: set[str], *, dry_run: bool) -> 
         conn.execute(
             f"DELETE FROM hyper_edges WHERE edge_type = 'group' AND label IN ({qmarks})",  # noqa: S608  # ?-placeholders only, values parameterized
             stale,
+        )
+    return stats
+
+
+def prune_stale_edition_edges(
+    conn, wanted: dict[str, set[str]], *, dry_run: bool
+) -> dict[str, int]:
+    """Edition-family convergence (edition_title_variant_fold, 2026-11-30):
+    re-home-aware. The edition family converges to the collect output after
+    the title fold, but a stale spelling is dropped ONLY when every one of
+    its members is re-homed under the folded display label.
+
+    Measured live: 133 of 300 stored labels are absent from the folded
+    collect (107 underscore re-captures, 20 'The Chatter: ' prefixed dyad
+    forms, 5 punctuation variants, 1 '<edition title>' placeholder). 67
+    re-home completely. The other 66 carry 162 memberships that exist
+    nowhere in the re-derivation — captured by the retired co_mentioned_in
+    dyad extractor, not by the S5 staging lane — so they are KEPT and
+    counted in 'unrehomed' / 'orphan_members' for operator review
+    (deleting them is a content decision, not a dedup). Same delete shape
+    as the group family; surviving labels keep their S8 quote weights.
+    """
+    stored_members: dict[str, set[str]] = {}
+    for label, member in conn.execute(
+        "SELECT h.label, i.entity_name FROM hyper_edges h "
+        "JOIN hyper_incidences i ON i.edge_id = h.id "
+        "WHERE h.edge_type = 'edition'"
+    ):
+        stored_members.setdefault(label, set()).add(member)
+    wanted_by_key: dict[str, tuple[str, set[str]]] = {}
+    for label, members in wanted.items():
+        wanted_by_key.setdefault(edition_fold_key(label), (label, set(members)))
+    stale = sorted(set(stored_members) - set(wanted))
+    rehomed: list[str] = []
+    unrehomed: list[str] = []
+    orphan_members = 0
+    for label in stale:
+        target = wanted_by_key.get(edition_fold_key(label))
+        lost = stored_members[label] - target[1] if target else set(stored_members[label])
+        if lost:
+            unrehomed.append(label)
+            orphan_members += len(lost)
+        else:
+            rehomed.append(label)
+    stats = {
+        "stored": len(stored_members),
+        "kept": len(set(stored_members) & set(wanted)),
+        "dropped": len(rehomed),
+        "unrehomed": len(unrehomed),
+        "orphan_members": orphan_members,
+    }
+    if dry_run or not rehomed:
+        return stats
+    qmarks = ",".join("?" * len(rehomed))
+    with conn:
+        doomed = [
+            r[0]
+            for r in conn.execute(
+                f"SELECT id FROM hyper_edges WHERE edge_type = 'edition' AND label IN ({qmarks})",  # noqa: S608  # ?-placeholders only, values parameterized
+                rehomed,
+            ).fetchall()
+        ]
+        if doomed:
+            qm2 = ",".join("?" * len(doomed))
+            conn.execute(
+                f"DELETE FROM hyper_incidences WHERE edge_id IN ({qm2})",  # noqa: S608  # ?-placeholders only, values parameterized
+                doomed,
+            )
+        conn.execute(
+            f"DELETE FROM hyper_edges WHERE edge_type = 'edition' AND label IN ({qmarks})",  # noqa: S608  # ?-placeholders only, values parameterized
+            rehomed,
         )
     return stats
 
@@ -2383,6 +2504,33 @@ def _cli(argv: list[str] | None = None) -> int:  # noqa: C901  # arg-dispatch CL
                     print(
                         f"S1 group-membership compaction: {would_compact} stale "
                         f"incidence(s) would drop"
+                    )
+        # edition_title_variant_fold (2026-11-30): the edition family converges
+        # to the collect output after the norm-key title fold — a stored label
+        # absent from the collect set is a retired spelling (underscore
+        # re-capture, pre-S5 dyad form, '<edition title>' placeholder), not a
+        # membership fact. Mirrors the group family's convergence block.
+        wanted_editions = set(hyper.get("edition", {}))
+        if family_selected("edition") and (
+            wanted_editions
+            or conn.execute(
+                "SELECT 1 FROM hyper_edges WHERE edge_type = 'edition' LIMIT 1"
+            ).fetchone()
+        ):
+            eprune = prune_stale_edition_edges(
+                conn, hyper.get("edition", {}), dry_run=not args.apply
+            )
+            if eprune["dropped"] or eprune["unrehomed"]:
+                mode_e = "would drop" if not args.apply else "dropped"
+                print(
+                    f"edition-family convergence: {mode_e} {eprune['dropped']} re-homed "
+                    f"stale spelling(s) of {eprune['stored']} stored ({eprune['kept']} kept)"
+                )
+                if eprune["unrehomed"]:
+                    print(
+                        f"edition-family review: {eprune['unrehomed']} stale spelling(s) KEPT — "
+                        f"{eprune['orphan_members']} member(s) exist nowhere in the "
+                        f"re-derivation (retired dyad extractor); operator decision"
                     )
         # Valid-window convergence (2026-11-14): the star families are fully
         # derived from dyads, but `apply_hyperedges` only INSERTs — a dyad

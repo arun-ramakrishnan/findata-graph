@@ -206,6 +206,35 @@ triple is observed. The visibility defect
 stands; reopen trigger unchanged (needs a census that sees the full
 incidence or a deliberately clique-expanded one).
 
+**Reopen trigger FIRED 2026-11-30 — measured, lane stays closed on the
+merits.** A deliberately clique-expanded census was built and run
+(read-only): every hyperedge of a family is expanded to its `order`-subsets
+(`itertools.combinations`), deduped, loaded into HGX as a plain edge list,
+then `compute_motifs(order=3, runs_config_model=0)`. Expansion now covers
+100% of the family's incidence (the bare `get_edges(size<=order)` path saw
+24.0%), and cross-edge structure DOES become visible — motif keys with more
+than one hyperedge appear for the first time:
+
+| family (k<=60, k>=2<=300) | edges | expanded triples | observed cross-edge motifs |
+|---|---|---|---|
+| edition | 200 | 76,203 | `((1,2),(1,3))` 271,729; `((1,2),(1,3),(2,3))` 78,924 |
+| theme | 12 | 169,902 | 117,754 / 170,912 |
+| org_membership | 30 | 1,890 | 1,695 / 11,103 (+7 of the 4-edge type) |
+| industry | 98 | 8,972 | 1,403 / 78,409 (+12 of the 4-edge type) |
+
+The catch: HGX's motif vocabulary is the within-edge subset lattice, so
+every non-trivial key it returns is a 2-section tree-vs-triangle distinction
+— the same two numbers in every family, carrying no family-specific
+signal. The statistic that IS family-specific (the full-incidence
+pair-overlap census, `helpers/graph/hyper_motifs.py`) was already run and
+REJECTED as a production lane (2026-11-20, §2.4 of
+`harvest_promotions_and_census_writeup.md`: definitional zeros in partition
+families, period-panel duplication in edition). Clique expansion therefore
+buys visibility without buying a statistic: verdict UNCHANGED (NO-GO), and
+the visibility half of the old cause is now closed with a measurement
+rather than an argument. The remaining trigger is the refined one — a
+consumer that needs motif/overlap QA on a deduplicated panel.
+
 ### Lane 2 — reducibility: numbers moved, verdict unchanged
 
 | family | layer 3 | layer 4 | layer 5 | layer 6 |

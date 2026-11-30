@@ -129,6 +129,24 @@ mult≥2 / share / max mult:
   identical triples. Signature: a spike at multiplicity exactly 3
   (34,856 triples); top motif ('Axis Bank', 'HDFC Bank', 'ICICI Bank')
   at mult 8 spanning 42 distinct companies.
+   **CORRECTED 2026-11-30 (edition title-variant fold):** the duplication
+   was overwhelmingly TITLE-VARIANT duplication from the retired
+   co_mentioned_in dyad extractor, not period panels — 107 of 300 edition
+   labels were underscore spellings ('A_Quarter_That_Refuses_To_Behave')
+   of space-form editions, 107/109 collision pairs strict subsets, and
+   edition properties carry no 'period' key at all. Fixed at derivation
+   (`edition_fold_key` / `prune_stale_edition_edges` in
+   `helpers/graph/derive_hyperedges.py`; the retired dyad memberships
+   ported into `co_mention_editions` by
+   `helpers/maintenance/port_retired_dyad_editions.py`, 211 rows under
+   `derive:co_mentioned:retired_dyad_port`). Edition edges 301 → 177,
+   underscore labels 107 → 1; re-run of the pair-overlap census
+   (`hyper_motifs` protocol, runs=10 seed=42): pairs≥2 775 → 296,
+   repeated-triple share 62.2% → 6.6%, max multiplicity 6 → 4,
+   norm_delta k=2 −2.34 (DEPLETED) → **+5.45 (ENRICHED)**, k=3 +9.82 →
+   +9.33 (ENRICHED). The DEPLETED k=2 reading was the duplicate artifact
+   masking a real enrichment; the production-lane verdict (REJECTED, no
+   consumer) is unchanged.
 - **Cross-family repeats are corporate-structure co-membership.** Of the
   213,408 repeated triples, 110,220 (51.6%) are cross-family; 9,235
   appear in ≥ 3 families. Pairs are almost entirely group+subsidiary

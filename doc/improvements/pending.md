@@ -742,6 +742,34 @@ Open items below keep their revisit triggers inline; executed work is compressed
      blocker for any future census is the visibility defect, not
      sparsity. REOPEN trigger remains: re-probe only with a census that
      sees the full incidence (or a deliberately clique-expanded one).
+     **TRIGGER FIRED 2026-11-30 — measured, lane stays closed on the
+     merits** (`archive/graph/hgx_unlock_shelf_probe.md`, Lane 1
+     re-open block). Clique expansion to order-subsets
+     (`itertools.combinations` + dedupe + `Hypergraph(edge_list=...)`)
+     covers 100% of incidence, and the reopened `compute_motifs`
+     (order 3, `runs_config_model=0`) does return cross-edge keys:
+     edition 76,203 triples → ((1,2),(1,3)) 271,729 /
+     ((1,2),(1,3),(2,3)) 78,924; theme 169,902 → 117,754 / 170,912;
+     org_membership 1,890 → 1,695 / 11,103; industry 8,972 → 1,403 /
+     78,409. Verdict UNCHANGED (NO-GO): the HGX motif vocabulary is the
+     within-edge subset lattice, so every non-trivial key is a
+     tree-vs-triangle 2-section distinction with no family-specific
+     signal, and the family-specific statistic (full-incidence
+     pair-overlap census, `helpers/graph/hyper_motifs.py`) was already
+     REJECTED 2026-11-20 (`archive/graph/harvest_promotions_and_census_writeup.md`
+     §2.4). Remaining trigger: a consumer needing motif/overlap QA on a
+     deduplicated panel. **Deduplicated panel BUILT 2026-11-30:** the
+     "period-panel duplication" was edition title-variant duplication
+     (107 underscore spellings, retired dyad extractor); fixed at
+     derivation + ported (`harvest_promotions_and_census_writeup.md`
+     §2.3 correction). Post-fix edition overlap census reads ENRICHED
+     at k=2 (+5.45) and k=3 (+9.33) — the earlier k=2 DEPLETED was the
+     artifact. Lane stays closed: still no consumer. One placeholder
+     edge ('<edition title>', 26 members) is kept and reported each
+     derive run — operator disposition. **Proposal filed 2026-11-30:**
+     `proposals/overlap_duplicates_and_pair_presence.md` — the
+     deduplicated-panel QA instruments (S1 duplicates detector, S2
+     pair-presence, S3 newsletter completeness).
   2. **Reducibility** (`layer_reducibility`) — MEASURED 2026-10-28,
      one-shot QA recorded (not wired): editions reducible at layer 3
      (0.637) / layer 4 (0.485) — a majority of edition structure is

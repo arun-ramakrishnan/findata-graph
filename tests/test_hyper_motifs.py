@@ -238,3 +238,82 @@ def test_pairs_out_cli(tmp_path):
     assert len(rows) == 1  # only Alpha/Beta share >=2
     assert rows[0]["label1"] == "group:Alpha" and rows[0]["label2"] == "group:Beta"
     assert rows[0]["shared"] == "3" and rows[0]["relation"] == "overlap"
+
+
+class TestOverlapCheck:
+    """Duplicate-shape check (overlap_duplicates_and_pair_presence S1):
+    collision groups under the derivation's fold key, subset pairs,
+    placeholder labels. Hermetic — loader monkeypatched."""
+
+    def test_check_reports_collision_group_and_subset(self):
+        """Planted label-variant duplicates: same fold key + subset member
+        sets -> one collision group + one subset pair (the #586 shape)."""
+        planted = {
+            "edition:A_Quarter": ["a", "b", "c"],
+            "edition:A Quarter": ["a", "b", "c", "d"],
+        }
+        monkey = pytest.MonkeyPatch()
+        monkey.setattr(hm, "load_family", lambda *a, **k: planted)
+        res = hm.check_family("edition")
+        monkey.undo()
+        assert res["edges"] == 2
+        assert len(res["collision_groups"]) == 1
+        key, group = res["collision_groups"][0]
+        assert key == "a quarter"
+        assert group == ["edition:A Quarter", "edition:A_Quarter"]
+        assert res["subset_pairs"] == [("edition:A Quarter", "edition:A_Quarter", 3)]
+        assert res["placeholders"] == []
+
+    def test_check_clean_family_reports_none(self):
+        planted = {
+            "edition:Ed One": ["a", "b"],
+            "edition:Ed Two": ["c", "d"],
+            "edition:Ed Three": ["e", "f", "g"],
+        }
+        monkey = pytest.MonkeyPatch()
+        monkey.setattr(hm, "load_family", lambda *a, **k: planted)
+        res = hm.check_family("edition")
+        monkey.undo()
+        assert res["collision_groups"] == []
+        assert res["subset_pairs"] == []
+        assert res["placeholders"] == []
+
+    def test_check_placeholder_strips_family_prefix(self):
+        """incidence_dict keys are '<edge_type>:<label>', so the <> shape is
+        detected on the rest (measured live: 'edition:<edition title>')."""
+        planted = {
+            "edition:<edition title>": ["x", "y", "z"],
+            "<edition title>": ["p", "q"],
+        }
+        monkey = pytest.MonkeyPatch()
+        monkey.setattr(hm, "load_family", lambda *a, **k: planted)
+        res = hm.check_family("edition")
+        monkey.undo()
+        assert sorted(res["placeholders"]) == [
+            "<edition title>",
+            "edition:<edition title>",
+        ]
+
+    def test_check_cli(self, capsys):
+        """--check runs the report path end to end (loader + validation
+        stubbed — no live store)."""
+        import pyarrow as pa
+
+        planted = {
+            "edition:A_Quarter": ["a", "b", "c"],
+            "edition:A Quarter": ["a", "b", "c", "d"],
+        }
+        monkey = pytest.MonkeyPatch()
+        monkey.setattr(hm, "load_family", lambda *a, **k: planted)
+        monkey.setattr(
+            hm.ha,
+            "load_incidence_arrow",
+            lambda sources, **k: pa.table({"edge_type": list(sources)}),
+        )
+        rc = hm._cli(["--check", "--sources", "synthetic"])
+        monkey.undo()
+        assert rc == 0
+        out = capsys.readouterr().out
+        assert "1 collision group(s)" in out
+        assert "1 subset pair(s)" in out
+        assert "Report-only" in out

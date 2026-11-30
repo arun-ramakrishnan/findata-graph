@@ -32,6 +32,7 @@ Usage:
     python3 helpers/graph/hyper_motifs.py
     python3 helpers/graph/hyper_motifs.py --sources edition,index
     python3 helpers/graph/hyper_motifs.py --sources group --k2-cap 600
+    python3 helpers/graph/hyper_motifs.py --check
 """
 
 from __future__ import annotations
@@ -347,6 +348,91 @@ def run_family(
     return res
 
 
+def _label_fold(label: str) -> str:
+    """The derivation's grouping key (derive_hyperedges.edition_fold_key).
+    The check must report exactly the groups the deriver folds, so it
+    reuses that key rather than a parallel normalisation (lazy import:
+    keeps the census/co_supply import chain light)."""
+    from helpers.graph.derive_hyperedges import edition_fold_key
+
+    return edition_fold_key(label)
+
+
+def _is_placeholder(label: str, edge_type: str) -> bool:
+    """Placeholder/unresolvable label shapes: <>-wrapped (the
+    '<edition title>' class) or an empty fold. incidence_dict keys are
+    '<edge_type>:<label>', so the family prefix is stripped first."""
+    rest = label[len(edge_type) + 1 :] if label.startswith(f"{edge_type}:") else label
+    if rest.startswith("<") and rest.endswith(">"):
+        return True
+    return not any(ch.isalnum() for ch in _label_fold(rest))
+
+
+def check_family(
+    edge_type: str,
+    *,
+    max_k: int = 60,
+    k2_cap: int = 300,
+) -> dict[str, Any]:
+    """Duplicate-shape report for one family (proposal
+    overlap_duplicates_and_pair_presence S1): label-collision groups
+    under the derivation's fold key, subset-relation pairs sharing >= 2
+    members, placeholder labels. Report-only — the census-statistic
+    analogue that flags the title-variant duplicate class the
+    2026-11-30 edition fold (#586) eliminated."""
+    incidence = load_family(edge_type, max_k=max_k, k2_cap=k2_cap)
+    labels = sorted(incidence)
+    member_sets = {lbl: set(incidence[lbl]) for lbl in labels}
+
+    def _fold(lbl: str) -> str:
+        # incidence_dict keys are '<edge_type>:<label>' — fold the label part
+        rest = lbl[len(edge_type) + 1 :] if lbl.startswith(f"{edge_type}:") else lbl
+        return _label_fold(rest)
+
+    groups: dict[str, list[str]] = {}
+    for lbl in labels:
+        groups.setdefault(_fold(lbl), []).append(lbl)
+    collisions = sorted((key, sorted(g)) for key, g in groups.items() if len(g) > 1)
+
+    shared = pair_shared_counts([sorted(set(incidence[lbl])) for lbl in labels])
+    subset_pairs = []
+    for (i, j), c in sorted(shared.items()):
+        a, b = labels[i], labels[j]
+        if relation_of(member_sets[a], member_sets[b]) == "subset":
+            subset_pairs.append((a, b, c))
+
+    placeholders = [lbl for lbl in labels if _is_placeholder(lbl, edge_type)]
+    return {
+        "family": edge_type,
+        "edges": len(labels),
+        "collision_groups": collisions,
+        "subset_pairs": subset_pairs,
+        "placeholders": placeholders,
+    }
+
+
+def _print_check_report(results: list[dict[str, Any]]) -> None:
+    for r in results:
+        print(
+            f"\n{r['family']}: {r['edges']} edges — "
+            f"{len(r['collision_groups'])} collision group(s), "
+            f"{len(r['subset_pairs'])} subset pair(s), "
+            f"{len(r['placeholders'])} placeholder label(s)"
+        )
+        for key, g in r["collision_groups"]:
+            print(f"  collision [{key}]: {' | '.join(g)}")
+        for a, b, c in r["subset_pairs"]:
+            print(f"  subset: '{a}' contained in '{b}' (shared {c})")
+        for lbl in r["placeholders"]:
+            print(f"  placeholder: '{lbl}'")
+    print(
+        "\nDuplicate-shape check (overlap_duplicates_and_pair_presence S1): "
+        "collision groups use the derivation's fold key; subset pairs need "
+        ">=2 shared members. Report-only — deletions stay operator decisions "
+        "via the derive-time re-home-aware prune."
+    )
+
+
 def _print_report(results: list[dict[str, Any]]) -> None:
     for r in results:
         print(
@@ -410,6 +496,12 @@ def _cli(argv: list[str] | None = None) -> int:
         default=2,
         help="minimum shared members for --pairs-out rows (default 2)",
     )
+    ap.add_argument(
+        "--check",
+        action="store_true",
+        help="duplicate-shape report (collision groups / subset pairs / "
+        "placeholder labels) instead of the overlap census",
+    )
     args = ap.parse_args(argv)
 
     orders = tuple(int(x) for x in args.orders.split(",") if x.strip())
@@ -427,6 +519,12 @@ def _cli(argv: list[str] | None = None) -> int:
     if unknown:
         print(f"unknown families (not in the store): {unknown}", file=sys.stderr)
         return 2
+
+    if args.check:
+        _print_check_report(
+            [check_family(s, max_k=args.max_k, k2_cap=args.k2_cap) for s in sources]
+        )
+        return 0
 
     results = [
         run_family(

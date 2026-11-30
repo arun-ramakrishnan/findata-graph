@@ -42,6 +42,14 @@ Nothing filed today — the next proposal lands here.
 
 ## Archived proposals
 
+- *(archived 2026-11-30)* — `overlap_duplicates_and_pair_presence`
+  (graph/, filed + executed 2026-11-30, completed.md #588 — S1 duplicates
+  detector (`hyper_motifs --check`: 0 collision groups post-fold / 19
+  subset pairs / 1 placeholder live), S2 edition pair-presence
+  (`edition_pair_check.py --entities` / `--pairs-file`), S3 newsletter
+  completeness (tier-0 label match 31/32 Reports/ PDFs processed);
+  17 hermetic tests, adjacent suites 158 passed).
+
 - *(archived 2026-11-30)* — `scc_cycle_truth_and_batched_walks` (graph/, filed +
   executed 2026-11-30, completed.md #585 — S1 SCC truth in
   `derive_ultimate_parent` (`cycle-member` 1,101 / `cycle-guard` 808 /

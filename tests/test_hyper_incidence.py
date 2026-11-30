@@ -53,6 +53,23 @@ from helpers.graph import hyper_communities as hc  # noqa: E402
 CO = ["Alpha", "Beta", "Gamma", "Delta", "Eps"]
 
 
+@pytest.fixture(autouse=True)
+def _pin_repo_root(tmp_path, monkeypatch):
+    """derive_hyperedges resolves the worklist + parking-journal paths from
+    dh._REPO_ROOT AT CALL TIME (derive_hyperedges.py:650/:654), so any
+    apply-mode call in this file would write under the LIVE findata/Misc/.
+    Measured 2026-11-30: test_event_hyperedges_per_row leaked "Ghost CP Co"
+    into counterparty_worklist.json from a single isolated run.
+
+    The pin target is deliberately NOT tmp_path itself: the industry/subsector
+    key contract (derive_hyperedges.py:476/:517) tries relative_to(_REPO_ROOT)
+    first and falls back to vault-root-relative keys only on ValueError — a
+    tmp_path pin makes tmp-vault notes resolve INTO it (multi-component keys)
+    and miss the path_to_name maps. A non-ancestor keeps that fallback live
+    while writes land in the sandbox. Tests needing a specific root re-pin."""
+    monkeypatch.setattr(dh, "_REPO_ROOT", tmp_path / "repo-root-pin")
+
+
 @pytest.fixture
 def conn(tmp_path) -> sqlite3.Connection:
     """Canonical schema (entities + graph_edges + hyper tables) + seed dyads."""
@@ -1538,3 +1555,179 @@ class TestGroupConvergence:
             ).fetchone()[0]
             == 0
         )
+
+
+class TestEditionTitleVariantFold:
+    """edition_title_variant_fold (2026-11-30): one newsletter edition = one
+    hyperedge regardless of capture-path spelling (underscore re-capture,
+    'The Chatter: ' prefix, punctuation). Stored label stays a display
+    spelling; convergence drops a stale spelling only when every member
+    re-homes (re-home-aware — orphan members from the retired dyad
+    extractor are kept for operator review)."""
+
+    @staticmethod
+    def _seed_variants(conn):
+        # staging: space form + a prefixed form + a punctuation-rich form
+        conn.executemany(
+            "INSERT INTO co_mention_editions (edition_title, entity_name, newsletter, source_ref)"
+            " VALUES (?, ?, 'The_Chatter', 't')",
+            [
+                ("A Quarter That Refuses To Behave", "Alpha"),
+                ("A Quarter That Refuses To Behave", "Beta"),
+                ("Between Seasons", "Gamma"),
+                ("Decoding Capex Capacity and Consumer Trends", "Eps"),
+            ],
+        )
+        # quotes: underscore re-capture of the first (subset), and the
+        # punctuation-rich spelling of the last (same norm key)
+        conn.executemany(
+            "INSERT INTO quotes (entity, quote_text, as_of_edition, source_ref) "
+            "VALUES (?, ?, ?, 't')",
+            [
+                ("Alpha", "q1", "A_Quarter_That_Refuses_To_Behave"),
+                ("Eps", "q2", "Decoding Capex, Capacity, and Consumer Trends"),
+            ],
+        )
+        conn.commit()
+
+    def test_fold_key_strips_prefix_and_punctuation(self):
+        assert dh.edition_fold_key("A_Quarter_That_Refuses_To_Behave") == (
+            dh.edition_fold_key("A Quarter That Refuses To Behave")
+        )
+        assert dh.edition_fold_key("The Chatter: Between Seasons") == (
+            dh.edition_fold_key("Between Seasons")
+        )
+        assert dh.edition_fold_key("BEL, HUL, Tata Capital") == (
+            dh.edition_fold_key("BEL HUL Tata Capital")
+        )
+        assert dh.edition_fold_key("Ed 1") != dh.edition_fold_key("Ed 2")
+
+    def test_collect_folds_under_display_spelling(self, conn):
+        self._seed_variants(conn)
+        hyper, weights = dh.collect_hyperedges(conn)
+        ed = hyper["edition"]
+        labels = set(ed)
+        # underscore re-capture folded INTO the space form, members unioned
+        assert "A Quarter That Refuses To Behave" in labels
+        assert "A_Quarter_That_Refuses_To_Behave" not in labels
+        assert ed["A Quarter That Refuses To Behave"] == {"Alpha", "Beta"}
+        # punctuation-rich spelling wins the display slot over the stripped one
+        assert "Decoding Capex, Capacity, and Consumer Trends" in labels
+        assert "Decoding Capex Capacity and Consumer Trends" not in labels
+        assert ed["Decoding Capex, Capacity, and Consumer Trends"] == {"Eps"}
+        # pre-existing fixture editions untouched by the fold
+        assert ed["Ed 1"] == {"Alpha", "Beta", "Gamma"} and ed["Ed 2"] == {"Delta"}
+        # weights re-keyed onto the display label
+        assert weights[("edition", "A Quarter That Refuses To Behave", "Alpha")] == 1.0
+        assert weights[("edition", "Decoding Capex, Capacity, and Consumer Trends", "Eps")] == 1.0
+
+    @staticmethod
+    def _store(conn, label, members):
+        conn.execute(
+            "INSERT INTO hyper_edges (edge_type, label, source_ref) VALUES ('edition', ?, 't')",
+            (label,),
+        )
+        eid = conn.execute(
+            "SELECT id FROM hyper_edges WHERE edge_type='edition' AND label=?", (label,)
+        ).fetchone()[0]
+        conn.executemany(
+            "INSERT INTO hyper_incidences (edge_id, entity_name) VALUES (?, ?)",
+            [(eid, m) for m in members],
+        )
+        conn.commit()
+
+    def test_prune_is_rehome_aware(self, conn):
+        # stored: display edge, a fully re-homed underscore twin, an
+        # underscore twin with an ORPHAN member, and a placeholder
+        self._store(conn, "A Quarter That Refuses To Behave", ["Alpha", "Beta"])
+        self._store(conn, "A_Quarter_That_Refuses_To_Behave", ["Alpha"])  # subset -> drop
+        self._store(conn, "Anchor_and_Ambitions", ["Gamma", "Delta"])  # Delta nowhere -> KEEP
+        self._store(conn, "<edition title>", ["Eps"])  # no target -> KEEP
+        wanted = {
+            "A Quarter That Refuses To Behave": {"Alpha", "Beta"},
+            "Anchor and Ambitions": {"Gamma"},
+        }
+        stats = dh.prune_stale_edition_edges(conn, wanted, dry_run=True)
+        assert stats == {
+            "stored": 4,
+            "kept": 1,
+            "dropped": 1,
+            "unrehomed": 2,
+            "orphan_members": 2,  # Delta + Eps
+        }
+        assert (
+            conn.execute("SELECT COUNT(*) FROM hyper_edges WHERE edge_type='edition'").fetchone()[0]
+            == 4
+        )  # dry-run wrote nothing
+        stats = dh.prune_stale_edition_edges(conn, wanted, dry_run=False)
+        labels = {
+            r[0] for r in conn.execute("SELECT label FROM hyper_edges WHERE edge_type='edition'")
+        }
+        assert labels == {
+            "A Quarter That Refuses To Behave",
+            "Anchor_and_Ambitions",
+            "<edition title>",
+        }
+        assert stats["dropped"] == 1 and stats["unrehomed"] == 2
+        # cascade took the re-homed twin's membership
+        assert (
+            conn.execute(
+                "SELECT COUNT(*) FROM hyper_incidences hi JOIN hyper_edges he ON he.id=hi.edge_id"
+                " WHERE he.edge_type='edition'"
+            ).fetchone()[0]
+            == 5
+        )
+        # idempotent
+        again = dh.prune_stale_edition_edges(conn, wanted, dry_run=False)
+        assert again["dropped"] == 0 and again["unrehomed"] == 2
+
+    def test_port_plan_and_apply(self, conn):
+        """port_retired_dyad_editions: orphan members of a stale spelling are
+        staged under the FOLDED display title (so the next derive re-homes
+        them); underscore-only editions get the space spelling; the
+        '<edition title>' placeholder is reported, never ported."""
+        import helpers.maintenance.port_retired_dyad_editions as port
+
+        self._seed_variants(conn)
+        # stored: display edge (kept), underscore twin with an orphan, an
+        # underscore-only edition, and the placeholder
+        self._store(conn, "A Quarter That Refuses To Behave", ["Alpha", "Beta"])
+        self._store(conn, "A_Quarter_That_Refuses_To_Behave", ["Alpha", "Gamma"])  # Gamma orphan
+        self._store(conn, "Anchor_and_Ambitions", ["Delta"])  # no staging edition at all
+        self._store(conn, "<edition title>", ["Eps"])
+        rows, unportable = port.port_plan(conn)
+        assert sorted(rows) == [
+            ("A Quarter That Refuses To Behave", "Gamma", "A_Quarter_That_Refuses_To_Behave"),
+            ("Anchor and Ambitions", "Delta", "Anchor_and_Ambitions"),
+        ]
+        assert unportable == ["<edition title>"]
+        before = conn.execute("SELECT COUNT(*) FROM co_mention_editions").fetchone()[0]
+        assert port.port(conn, dry_run=True) == 0
+        assert conn.execute("SELECT COUNT(*) FROM co_mention_editions").fetchone()[0] == before
+        assert port.port(conn, dry_run=False) == 0
+        staged = {
+            (a, b, c)
+            for a, b, c in conn.execute(
+                "SELECT edition_title, entity_name, source_ref FROM co_mention_editions"
+            )
+        }
+        assert ("A Quarter That Refuses To Behave", "Gamma", port.SOURCE_REF) in staged
+        assert ("Anchor and Ambitions", "Delta", port.SOURCE_REF) in staged
+        assert conn.execute("SELECT COUNT(*) FROM co_mention_editions").fetchone()[0] == before + 2
+        # idempotent: a second plan finds nothing left to stage
+        rows2, _ = port.port_plan(conn)
+        assert rows2 == []  # both orphans now re-home under the display titles
+        # and the derive converges: stale spellings drop, editions survive
+        hyper, weights = dh.collect_hyperedges(conn)
+        assert hyper["edition"]["Anchor and Ambitions"] == {"Delta"}
+        # the CLI order: apply (inserts the display edges) then prune
+        dh.apply_hyperedges(hyper, weights, conn=conn, dry_run=False)
+        stats = dh.prune_stale_edition_edges(conn, hyper["edition"], dry_run=False)
+        assert stats["dropped"] == 2 and stats["unrehomed"] == 1  # placeholder stays
+        assert {
+            r[0] for r in conn.execute("SELECT label FROM hyper_edges WHERE edge_type='edition'")
+        } >= {
+            "A Quarter That Refuses To Behave",
+            "Anchor and Ambitions",
+            "<edition title>",
+        }

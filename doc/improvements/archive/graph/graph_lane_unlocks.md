@@ -99,7 +99,15 @@ line (bridge count) only if the mode lands clean.
   cross-edge 3-node overlaps, 100% incidence coverage. Still
   consumer-gated — the #451 NO-GO (no production motif lane justified)
   stands; recorded so the corrected record does not decay into
-  "motifs are impossible".
+  "motifs are impossible". **MEASURED 2026-11-20, REJECTED as a
+  production lane** (`archive/graph/harvest_promotions_and_census_writeup.md`
+  §2.1–2.4: 1,258,775 distinct 3-node motifs, 17.0% cross-edge
+  multiplicity ≥2; edition 77.1% is period-panel duplication, the
+  partition families are definitional zeros). The clique-expansion
+  half of the reopen trigger was then FIRED 2026-11-30 and also reads
+  no signal (`archive/graph/hgx_unlock_shelf_probe.md` Lane 1 re-open
+  block) — the visibility defect is no longer the blocker, the
+  consumer is.
 - **U6 `index` community fit**: opt-in run only, broad indexes only;
   the §2.3 evidence predicts an EM collapse at k≥12 — run only if a
   consumer asks.
@@ -129,6 +137,12 @@ line (bridge count) only if the mode lands clean.
 
 ## 5. Unmet-trigger register (STAYS GATED — frozen 2026-10-31; re-swept 2026-11-30, no trigger flipped)
 
+> 2026-11-30 sweep outcome: one row MOVED — U5's reopen trigger fired and
+> was measured (both the SQL census on 2026-11-20 and the clique-expansion
+> half on 2026-11-30), verdict REJECTED, row restated to a consumer trigger.
+> Every other row's trigger is still unmet (perf/SQL arc pushes the
+> perf-gated rows further away, not closer).
+
 | Item | Reopen trigger | Measured now |
 |---|---|---|
 | LanceDB ANN-only sidecar (embedded_db_assessment.md) | cosine leg > ~1 s steady p50 (~5× corpus); sub-50 ms interactive consumer; LanceDB 1.0 + lexical parity | 190 ms steady at 179,264 rows (freeze); 2026-11-30 re-measure: `note_search_vec` = 19,390 rows × 512 dims, top-10 = 100 ms cold / 41 ms warm — nowhere near the trigger; audits show engine lexical legs structurally off FTS5 |
@@ -143,7 +157,7 @@ line (bridge count) only if the mode lands clean.
 | P2.2 incremental DuckDB materialization | mirror leg busts perf budget or grows >10× | 2.6–3.7 s, fine |
 | Security Phase 4 (deploy-time) | the app deploys | not deployed |
 | Mojo disposition | operator ruling on freeze-vs-retire | freeze recommended, pending |
-| U5 SQL-native motif census (S5; row added 2026-10-31 post-archival audit — S5 items had no trigger) | a hypergraph-structure consumer appears (e.g. the MMSBM block-disagreement row above) — run the census first; one GROUP BY over `hyper_incidences`, 100% incidence coverage | #451 NO-GO measured `compute_motifs` through a 24%-incidence-visibility window (76% of incidence mass unseen, hgx_unlock_shelf_probe.md); the SQL census itself is unmeasured |
+| U5 SQL-native motif census (S5; row added 2026-10-31 post-archival audit — S5 items had no trigger) | a hypergraph-structure consumer appears (e.g. the MMSBM block-disagreement row above) — run the census first; one GROUP BY over `hyper_incidences`, 100% incidence coverage | **MEASURED + REJECTED 2026-11-20** at 50.2–100% visibility: 1,258,775 distinct 3-node motifs, 17.0% cross-edge multiplicity ≥2; edition's 77.1% is period-panel duplication, partition families (industry/sub_sector/sector) are definitional zeros (`harvest_promotions_and_census_writeup.md` §2.1–2.4). Clique-expansion reopen half FIRED 2026-11-30, also no signal (`hgx_unlock_shelf_probe.md` Lane 1). Remaining trigger = a consumer needing motif/overlap QA on a **deduplicated** panel — not another census |
 | U6 `index` community fit (S5; row added 2026-10-31 post-archival audit — S5 items had no trigger) | a consumer asks for index-community QA — protocol pre-designed (hgx_over_dyads §2.3) | EM collapse at k=12/16 already measured (modularity 0.0000, hgx_over_dyads), so a run is confirmatory, not exploratory |
 
 ## 6. Non-goals
