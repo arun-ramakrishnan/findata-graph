@@ -303,11 +303,29 @@ def test_chains_cap_sampled_line_above_cap(
     db = _mk_db(tmp_path, doubled=10, directed=5)
     research = _mk_research(tmp_path, edge_touched=7)
     monkeypatch.setattr(graph_scale_watch, "CHAIN_CAP", 5)
+    monkeypatch.setattr(graph_scale_watch, "_kernel_exact_chains", lambda: False)
     rc = graph_scale_watch.main(["--check", "--db", str(db), "--research-db", str(research)])
     out = capsys.readouterr().out
     assert rc == 0, "sampled mode is sanctioned — never a gate failure"
     assert "chains-cap-watch: SAMPLED" in out
     assert "LOWER BOUNDS" in out
+    assert "1.4x" in out  # 7/5
+
+
+def test_chains_cap_kernel_line_above_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With graph_kernels the cap does not bind — do not advertise SAMPLED."""
+    db = _mk_db(tmp_path, doubled=10, directed=5)
+    research = _mk_research(tmp_path, edge_touched=7)
+    monkeypatch.setattr(graph_scale_watch, "CHAIN_CAP", 5)
+    monkeypatch.setattr(graph_scale_watch, "_kernel_exact_chains", lambda: True)
+    rc = graph_scale_watch.main(["--check", "--db", str(db), "--research-db", str(research)])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "chains-cap-watch: EXACT" in out
+    assert "graph_kernels" in out
+    assert "SAMPLED" not in out
     assert "1.4x" in out  # 7/5
 
 

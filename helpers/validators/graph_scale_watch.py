@@ -20,7 +20,10 @@ Read-only DuckDB open; two COUNT queries, sub-ms at any planned scale.
 Chains-cap watch (longest_chains_cap_policy S3, 2026-10-19): a third
 section reads the SQLite store and reports the edge-touched universe
 against ``stats.CHAIN_CAP`` — below cap: exact; above: SAMPLED advisory
-(lower-bound mode is sanctioned, exit stays 0). Read-only; any read
+(lower-bound mode is sanctioned, exit stays 0). When the Rust
+``graph_kernels`` extension is installed the cap does not bind: the
+diagnostic returns exact all-roots stats and the watcher says so instead
+of advertising the scipy fallback's sampled mode. Read-only; any read
 failure is a SKIP line.
 
 Hyper-scale watch (2026-11-02): the growth record's tail (09-25) saw the
@@ -147,6 +150,21 @@ def _hyper_watch(con) -> int:
         print(f"hyper-scale-watch: SKIP — hyper tables unreadable ({exc})")
         return 0
     return _hyper_line(inc, max_edge, tax)
+
+
+def _kernel_exact_chains() -> bool:
+    """True when ``graph_kernels`` can serve exact all-roots chain stats.
+
+    The watcher's cap line is only truthful for the scipy fallback: with
+    the Rust kernel installed, ``stats.longest_chains`` ignores the cap
+    and computes exact stats over every root. Probe the actual callable,
+    not just the module, so a stripped build still advertises SAMPLED.
+    """
+    try:
+        import graph_kernels
+    except ImportError:
+        return False
+    return hasattr(graph_kernels, "all_pairs_bfs_stats")
 
 
 def _edge_touched_count(db: Path) -> int:
@@ -362,13 +380,21 @@ def main(argv: list[str] | None = None) -> int:
             print(f"chains-cap-watch: SKIP — {research} unreadable ({exc})")
     if n is not None:
         if n > CHAIN_CAP:
-            print(
-                f"chains-cap-watch: SAMPLED — edge-touched n={n:,} > cap {CHAIN_CAP:,} "
-                f"({n / CHAIN_CAP:.1f}x): diameter exact via iFUB; distant-pairs "
-                "are stride-sample LOWER BOUNDS (stats.longest_chains). Exact "
-                "numbers on demand: longest_chains(exact=True) (~80 s / ~6 GB, "
-                "scipy_exact_universe)."
-            )
+            if _kernel_exact_chains():
+                print(
+                    f"chains-cap-watch: EXACT — edge-touched n={n:,} > cap "
+                    f"{CHAIN_CAP:,} ({n / CHAIN_CAP:.1f}x) but graph_kernels "
+                    "serves exact all-roots stats; only the pair display uses "
+                    "a stride sample above 512 roots."
+                )
+            else:
+                print(
+                    f"chains-cap-watch: SAMPLED — edge-touched n={n:,} > cap {CHAIN_CAP:,} "
+                    f"({n / CHAIN_CAP:.1f}x): diameter exact via iFUB; distant-pairs "
+                    "are stride-sample LOWER BOUNDS (stats.longest_chains). Exact "
+                    "numbers on demand: longest_chains(exact=True) (~80 s / ~6 GB, "
+                    "scipy_exact_universe)."
+                )
         else:
             print(f"chains-cap-watch: exact — edge-touched n={n:,} <= cap {CHAIN_CAP:,}")
     # All sections ran; the worst section wins (FIRE=1, everything else 0).

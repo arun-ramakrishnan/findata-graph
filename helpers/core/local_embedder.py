@@ -101,6 +101,7 @@ _N_CTX = 2048
 # miss-heavy batches; warm cycles (0 misses) never reach it.
 _DEFAULT_POOL_WORKERS = 4
 _POOL_MIN_TEXTS = 8  # below this the spawn overhead beats the speedup
+_SIDECAR_BATCH_CHUNK = 8  # texts per /v1/embeddings request on the batch path
 
 # --- Sidecar runtime (granite_sidecar_selector, revived 2026-10-08) ---------
 # One shared granite llama-server (the unified vendored binary, third leg,
@@ -153,6 +154,37 @@ def _sidecar_vec(text: str) -> list[float]:
             f"granite sidecar returned {len(vec)} dims, expected {DIM} — wrong model on port?"
         )
     return vec
+
+
+def _sidecar_vecs(texts: list[str]) -> list[list[float]]:
+    """One sidecar batch forward, UNNORMALIZED — mirrors _sidecar_vec's
+    contract so both runtimes share the _normalize call sites. Unlike the
+    in-process Llama multi-input decode (which accumulates every text into
+    one decode), the llama-server /v1/embeddings endpoint returns one
+    embedding per input; measured 5.94/s batch-of-8 vs 3.46/s serial on
+    medium sections (1.72x)."""
+    body = json.dumps({"input": texts}).encode()
+    req = urllib.request.Request(  # noqa: S310 — loopback, host from env
+        f"http://{_SIDECAR_HOST}:{_SIDECAR_PORT}/v1/embeddings",
+        body,
+        {"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=120) as r:  # noqa: S310  # loopback, host from env
+        rows = json.load(r)["data"]
+    if len(rows) != len(texts):
+        raise RuntimeError(
+            f"granite sidecar returned {len(rows)} embeddings for "
+            f"{len(texts)} inputs — count mismatch"
+        )
+    out = []
+    for row in rows:
+        vec = row["embedding"]
+        if len(vec) != DIM:
+            raise RuntimeError(
+                f"granite sidecar returned {len(vec)} dims, expected {DIM} — wrong model on port?"
+            )
+        out.append(vec)
+    return out
 
 
 def _sidecar_ready_for(mode: str) -> bool:
@@ -345,20 +377,42 @@ def embed_documents(texts: list[str]) -> list[list[float]]:
     same scale the Q8<->F16 probe settled as ~2 orders below eval
     resolution, so cached batch-era and fresh per-text vectors mix
     fine). The pool path's workers were already per-text.
+
+    SIDECAR BATCHING (2026-12-01): the llama-server /v1/embeddings
+    endpoint accepts a list and returns one embedding per input, so the
+    sidecar path sends fixed chunks of _SIDECAR_BATCH_CHUNK texts per
+    request. The single-shot probe (one HTTP round trip) measured
+    1.7x on medium sections, but end-to-end embed_documents through
+    the normal sidecar path shows no consistent gain over per-text
+    (medium 0.97x, short 1.07x, long 0.92x in the 3-rep matrix) —
+    llama-server serializes batch forwards through its single slot
+    anyway, so the win is one round trip, not compute. Kept anyway:
+    chunks halve the request count, vectors stay equivalent (worst
+    per-component diff vs per-text ~2.5e-3, the same decode-shape
+    scale as the in-process batch), and a bad chunk falls back to
+    per-text sidecar/in-process without failing the batch. In-process
+    path stays per-text as before.
     """
     if not texts:
         return []
     mode = _sidecar_mode()
     if _sidecar_ready_for(mode):
         out = []
-        for text in texts:
+        for start in range(0, len(texts), _SIDECAR_BATCH_CHUNK):
+            chunk = texts[start : start + _SIDECAR_BATCH_CHUNK]
             try:
-                vec = _sidecar_vec(text)
+                raws = _sidecar_vecs(chunk)
             except Exception:
                 if mode == "sidecar":
                     raise
-                vec = _encode(_get_model(), text)  # auto failsafe mid-batch
-            out.append(_normalize(vec) if any(vec) else vec)
+                raws = []
+                for text in chunk:
+                    try:
+                        vec = _sidecar_vec(text)
+                    except Exception:
+                        vec = _encode(_get_model(), text)  # auto failsafe mid-batch
+                    raws.append(vec)
+            out.extend(_normalize(vec) if any(vec) else vec for vec in raws)
         return out
     model = _get_model()
     out = []

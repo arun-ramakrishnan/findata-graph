@@ -132,6 +132,62 @@ class TestSidecarSelector:
                 os.environ["GRANITE_EMBEDDER"] = old
 
 
+class TestSidecarBatch:
+    """Sidecar batching in embed_documents (2026-12-01): chunks of
+    _SIDECAR_BATCH_CHUNK per /v1/embeddings request, per-text fallback on
+    bad responses. Hermetic: probe and HTTP clients monkeypatched."""
+
+    def test_batch_chunks_and_preserves_order(self, monkeypatch):
+        monkeypatch.setattr(LE, "_sidecar_healthy", lambda: True)
+        calls = []
+
+        def fake_vecs(texts):
+            calls.append(list(texts))
+            return [[float(len(t))] * LE.DIM for t in texts]
+
+        monkeypatch.setattr(LE, "_sidecar_vecs", fake_vecs)
+        monkeypatch.setattr(
+            LE,
+            "_sidecar_vec",
+            lambda t: (_ for _ in ()).throw(AssertionError("per-text path used")),
+        )
+        texts = [f"text {i}" for i in range(LE._SIDECAR_BATCH_CHUNK + 3)]
+        out = LE.embed_documents(texts)
+        assert [len(c) for c in calls] == [LE._SIDECAR_BATCH_CHUNK, 3]
+        expected = [LE._normalize([float(len(t))] * LE.DIM) for t in texts]
+        assert out == expected
+
+    def test_auto_bad_response_falls_back_per_text(self, monkeypatch):
+        monkeypatch.setattr(LE, "_sidecar_healthy", lambda: True)
+        monkeypatch.setattr(
+            LE,
+            "_sidecar_vecs",
+            lambda texts: (_ for _ in ()).throw(RuntimeError("count mismatch")),
+        )
+        used = []
+        monkeypatch.setattr(
+            LE, "_sidecar_vec", lambda t: used.append(t) or [float(len(t))] * LE.DIM
+        )
+        monkeypatch.setattr(
+            LE, "_embed_process", lambda t: [0.0] * LE.DIM
+        )  # prove in-process leg never reached
+        out = LE.embed_documents(["a", "bb"])
+        assert used == ["a", "bb"]
+        expected = [LE._normalize([1.0] * LE.DIM), LE._normalize([2.0] * LE.DIM)]
+        assert out == expected
+
+    def test_sidecar_mode_bad_response_raises(self, monkeypatch):
+        monkeypatch.setenv("GRANITE_EMBEDDER", "sidecar")
+        monkeypatch.setattr(LE, "_sidecar_healthy", lambda: True)
+        monkeypatch.setattr(
+            LE,
+            "_sidecar_vecs",
+            lambda texts: (_ for _ in ()).throw(RuntimeError("bad shape")),
+        )
+        with pytest.raises(RuntimeError, match="bad shape"):
+            LE.embed_documents(["a"])
+
+
 class TestGates:
     def test_embed_refuses_when_unavailable(self, monkeypatch):
         # conftest pins available() -> False; the sidecar is pinned down too

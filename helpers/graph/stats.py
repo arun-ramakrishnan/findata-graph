@@ -1194,8 +1194,9 @@ if __name__ == "__main__":
         "--exact-chains",
         action="store_true",
         help="longest chains over ALL roots, exact distances (scipy_exact_universe "
-        "S2; ~4-5 min and ~6 GB peak at the live 21.5k-root set — never the "
-        "gate path; the default stays a 3,000-root stride sample)",
+        "S2). With graph_kernels installed this is already the default and the "
+        "flag is a no-op (~14 s / ~0.5 GB at 22k roots); the scipy fallback is "
+        "~80 s / ~6 GB. Never the gate path.",
     )
     _args = _ap.parse_args()
     sys.exit(print_stats(exact_chains=_args.exact_chains))
