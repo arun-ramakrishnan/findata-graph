@@ -103,9 +103,16 @@ def name_key(name: str) -> str:
     short runs of single alphanumeric tokens are joined post-casefold;
     ``Acme Gmb H`` still stays apart from ``Acme GmbH`` (a real word
     boundary, not a letter run)."""
-    s = unicodedata.normalize("NFKD", name.strip())
-    s = "".join(ch for ch in s if not unicodedata.combining(ch))
-    s = FOOTNOTE_RE.sub("", s)
+    s = name.strip()
+    if not s.isascii():
+        # NFKD is identity on ASCII and only non-ASCII strings carry
+        # combining marks — skip the per-character fold for the common
+        # case (357 of 32,134 roster names are non-ASCII; the fold was
+        # 0.059 s of a 0.32 s roster pass, guard makes it 0.002 s).
+        s = unicodedata.normalize("NFKD", s)
+        s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    if "*" in s:  # FOOTNOTE_RE can only match where an asterisk survives
+        s = FOOTNOTE_RE.sub("", s)
     s = _APOSTROPHE_RE.sub("", s)
     s = _camel_split(s)
     s = _PUNCT_RE.sub(" ", s)

@@ -118,6 +118,47 @@ def test_rows_equal_by_index_and_name(sqlite_store, duckdb_store):
     con_duck.close()
 
 
+def test_row_name_lookup_shares_one_map_per_result(duckdb_store):
+    """S2 pattern_literal_gates: the {name: index} map is built once per
+    cursor and referenced by every row — not rebuilt per access or per row."""
+    con = connect_funnel(duckdb_store)
+    try:
+        rows = con.execute("SELECT name, ticker FROM entities ORDER BY name").fetchall()
+        assert rows[0]["name"] == "A Ltd"
+        assert rows[0]._map is rows[1]._map is rows[2]._map
+        # A fresh execute is a fresh result set with its own map (no stale
+        # columns leaking across statements on one connection).
+        rows2 = con.execute("SELECT ticker FROM entities ORDER BY name").fetchall()
+        assert rows2[0]["ticker"] == "A.NS"
+        assert rows2[0]._map is not rows[0]._map
+    finally:
+        con.close()
+
+
+def test_row_unknown_column_raises_keyerror_without_cause(duckdb_store):
+    con = connect_funnel(duckdb_store)
+    try:
+        row = con.execute("SELECT name FROM entities LIMIT 1").fetchone()
+        with pytest.raises(KeyError) as exc:
+            row["nope"]
+        assert exc.value.__suppress_context__  # `from None`, not ValueError-chained
+    finally:
+        con.close()
+
+
+def test_row_duplicate_columns_first_match_and_full_keys(duckdb_store):
+    """tuple.index parity: duplicate names keep BOTH entries in keys() and
+    name lookup resolves to the FIRST occurrence."""
+    con = connect_funnel(duckdb_store)
+    try:
+        row = con.execute("SELECT 1 AS x, 2 AS x").fetchone()
+        assert row["x"] == 1
+        assert row.keys() == ("x", "x")
+        assert tuple(row) == (1, 2)
+    finally:
+        con.close()
+
+
 def test_row_factory_none_returns_raw_duckdb(duckdb_store):
     con = connect_funnel(duckdb_store, row_factory=None)
     assert isinstance(con, duckdb.DuckDBPyConnection)

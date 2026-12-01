@@ -42,6 +42,16 @@ entry number and stale DONE pointers):
 
 ## Archived proposals
 
+- *(archived 2026-12-01)* — `pattern_literal_gates`
+  (database/, filed + executed 2026-12-01, completed.md #592 — S1
+  mechanically derived literal AND-group gates for the PATTERNS body scan
+  (2.39x serial / 2.85x pooled Companies, 1.47x perf leg; post-landing
+  parity fixup: optional-REPEAT run fusion blocked tie-up jv_with matches,
+  1/33 gates changed), S2 DuckDBRow shared first-occurrence column map
+  (1.5–2.2x per-access), S3 `EntityResolver` ASCII/lazy-fuzzy build
+  (1.79x exact-tier, roster parity 32,134/32,134), S4 derive_events
+  sense-regex gates evaluated NO-GO (0.951x — short-line doctrine)).
+
 - *(archived 2026-12-01)* — `hermeticity_unit_fixture_duckdb_redirect`
   (testing/, filed 2026-11-30 + executed 2026-12-01, completed.md #591 —
   S1 generation-lookup redirect in `seeded_graph_sqlite_db`

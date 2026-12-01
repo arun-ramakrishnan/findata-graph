@@ -115,6 +115,7 @@ from helpers.graph.triage_pending_relations import (  # noqa: E402
     _noise_reason,
     row_id,
 )
+from helpers.graph.pattern_gate import derive_gate, gate_blocked, gate_hay  # noqa: E402
 from helpers.graph.edge_conventions import (  # noqa: E402
     SYMMETRIC_EDGE_TYPES,
     canonical_pair,
@@ -455,15 +456,20 @@ class EntityResolver:
         self._by_canonical: dict[str, str] = {}
         for n in self._names:
             self._by_canonical.setdefault(_canonical_key(n), n)
-        # Pre-tokenized entity names (avoids re-tokenizing in the _fuzzy loop).
-        self._name_tokens: list[tuple[str, frozenset]] = [(n, _tokens(n)) for n in self._names]
-        # Reverse index: single token → names containing it. Lets _fuzzy find
-        # candidate entities sharing ≥1 token in O(candidates) instead of
-        # scanning all N entities per resolve() call.
-        self._by_token: dict[str, list[str]] = {}
-        for n, toks in self._name_tokens:
-            for t in toks:
-                self._by_token.setdefault(t, []).append(n)
+        # Pre-tokenized entity names (avoids re-tokenizing in the _fuzzy loop)
+        # and the reverse single-token → names index behind them. Both feed
+        # ONLY `_fuzzy`, which `resolve()` reaches when `allow_fuzzy` — so an
+        # exact-tier resolver (derive_events participants) skips the build
+        # (~0.09 s of the ~0.47 s cold build on a 32k-name roster).
+        if allow_fuzzy:
+            self._name_tokens: list[tuple[str, frozenset]] = [(n, _tokens(n)) for n in self._names]
+            self._by_token: dict[str, list[str]] = {}
+            for n, toks in self._name_tokens:
+                for t in toks:
+                    self._by_token.setdefault(t, []).append(n)
+        else:
+            self._name_tokens = []
+            self._by_token = {}
         # E1 (2026-08-23): ambiguity audit log. When the fuzzy matcher finds
         # MULTIPLE candidates tied at the top score, the first wins silently
         # today; we record those ties here so runs can surface them as Tier-C
@@ -1202,6 +1208,21 @@ PATTERNS: list[tuple[re.Pattern, str, bool, str]] = [
         False,
         "forward",
     ),
+]
+
+# Mechanical literal gates for the PATTERNS sweep (2026-12-01 perf arc;
+# doc/improvements/archive/database/pattern_literal_gates.md S1,
+# completed.md #592). For each entry,
+# pattern_gate.derive_gate walks the pattern's sre parse tree and returns
+# <=3 AND-groups of literals every match must contain;
+# _process_pattern_matches skips the finditer for a (pattern, body) pair
+# when any group is absent from the case-folded body. That is a necessary
+# condition by construction, so a skip can never drop a real match;
+# a body that passes the gate runs the unchanged finditer. Parity is
+# pinned by tests/test_pattern_gate.py (walker units + engine re-probe)
+# and the live A/B guard over findata/Companies.
+PATTERN_GATES: list[tuple[frozenset[str], ...] | None] = [
+    derive_gate(pat) for pat, _edge_type, _symmetric, _direction in PATTERNS
 ]
 
 # Group-name patterns — used to derive same_group edges across multiple
@@ -2525,7 +2546,10 @@ def _process_pattern_matches(
     unresolved: list[Unresolved],
 ) -> None:
     """Process all pattern matches for one section body."""
-    for pat, edge_type, symmetric, direction in PATTERNS:
+    hay = gate_hay(body)
+    for (pat, edge_type, symmetric, direction), gate in zip(PATTERNS, PATTERN_GATES, strict=True):
+        if gate is not None and gate_blocked(gate, hay):
+            continue
         for m in pat.finditer(body):
             match_direction = direction
             if (

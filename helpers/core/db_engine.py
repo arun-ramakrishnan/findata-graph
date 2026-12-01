@@ -52,21 +52,27 @@ _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 class DuckDBRow(tuple):
     """Tuple subclass that also accepts column-name indexing (sqlite.Row
-    surface). ``_cols`` holds the column names for the enclosing result.
+    surface). ``_cols`` holds the column names for the enclosing result;
+    ``_map`` is that result's shared ``{name: first index}`` dict — built
+    once by the cursor, referenced by every row of the set, so name-indexing
+    is a dict hit instead of a ``tuple.index`` scan per access (S2 of
+    pattern_literal_gates: 706,979 accesses cost 0.854s on the
+    derive_insights render passes).
     (No ``__slots__``: tuple subclasses cannot have non-empty slots.)"""
 
     _cols: tuple[str, ...]
+    _map: dict[str, int]
 
-    def __new__(cls, values: tuple, cols: tuple[str, ...]) -> DuckDBRow:
+    def __new__(cls, values: tuple, cols: tuple[str, ...], colmap: dict[str, int]) -> DuckDBRow:
         obj = super().__new__(cls, values)
         obj._cols = cols
+        obj._map = colmap
         return obj
 
     def __getitem__(self, key):
         if isinstance(key, str):
-            try:
-                idx = self._cols.index(key)
-            except ValueError:
+            idx = self._map.get(key)
+            if idx is None:
                 raise KeyError(key) from None
             return super().__getitem__(idx)
         return super().__getitem__(key)
@@ -88,6 +94,12 @@ class _DuckDBCursor:
     ) -> None:
         self._raw = raw_cursor
         self._cols = cols
+        # First-occurrence name→index map, shared by every row this cursor
+        # hands out (setdefault keeps the tuple.index first-match semantics
+        # for duplicate column names).
+        self._colmap: dict[str, int] = {}
+        for i, c in enumerate(cols):
+            self._colmap.setdefault(c, i)
         # Result pinned at execute time. The raw connection keeps ONE result
         # (rowcount, description, rows), so a statement the proxy itself runs
         # after the batch — the COMMIT that makes a bare executemany durable —
@@ -99,9 +111,9 @@ class _DuckDBCursor:
         if self._raw is None:
             return None
         if self._rows is not None:
-            return DuckDBRow(self._rows.pop(0), self._cols) if self._rows else None
+            return DuckDBRow(self._rows.pop(0), self._cols, self._colmap) if self._rows else None
         row = self._raw.fetchone()
-        return DuckDBRow(row, self._cols) if row is not None else None
+        return DuckDBRow(row, self._cols, self._colmap) if row is not None else None
 
     def fetchall(self) -> list[DuckDBRow]:
         if self._raw is None:
@@ -109,8 +121,8 @@ class _DuckDBCursor:
         if self._rows is not None:
             rows = self._rows
             self._rows = []
-            return [DuckDBRow(r, self._cols) for r in rows]
-        return [DuckDBRow(r, self._cols) for r in self._raw.fetchall()]
+            return [DuckDBRow(r, self._cols, self._colmap) for r in rows]
+        return [DuckDBRow(r, self._cols, self._colmap) for r in self._raw.fetchall()]
 
     def __iter__(self):
         # duckdb 2.0: connection.execute() returns the connection, which is
