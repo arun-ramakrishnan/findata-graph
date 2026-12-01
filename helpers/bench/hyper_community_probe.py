@@ -170,6 +170,21 @@ def run_case(edges, truth, k, seed):
         con.close()
 
 
+# ---------------------------------------------------------------------------
+# Live-family variant (G2/G3 gate — pending.md:832-857)
+# ---------------------------------------------------------------------------
+# The planted cases above bank G1 (ARI vs planted truth >= 0.60). The live
+# variant banks G2 (second-opinion ARI >= 0.15 vs the incumbent
+# bipartite_louvain_community over the common node set on the real
+# DEFAULT_SOURCES families) and G3 (seed stability 42->43 ARI >= 0.80 with
+# block count within +/-25% of the incumbent). Candidate is HySC by default
+# (returns block labels, ARI-comparable); core_periphery returns a continuous
+# coreness score and is not ARI-comparable, so it is out of scope here.
+
+LIVE_DEFAULT_SOURCES = ("sector", "theme", "industry", "sub_sector")
+LIVE_METRIC_INCUMBENT = "bipartite_louvain_community"
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--incidences", type=int, default=6_000)
@@ -178,10 +193,51 @@ def main(argv=None):
     p.add_argument("--k", type=int, default=8)
     p.add_argument("--seed", type=int, default=7)
     p.add_argument("--json", action="store_true")
+    p.add_argument(
+        "--live",
+        action="store_true",
+        help="run the live-family G2/G3 gate variant (candidate vs incumbent "
+        "bipartite_louvain_community on DEFAULT_SOURCES) instead of the planted case",
+    )
+    p.add_argument(
+        "--candidate",
+        default="hysc",
+        choices=["hysc"],
+        help="live variant candidate lane (default: hysc)",
+    )
+    p.add_argument(
+        "--sources",
+        default=",".join(LIVE_DEFAULT_SOURCES),
+        help="live variant sources (comma-separated; default: sector,theme,industry,sub_sector)",
+    )
+    p.add_argument(
+        "--hysc-planted",
+        action="store_true",
+        help="run the planted HySC positive control (G1) instead of the default "
+        "bipartite/Hy-MMSBM/onager case",
+    )
     args = p.parse_args(argv)
 
+    if args.live:
+        return _live_cli(
+            [
+                "--sources",
+                args.sources,
+                "--candidate",
+                args.candidate,
+                "--k",
+                str(args.k),
+                "--seed",
+                str(args.seed),
+                *(["--json"] if args.json else []),
+            ]
+        )
+
     edges, truth = gen_hyper_planted(args.nodes, args.incidences, args.cap, args.k, seed=args.seed)
-    row = run_case_bip(edges, truth, args.k, args.seed)
+    if args.hysc_planted:
+        row = run_case_hysc_planted(edges, truth, args.k, args.seed)
+    else:
+        row = run_case_bip(edges, truth, args.k, args.seed)
 
     out_dir = Path("bench_data/hyper_community_probe")
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -216,6 +272,46 @@ def bipartite_louvain_pairs(pairs, seed=42):
     g.es["weight"] = [1.0] * len(pairs)
     comm = g.community_multilevel(weights=g.es["weight"])
     return {e: int(comm.membership[e_idx[e]]) for e in entities}
+
+
+def run_case_hysc_planted(edges, truth, k, seed):
+    """HySC planted positive control (G1): ARI vs planted truth on kept incidence.
+
+    Mirrors run_case_bip's truth mapping (entities are named "n<id>"); banks
+    the G1 record at the gate scale (12,023 incidences). HySC returns
+    {entity: {block, ...}} — ARI-comparable. core_periphery is out of scope
+    (continuous coreness, not a partition).
+    """
+    inc = incidence_dict(edges)
+    kept, giants, singletons = _exclude_degenerate(inc, allow_giant=False)
+    from helpers.graph.hyper_hysc import fit_hysc
+
+    t0 = time.perf_counter()
+    fit = fit_hysc(kept, k=k, seed=seed)
+    t_hysc = time.perf_counter() - t0
+
+    n_inc = sum(len(m) for m in kept.values())
+    n_entities = len({m for members in kept.values() for m in members})
+    common = sorted(set(fit.keys()))
+    ari_hysc_truth = None
+    if len(common) >= 2:
+        tv = [truth[int(c[1:])] for c in common]
+        ari_hysc_truth = float(
+            adjusted_rand_score(tv, [fit[c]["block"] for c in common])
+        )
+    n_blocks = len({int(fit[c]["block"]) for c in common})
+    return {
+        "n_incidences": n_inc,
+        "n_entities": n_entities,
+        "n_hyperedges": len(kept),
+        "t_hysc_fit_s": round(t_hysc, 3),
+        "ari_hysc_truth": ari_hysc_truth,
+        "n_blocks": n_blocks,
+        "nodes_common": len(common),
+        "k": k,
+        "seed": seed,
+        "g1_pass": ari_hysc_truth is not None and ari_hysc_truth >= 0.60,
+    }
 
 
 def run_case_bip(edges, truth, k, seed):
@@ -300,6 +396,160 @@ def run_case_bip(edges, truth, k, seed):
         }
     finally:
         con.close()
+
+
+# ---------------------------------------------------------------------------
+# Live-family variant (G2/G3 gate — pending.md:832-857)
+# ---------------------------------------------------------------------------
+# The planted cases above bank G1 (ARI vs planted truth >= 0.60). The live
+# variant banks G2 (second-opinion ARI >= 0.15 vs the incumbent
+# bipartite_louvain_community over the common node set on the real
+# DEFAULT_SOURCES families) and G3 (seed stability 42->43 ARI >= 0.80 with
+# block count within +/-25% of the incumbent). Candidate is HySC by default
+# (returns block labels, ARI-comparable); core_periphery returns a continuous
+# coreness score and is not ARI-comparable, so it is out of scope here.
+
+
+def _live_incidence(sources):
+    """Live h_incidence as {edge_type:label: [members]} via the canonical loader.
+
+    Returns None when the star store is absent (pristine clone) — the live
+    variant SKIPs cleanly, never crashes."""
+    from helpers.graph import hyper_arrow as ha
+
+    n = ha.store_rowcount(list(sources))
+    if not n:
+        return None
+    tbl = ha.load_incidence_arrow(list(sources), source="live")
+    return ha.incidence_dict(tbl)
+
+
+def _candidate_blocks(incidence, *, candidate, k, seed):
+    """Run the candidate lane over the live incidence; return {entity: block_id}.
+
+    HySC returns {entity: {block, ...}} (ARI-comparable). core_periphery returns
+    a continuous score and is rejected here — G2/G3 need a partition."""
+    kept, _giants, _singles = _exclude_degenerate(incidence, allow_giant=False)
+    if candidate == "hysc":
+        from helpers.graph.hyper_hysc import fit_hysc
+
+        fit = fit_hysc(kept, k=k, seed=seed)
+        return {e: int(p["block"]) for e, p in fit.items()}
+    msg = f"live candidate must be 'hysc' (ARI-comparable), got {candidate!r}"
+    raise ValueError(msg)
+
+
+def _incumbent_blocks(incidence, *, seed):
+    """Incumbent bipartite_louvain_community over the same incidence."""
+    from helpers.graph.bipartite_communities import bipartite_louvain_communities
+
+    kept, _giants, _singles = _exclude_degenerate(incidence, allow_giant=False)
+    pairs = [(f"h{i}", m) for i, members in enumerate(kept.values()) for m in members]
+    return bipartite_louvain_communities(pairs, seed=seed)
+
+
+def run_case_live(*, sources=LIVE_DEFAULT_SOURCES, candidate="hysc", k=8, seed=42):
+    """G2 (second-opinion ARI vs incumbent) + G3 (seed 42->43 stability).
+
+    Banks to bench_data/hyper_community_probe/live_<ts>.json. Returns the row
+    dict; SKIPs (returns {"skip": reason}) when the star store is absent."""
+    incidence = _live_incidence(sources)
+    if incidence is None:
+        return {"skip": "h_incidence absent (star store not built)"}
+
+    t0 = time.perf_counter()
+    inc_comm = _incumbent_blocks(incidence, seed=seed)
+    t_inc = time.perf_counter() - t0
+
+    t0 = time.perf_counter()
+    cand_comm = _candidate_blocks(incidence, candidate=candidate, k=k, seed=seed)
+    t_cand = time.perf_counter() - t0
+
+    # G3: seed stability — rerun candidate at seed+1
+    t0 = time.perf_counter()
+    cand_comm_s2 = _candidate_blocks(incidence, candidate=candidate, k=k, seed=seed + 1)
+    t_cand_s2 = time.perf_counter() - t0
+
+    common = sorted(set(inc_comm) & set(cand_comm))
+    common_s2 = sorted(set(inc_comm) & set(cand_comm_s2))
+    ari_g2 = ari_g3 = None
+    if len(common) >= 2:
+        ari_g2 = float(
+            adjusted_rand_score(
+                [inc_comm[c] for c in common],
+                [cand_comm[c] for c in common],
+            )
+        )
+    if len(common_s2) >= 2:
+        ari_g3 = float(
+            adjusted_rand_score(
+                [cand_comm[c] for c in common_s2],
+                [cand_comm_s2[c] for c in common_s2],
+            )
+        )
+
+    n_inc_blocks = len(set(inc_comm.values()))
+    n_cand_blocks = len(set(cand_comm.values()))
+    n_cand_blocks_s2 = len(set(cand_comm_s2.values()))
+    block_ratio = round(n_cand_blocks / max(1, n_inc_blocks), 3)
+    block_ratio_s2 = round(n_cand_blocks_s2 / max(1, n_inc_blocks), 3)
+
+    return {
+        "sources": list(sources),
+        "candidate": candidate,
+        "n_incidences": sum(len(m) for m in incidence.values()),
+        "n_entities": len({m for members in incidence.values() for m in members}),
+        "n_hyperedges": len(incidence),
+        "t_incumbent_s": round(t_inc, 3),
+        "t_candidate_s": round(t_cand, 3),
+        "t_candidate_s2_s": round(t_cand_s2, 3),
+        "ari_g2_vs_incumbent": ari_g2,
+        "ari_g3_seed_stability": ari_g3,
+        "n_incumbent_blocks": n_inc_blocks,
+        "n_candidate_blocks": n_cand_blocks,
+        "n_candidate_blocks_s2": n_cand_blocks_s2,
+        "block_ratio": block_ratio,
+        "block_ratio_s2": block_ratio_s2,
+        "nodes_common": len(common),
+        "k": k,
+        "seed": seed,
+        "g2_pass": ari_g2 is not None and ari_g2 >= 0.15,
+        "g3_pass": (
+            ari_g3 is not None
+            and ari_g3 >= 0.80
+            and abs(block_ratio - 1.0) <= 0.25
+            and abs(block_ratio_s2 - 1.0) <= 0.25
+        ),
+    }
+
+
+def _live_cli(argv=None):
+    p = argparse.ArgumentParser(description="Live-family G2/G3 gate probe")
+    p.add_argument("--sources", default=",".join(LIVE_DEFAULT_SOURCES))
+    p.add_argument("--candidate", default="hysc", choices=["hysc"])
+    p.add_argument("--k", type=int, default=8)
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--json", action="store_true")
+    args = p.parse_args(argv)
+
+    sources = [s.strip() for s in args.sources.split(",") if s.strip()]
+    row = run_case_live(sources=sources, candidate=args.candidate, k=args.k, seed=args.seed)
+
+    out_dir = Path("bench_data/hyper_community_probe")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ts = time.strftime("%Y%m%d-%H%M%S")
+    out_path = out_dir / f"live_{ts}.json"
+    out_path.write_text(json.dumps(row, indent=2) + "\n")
+
+    if args.json:
+        print(json.dumps(row))
+    else:
+        if "skip" in row:
+            print(f"SKIP: {row['skip']}")
+        else:
+            print("  ".join(f"{k}={v}" for k, v in row.items()))
+        print(f"banked -> {out_path}")
+    return 0
 
 
 if __name__ == "__main__":

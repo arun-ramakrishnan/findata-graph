@@ -737,10 +737,10 @@ recompute-graph: ## Recompute all graph analytics and persist to graph_analytics
 > python3 helpers/graph/algorithms.py --all --jobs 4 --apply
 > @echo "✓ graph_analytics refreshed (degree, pagerank, betweenness, louvain, ..., link_prediction)"
 
-recompute-hyper: ## Recompute HGX hyper metrics (hy-MMSBM communities + ho/s centralities) into graph_analytics
+recompute-hyper: ## Recompute HGX hyper metrics (hy-MMSBM + HySC communities + ho/s centralities) into graph_analytics
 > python3 helpers/graph/hyper_communities.py --apply
 > python3 helpers/graph/hyper_centralities.py --apply
-> @echo "✓ hyper metrics refreshed (hypermmsbm_community, ho_pagerank, s_betweenness, s_closeness)"
+> @echo "✓ hyper metrics refreshed (hypermmsbm_community, hysc_community, ho_pagerank, s_betweenness, s_closeness)"
 
 hyper-star-centrality: ## OPT-IN s-walk centralities over the standing star families (index/subsidiary/supply; star_hyperedge_consumer_wiring S3) — k≥3 portfolios only, operator-gated
 > python3 helpers/graph/hyper_centralities.py --apply --sources index,subsidiary,supply

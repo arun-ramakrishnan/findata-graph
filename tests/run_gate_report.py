@@ -330,6 +330,14 @@ GATES: dict[str, Gate] = {
             # MISMATCH archaeology 7 s into snapshot_check.
             Step("snapshot-fresh", (_PY, "helpers/maintenance/snapshot_db.py", "--quick")),
             Step("snapshot_check", (_PY, "helpers/maintenance/snapshot_db.py", "--check")),
+            # csr_freshness_gate (csr_freshness_lane.md #354, promoted to qa
+            # 2026-12-01): the CSR substrate carries the source generation in
+            # its manifest; any DB write orphans it and shortest_path silently
+            # falls back to the SQL recursive-CTE path (~477 ms vs ~1 ms fresh,
+            # 500×). Fails here in ~0.3 s with the exact remediation (make csr)
+            # instead of a silent per-query regression. Was advisory-only
+            # (csr-fresh-check) — promotion makes staleness blocking.
+            Step("csr-fresh", (_MAKE, "csr-check")),
         ),
     ),
     "integration": Gate(

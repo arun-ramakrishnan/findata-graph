@@ -9,6 +9,13 @@ the consumer that attacks the assessment §7.4 limitation (the taxonomy cannot
 be inferred, only hand-authored; here the corpus's own incidence proposes the
 groupings).
 
+Folds in the HySC (hypergraph spectral clustering) lane — the consumer-arc
+call site (hgx_unlock_lanes_and_emeans #549). On --apply, along with
+``hypermmsbm_community``, `hyper_hysc.fit_hysc` runs at its gate-validated
+config (HYSC_K=24, HYSC_SEED=42 — see hyper_hysc module docstring) and the
+result is persisted as `hysc_community` in the same write. The standalone
+`hyper_hysc.py` CLI is retired; this module is its only consumer.
+
 Read-only by default; `--apply` persists to graph_analytics via
 algorithms.write_analytics (metric `hypermmsbm_community`). HGX imported
 LAZILY so module collection works even where hypergraphx is absent (dep
@@ -16,17 +23,17 @@ delta scipy+tqdm only, BSD-3, main-venv per the proposal). S7 (2026-09-13):
 this lane REPLACED the retired igraph pilot as the alternate engine
 (bridge module removed 2026-09; see D16 in graph_design.md).
 
-Scope default is `sector,theme,industry` (42+12+117 hyperedges over 1,165
-companies; S5 added industry — the yfinance frontmatter lane):
-the country lane is measured-degenerate (the size-850 India hyperedge
-collapses the EM to a single block — proposal §2 appendix). Any hyperedge
-larger than 25% of nodes is EXCLUDED with a warning unless --allow-giant;
-the same guard keeps future sources (editions) honest.
+Scope default is `sector,theme,industry,sub_sector` (S5 added industry —
+the yfinance frontmatter lane; D3 added sub_sector — the authored D11
+taxonomy). The country lane is measured-degenerate (the size-850 India
+hyperedge collapses the EM to a single block — proposal §2 appendix). Any
+hyperedge larger than 25% of nodes is EXCLUDED with a warning unless
+--allow-giant; the same guard keeps future sources (editions) honest.
 
 Usage:
     python3 helpers/graph/hyper_communities.py                       # dry-run
     python3 helpers/graph/hyper_communities.py --k 12
-    python3 helpers/graph/hyper_communities.py --apply               # persist
+    python3 helpers/graph/hyper_communities.py --apply               # persist both metrics
     python3 helpers/graph/hyper_communities.py --sources sector,country,theme
     python3 helpers/graph/hyper_communities.py --sweep 4,6,8,12,16   # K report (S6)
 """
@@ -51,6 +58,12 @@ if str(_PROJECT_ROOT) not in sys.path:
 # 771 memberships — the authored D11 taxonomy; scope 171→257 edges,
 # 2,352→3,123 incidences, node set unchanged; country still opt-in).
 from helpers.graph import hyper_arrow as ha  # noqa: E402  # S18(b) canonical loader
+from helpers.graph.hyper_hysc import (  # noqa: E402  # consumer-arc fold (HySC)
+    HYSC_K,
+    HYSC_SEED,
+    METRIC as HYSC_METRIC,
+    fit_hysc,
+)
 
 DEFAULT_SOURCES = ("sector", "theme", "industry", "sub_sector")
 METRIC = "hypermmsbm_community"
@@ -350,6 +363,25 @@ def _cli(argv: list[str] | None = None) -> int:
     for line in _block_report(memberships, kept):
         print(line)
 
+    # HySC fold (consumer arc): same filtered incidence, fitted at the
+    # gate-validated config (HYSC_K/HYSC_SEED), never the CLI's k/seed —
+    # the served hysc_community population stays equal to the banked gate
+    # record. Skipped when the entity set is too small for K (gate scale
+    # guard; not meaningful below it).
+    hysc_memberships = None
+    n_entities = len({m for v in kept.values() for m in v})
+    if n_entities >= HYSC_K:
+        t0 = time.perf_counter()
+        hysc_memberships = fit_hysc(kept, k=HYSC_K, seed=HYSC_SEED)
+        print(
+            f"HySC fit: {len(hysc_memberships)} nodes in "
+            f"{time.perf_counter() - t0:.2f}s (K={HYSC_K}, seed={HYSC_SEED})"
+        )
+        for line in _block_report(hysc_memberships, kept):
+            print(line)
+    else:
+        print(f"HySC: SKIP ({n_entities} entities < K={HYSC_K})")
+
     if args.apply:
         from helpers.graph.algorithms import write_analytics
 
@@ -359,6 +391,9 @@ def _cli(argv: list[str] | None = None) -> int:
         # linger as phantom block-0/NaN rows in the served store.
         n = write_analytics(METRIC, memberships, replace_population=True)
         print(f"APPLY: wrote {n} rows to graph_analytics (metric {METRIC})")
+        if hysc_memberships is not None:
+            n2 = write_analytics(HYSC_METRIC, hysc_memberships, replace_population=True)
+            print(f"APPLY: wrote {n2} rows to graph_analytics (metric {HYSC_METRIC})")
     else:
         print("DRY-RUN (use --apply to persist to graph_analytics)")
     return 0

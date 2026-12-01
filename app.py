@@ -3611,6 +3611,7 @@ _LABEL_GRAPH_METRICS = {
     "louvain_community",
     "weakly_connected_component",
     "hypermmsbm_community",
+    "hysc_community",
     "semantic_cluster",
 }
 # Structured-payload metrics: value JSON is not {"value": float}; each gets
@@ -3806,6 +3807,7 @@ def api_graph_metrics(metric: str):  # noqa: C901
             label_key = {
                 "louvain_community": "community",
                 "hypermmsbm_community": "block",  # D1: HGX hy-MMSBM argmax block
+                "hysc_community": "block",  # HGX HySC (hypergraph spectral) argmax block
                 "semantic_cluster": "cluster",  # e-means argmax cluster id
             }.get(metric_lc, "componentId")
             rows = conn.execute(

@@ -77,6 +77,23 @@ _J3_ANALYTICS = [
         "hypermmsbm_community",
         '{"block": 5, "memberships": {"0": 0.2, "5": 0.8}}',
     ),
+    # hysc_community (HGX HySC spectral) — same argmax "block" payload shape
+    # as hy-MMSBM; labels the block-key label branch the same way.
+    (
+        "HDFC Bank",
+        "hysc_community",
+        '{"block": 0, "memberships": {"0": 0.6, "1": 0.4}}',
+    ),
+    (
+        "ICICI Bank",
+        "hysc_community",
+        '{"block": 0, "memberships": {"0": 0.8, "1": 0.2}}',
+    ),
+    (
+        "Infosys",
+        "hysc_community",
+        '{"block": 5, "memberships": {"0": 0.1, "5": 0.9}}',
+    ),
     # graph_docs_ui_redesign S1: newly-served scalar centrality…
     ("HDFC Bank", "harmonic_centrality", '{"value": 0.7}'),
     ("ICICI Bank", "harmonic_centrality", '{"value": 0.5}'),
@@ -296,6 +313,23 @@ class TestGraphMetricsPayloadMetrics:
         assert sorted(g0["members"]) == ["HDFC Bank", "ICICI Bank"]
         assert g1["label"] == 5 and g1["members"] == ["Infosys"]
 
+    def test_hysc_label_groups_built_from_block_key(self, tmp_path):
+        # hysc_community stores the same {"block": int, "memberships": {...}}
+        # shape as hy-MMSBM — the block-key label branch must serve it the
+        # same way (no modularity, groups from argmax block).
+        with _seeded_sqlite_db_with_analytics(tmp_path) as client:
+            r = client.get("/api/graph/metrics/hysc_community")
+        assert r.status_code == 200
+        body = r.get_json()
+        assert body["metric"] == "hysc_community"
+        assert body["total"] == 3
+        assert "modularity" not in body
+        assert len(body["groups"]) == 2
+        g0, g1 = body["groups"]
+        assert g0["label"] == 0 and g0["size"] == 2
+        assert sorted(g0["members"]) == ["HDFC Bank", "ICICI Bank"]
+        assert g1["label"] == 5 and g1["members"] == ["Infosys"]
+
     def test_allowlist_error_lists_hyper_metrics(self, tmp_path):
         with _seeded_sqlite_db_with_analytics(tmp_path) as client:
             r = client.get("/api/graph/metrics/bogus")
@@ -305,6 +339,7 @@ class TestGraphMetricsPayloadMetrics:
             "s_betweenness",
             "s_closeness",
             "hypermmsbm_community",
+            "hysc_community",
         ):
             assert m in valid
 

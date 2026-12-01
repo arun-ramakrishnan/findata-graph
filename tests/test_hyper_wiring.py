@@ -184,3 +184,45 @@ class TestApplyWritePath:
         conn = sqlite3.connect(db)
         assert conn.execute("SELECT COUNT(*) FROM graph_analytics").fetchone()[0] == 0
         conn.close()
+
+    def test_hysc_folded_into_communities_apply(self, tmp_path, monkeypatch):
+        # HySC rides hyper_communities --apply (folded invocation): on a
+        # store with >= HYSC_K entities, both hypermmsbm_community and
+        # hysc_community are written; idempotent re-run converges values
+        # without touching computed_at (same write-path pin as hy-MMSBM).
+        db = tmp_path / "hysc_folded_apply.db"
+        n = 30
+        entities = [f"C{i}" for i in range(n)]
+        edges = [
+            ("sector", f"S{i}", [entities[i], entities[i + 1]])
+            for i in range(n - 1)
+        ]
+        _build_db(db, edges=edges)
+        _redirect(monkeypatch, db)
+
+        assert hcom._cli(["--apply"]) == 0
+        conn = sqlite3.connect(db)
+        counts = dict(
+            conn.execute("SELECT metric, COUNT(*) FROM graph_analytics GROUP BY 1").fetchall()
+        )
+        conn.close()
+        assert counts["hypermmsbm_community"] == n
+        assert counts["hysc_community"] == n
+
+        conn = sqlite3.connect(db)
+        conn.execute("UPDATE graph_analytics SET computed_at = '2000-01-01 00:00:00'")
+        conn.commit()
+        conn.close()
+
+        assert hcom._cli(["--apply"]) == 0  # idempotent re-run
+        conn = sqlite3.connect(db)
+        rows = conn.execute(
+            "SELECT entity_name, value FROM graph_analytics "
+            "WHERE metric = 'hysc_community' ORDER BY entity_name"
+        ).fetchall()
+        stamps = conn.execute(
+            "SELECT DISTINCT computed_at FROM graph_analytics WHERE metric = 'hysc_community'"
+        ).fetchall()
+        conn.close()
+        assert len(rows) == n
+        assert stamps == [("2000-01-01 00:00:00",)]  # upsert never restamps
