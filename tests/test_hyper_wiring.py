@@ -193,10 +193,7 @@ class TestApplyWritePath:
         db = tmp_path / "hysc_folded_apply.db"
         n = 30
         entities = [f"C{i}" for i in range(n)]
-        edges = [
-            ("sector", f"S{i}", [entities[i], entities[i + 1]])
-            for i in range(n - 1)
-        ]
+        edges = [("sector", f"S{i}", [entities[i], entities[i + 1]]) for i in range(n - 1)]
         _build_db(db, edges=edges)
         _redirect(monkeypatch, db)
 

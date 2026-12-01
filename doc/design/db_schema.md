@@ -333,12 +333,16 @@ dyadic dispatch metrics + `link_prediction`/`voterank`) AND the two HGX
 lanes (`hyper_communities.py` / `hyper_centralities.py`, `make
 recompute-hyper`; maint-full TIER2 after derive-hyperedges) — all three
 writers converge on `algorithms.write_analytics`, an upsert that never
-restamps `computed_at` on identical values. Never hand-edited. 18
-metrics live (16 node metrics + `link_prediction` + `voterank` — the
-dyadic family at up to 1,684 rows; 4 hyper company-only at 1,165:
-`hypermmsbm_community`/`ho_pagerank`/`s_betweenness`/`s_closeness`;
-the eigen trio is defined but skipped at the non-uniform default
-scope) — semantics, JSON value shapes, and
+restamps `computed_at` on identical values. Never hand-edited. **21 metrics live** (live recount
+2026-12-01; per-metric row counts drift between rebuilds; the
+recompute CLI prints live-vs-stored per metric on `--apply` — the
+dyadic family at up to ~1,684 rows + `link_prediction` + `voterank`;
+`semantic_cluster` (`helpers/graph/semantic_clusters.py`, not a HGX
+lane); **5 hyper company-only**: `hypermmsbm_community` /
+`hysc_community` (both `hyper_communities.py`, `make recompute-hyper`)
+/ `ho_pagerank` / `s_betweenness` / `s_closeness`, ~1.1–1.2k company
+rows each; the eigen trio is defined but skipped at the non-uniform
+default scope) — semantics, JSON value shapes, and
 refresh policy:
 `graph_design.md` §5.
 

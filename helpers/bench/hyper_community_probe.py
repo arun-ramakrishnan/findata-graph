@@ -296,9 +296,7 @@ def run_case_hysc_planted(edges, truth, k, seed):
     ari_hysc_truth = None
     if len(common) >= 2:
         tv = [truth[int(c[1:])] for c in common]
-        ari_hysc_truth = float(
-            adjusted_rand_score(tv, [fit[c]["block"] for c in common])
-        )
+        ari_hysc_truth = float(adjusted_rand_score(tv, [fit[c]["block"] for c in common]))
     n_blocks = len({int(fit[c]["block"]) for c in common})
     return {
         "n_incidences": n_inc,

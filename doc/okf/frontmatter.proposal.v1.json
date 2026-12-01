@@ -59,6 +59,49 @@
       "type": "string",
       "minLength": 1,
       "description": "Primary code/doc surface (first segment of the bold-line Area header; archive topic dir as fallback)."
+    },
+    "slices": {
+      "type": "array",
+      "description": "OPTIONAL partial-execution tracking for multi-slice proposals. Additive; not required; absent = single-unit proposal. Top-level `status` stays 'proposed' (and `executed` null, `completed_md` null) while ANY slice is not 'executed'; flip top-level to 'executed' + set `executed`/`completed_md` + archive only when every slice is executed. Body prose records mechanism; this block is the machine-checkable slice status. Lifecycle directory agreement is still enforced by static_checks 'Proposal lifecycle' on TOP-LEVEL status only.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Slice identifier as named in the body (e.g. 'S1', 'S2', 'S3', 'S4')."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional short slice title."
+          },
+          "status": {
+            "enum": [
+              "proposed",
+              "executed",
+              "deferred"
+            ],
+            "description": "Per-slice status; 'executed' once that slice has landed."
+          },
+          "executed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/isoDate"
+              }
+            ],
+            "description": "Null unless this slice executed; its execution date once landed."
+          }
+        }
+      }
     }
   },
   "$defs": {

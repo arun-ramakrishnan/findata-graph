@@ -108,7 +108,7 @@ def derive_gate(pattern: re.Pattern) -> tuple[frozenset[str], ...] | None:
     return tuple(frozenset(g) for g in groups) or None
 
 
-def _walk(code: list, groups: list[set[str]], run: list[str]) -> bool:
+def _walk(code: list, groups: list[set[str]], run: list[str]) -> bool:  # noqa: C901
     """Accumulate AND-groups; ``run`` is the literal currently being built.
 
     Returns False when the path hit something unanalyzable (the caller
