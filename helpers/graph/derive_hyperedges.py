@@ -1272,22 +1272,43 @@ def collect_rpt_disclosure_sets(
     class_votes: dict[tuple[str, str], Counter] = {}
     raw_pairs: set[tuple[str, str]] = set()
     folded_pairs: set[tuple[str, str]] = set()
-    for source, target, source_ref, rel in conn.execute(
-        "SELECT source, target, source_ref, json_extract(properties, '$.relationship') "
-        "FROM graph_edges WHERE edge_type = 'same_group' AND source_ref LIKE ?",  # noqa: S608
+    # SQL collapse (2026-12-02): the per-edge loop fetched 24.7k rows and
+    # deduped/voted in Python; DISTINCT/GROUP BY push that into DuckDB
+    # (~2k pair rows + ~20k vote rows fetched). `n` preserves the per-dyad
+    # vote multiplicity; self-loops and empty members are absent from the
+    # live corpus (probed 2026-12-02) so the UNION ALL cannot double-count.
+    # json_extract (quoted render, NOT _string) is kept —
+    # normalise_relationship's fold contract is built on that shape.
+    for source_ref, rel in conn.execute(
+        "SELECT DISTINCT source_ref, json_extract(properties, '$.relationship') "
+        "FROM graph_edges WHERE edge_type = 'same_group' AND source_ref LIKE ? "
+        "AND source_ref IS NOT NULL AND source_ref <> ''",  # noqa: S608
         (_RPT_SOURCE_REF_LIKE,),
-    ):
-        if not source_ref:
-            continue
-        members = {m for m in (source, target) if m}
-        groups.setdefault(source_ref, set()).update(members)
-        folded = normalise_relationship(rel)
+    ).fetchall():
         if rel is not None:
             raw_pairs.add((source_ref, rel))
+    vote_sql = (
+        "SELECT source_ref, member, rel, count(*) AS n FROM ("
+        "SELECT source_ref, source AS member, "
+        "json_extract(properties, '$.relationship') AS rel "
+        "FROM graph_edges WHERE edge_type = 'same_group' AND source_ref LIKE ? "
+        "AND source IS NOT NULL AND source <> '' "
+        "UNION ALL "
+        "SELECT source_ref, target AS member, "
+        "json_extract(properties, '$.relationship') AS rel "
+        "FROM graph_edges WHERE edge_type = 'same_group' AND source_ref LIKE ? "
+        "AND target IS NOT NULL AND target <> ''"
+        ") GROUP BY source_ref, member, rel"
+    )
+    for source_ref, member, rel, n in conn.execute(
+        vote_sql,  # noqa: S608
+        (_RPT_SOURCE_REF_LIKE, _RPT_SOURCE_REF_LIKE),
+    ).fetchall():
+        groups.setdefault(source_ref, set()).add(member)
+        folded = normalise_relationship(rel)
         if folded is not None:
             folded_pairs.add((source_ref, folded))
-            for member in members:
-                class_votes.setdefault((source_ref, member), Counter())[folded] += 1
+            class_votes.setdefault((source_ref, member), Counter())[folded] += n
     roles: dict[tuple[str, str], str] = {}
     for key, votes in class_votes.items():
         # dominant class: most dyads, tie -> lexicographically smallest

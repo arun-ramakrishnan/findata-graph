@@ -31,6 +31,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from helpers.core import jsonio  # noqa: E402
+from helpers.core.db_engine import is_duckdb_conn  # noqa: E402
 
 EDGE_TYPES = ("same_group", "subsidiary_of", "jv_with")
 DEFAULT_MAX_DF = 5
@@ -412,21 +413,48 @@ def generate_candidates(
     max_df: int = DEFAULT_MAX_DF,
     all_companies: bool = False,
     strict: bool = False,
+    backend: str = "auto",
 ) -> tuple[list[dict], dict[str, int | float | str | bool]]:
     """Read-only candidate generation.
 
     Returns ``(rows, stats)``: rows are ordered by (df, token, source,
     target); each row has source/target (display names), token (rarest
-    shared distinctive token), df, and hit (bool — already connected by
-    same_group/subsidiary_of/jv_with). Stats carries total/hits/new and
+    shared distinctive token — deterministic in BOTH backends: df-ascending
+    with token-ascending tie-break), df, and hit (bool — already connected
+    by same_group/subsidiary_of/jv_with). Stats carries total/hits/new and
     precision. Unique pairs only (a pair sharing several tokens is listed
     once, under its rarest token).
+
+    ``backend``: ``"auto"`` (default) routes every DuckDB connection to
+    the set-based SQL arm and sqlite to the Python loop (operator ruling
+    2026-12-02: take SQL everywhere — even the cold-connection ~300ms
+    first-statement cost is accepted; it is one-time per connection, not
+    per call). Measured through the production funnel wrapper, live
+    store: warm, SQL is ≈parity at the 1.2k default universe (151 vs
+    139ms) and 1.7× at the 29.6k ``all_companies`` universe (258 vs
+    437ms); the pure-regexp SQL arm accepts RE2-folding variance on
+    unicode names (see ``test_unicode_re2_divergence_pinned`` — ASCII
+    universes are exact). ``"py"`` / ``"sql"`` force one arm (parity
+    tests pin both).
+
+    Backend parity is exact modulo display-variant survival: names that
+    differ only by case share a lower key and ``load_company_names``
+    keeps whichever variant the per-call ``DISTINCT`` order surfaces
+    first — a pre-existing nondeterminism that churns a couple of rows
+    on the live corpus even between two Python-arm calls. Pair keys,
+    tokens, df and hit are identical across backends on ASCII universes.
     """
     names = load_company_names(conn, all_companies=all_companies)
+    if backend == "auto":
+        backend = "sql" if is_duckdb_conn(conn) else "py"
+    if backend == "sql":
+        return _generate_candidates_sql(conn, names=names, max_df=max_df, strict=strict)
     df = compute_token_df(names, strict=strict)
     existing = load_existing_pairs(conn)
 
-    # token -> list of company names carrying it (df-capped)
+    # token -> list of company names carrying it (df-capped); iterated in
+    # (df, token) order so the pair claim is the rarest token, matching the
+    # SQL arm's QUALIFY rule (dict insertion order was hash-order-dependent)
     by_token: dict[str, list[str]] = defaultdict(list)
     for name in names:
         for tok in set(tokenize(name, strict=strict)):
@@ -435,7 +463,7 @@ def generate_candidates(
 
     rows: list[dict] = []
     seen_pairs: set[tuple[str, str]] = set()
-    for tok, members in by_token.items():
+    for tok, members in sorted(by_token.items(), key=lambda kv: (df[kv[0]], kv[0])):
         members_sorted = sorted(members, key=str.lower)
         for i in range(len(members_sorted)):
             for j in range(i + 1, len(members_sorted)):
@@ -462,6 +490,129 @@ def generate_candidates(
     stats = {
         "companies": len(names),
         "tokens": len(by_token),
+        "total": total,
+        "hits": hits,
+        "new": total - hits,
+        "precision": round(hits / total, 4) if total else 0.0,
+    }
+    return rows, stats
+
+
+# Whitespace set matching Python str.strip() for the realistic edge-name
+# cases; the SQL arm folds keys with trim(..., these chars) + lower().
+_STRIP_CHARS = " \t\n\r\v\f"
+
+
+def _generate_candidates_sql(
+    conn,
+    *,
+    names: list[str],
+    max_df: int,
+    strict: bool,
+) -> tuple[list[dict], dict[str, int | float | str | bool]]:
+    """Set-based SQL arm of :func:`generate_candidates` (DuckDB conns).
+
+    Pure-regexp tokenizer (operator ruling 2026-12-02: take the wide-
+    universe speed, accept RE2 folding variance on unicode names — the
+    default ``company_embeddings`` universe is ASCII and stays exact).
+    One statement: unicode letter/digit split (``[^\\p{L}\\p{N}]+`` →
+    space, the RE2 analogue of ``isalnum``), alpha-only len>2 tokens
+    (``\\p{L}+``), stopword drop; df band 2..max_df; pair enumeration via
+    postings self-join on SQL-lowered keys; rarest-token claim via
+    QUALIFY ``row_number`` ORDER BY (df, token) — the same deterministic
+    rule the Python loop iterates by; hit via hash join against a both-
+    orders edge-key subquery built IN-SQL (the ~80k-row edge arm never
+    transfers to Python), folded with the SAME ``lower()`` as the pair
+    keys so the arm is internally consistent. The df-band token count
+    rides the statement as a 1-row CROSS JOIN (CTEs are not addressable
+    after execution; a second regexp pass would re-pay the tokenizer).
+    """
+    import pyarrow as pa  # noqa: PLC0415 — only the SQL arm pays
+
+    # Arrow registration needs the NATIVE connection: the funnel wrapper
+    # (_DuckDBConn) exposes only execute/executemany/cursor — production
+    # main() reaches this arm through it (db.connect routes .duckdb paths
+    # to research_store_connect), so register on conn.raw when present.
+    native = getattr(conn, "raw", conn)
+    stops = STOPWORDS | (NOISE_STOPWORDS if strict else frozenset())
+    native.register("_ntc_names", pa.table({"name": pa.array(names, type=pa.string())}))
+    native.register("_ntc_stops", pa.table({"stop": pa.array(sorted(stops), type=pa.string())}))
+
+    # Hit set: both orders of every existing edge, strip/falsy/self
+    # filters mirroring load_existing_pairs, folded in-SQL. UNION (not
+    # ALL) dedupes mirror edges so the LEFT JOIN cannot multiply rows.
+    arm_sql = (
+        "SELECT lower(trim(source, ?)) AS a, lower(trim(target, ?)) AS b "
+        "FROM graph_edges WHERE edge_type IN (?, ?, ?) "
+        "AND trim(source, ?) <> '' AND trim(target, ?) <> '' "
+        "AND lower(trim(source, ?)) <> lower(trim(target, ?))"
+    )
+    strip_p = _STRIP_CHARS
+    arm_params = [strip_p, strip_p, *EDGE_TYPES, strip_p, strip_p, strip_p, strip_p]
+    hit_expr, hit_join = (
+        "e.a IS NOT NULL",
+        (
+            "LEFT JOIN ("
+            + arm_sql
+            + " UNION "
+            + arm_sql.replace(
+                "lower(trim(source, ?)) AS a, lower(trim(target, ?)) AS b",
+                "lower(trim(target, ?)) AS a, lower(trim(source, ?)) AS b",
+            )
+            + ") e ON e.a = p.s_k AND e.b = p.t_k"
+        ),
+    )
+
+    sql = f"""
+    WITH toks AS (
+        SELECT DISTINCT name, lower(name) AS k, tok FROM (
+            SELECT name,
+                   unnest(string_split_regex(
+                       regexp_replace(lower(name), '[^\\p{{L}}\\p{{N}}]+', ' ', 'g'),
+                       ' ')) AS tok
+            FROM _ntc_names
+        )
+        WHERE length(tok) > 2
+          AND regexp_full_match(tok, '\\p{{L}}+')
+          AND tok NOT IN (SELECT stop FROM _ntc_stops)
+    ),
+    df AS (
+        SELECT tok, count(*) AS n FROM toks GROUP BY tok
+        HAVING count(*) BETWEEN 2 AND ?
+    ),
+    postings AS (
+        SELECT t.name, t.k, t.tok, d.n AS df
+        FROM toks t JOIN df d USING (tok)
+    ),
+    pairs AS (
+        SELECT a.name AS source, b.name AS target, a.tok AS tok, a.df AS df,
+               a.k AS s_k, b.k AS t_k
+        FROM postings a JOIN postings b
+          ON a.tok = b.tok AND a.k < b.k
+        QUALIFY row_number() OVER (
+            PARTITION BY a.k, b.k
+            ORDER BY a.df, a.tok
+        ) = 1
+    ),
+    band AS (
+        SELECT count(*) AS cnt FROM df
+    )
+    SELECT p.source, p.target, p.tok, p.df, band.cnt, {hit_expr} AS hit
+    FROM pairs p CROSS JOIN band {hit_join}
+    ORDER BY p.df, p.tok, p.s_k, p.t_k
+    """  # noqa: S608  # hit_expr/hit_join are module constants; params are bound ?-placeholders
+    fetched = conn.execute(sql, [max_df, *arm_params, *arm_params]).fetchall()
+    rows = [
+        {"source": source, "target": target, "token": tok, "df": df, "hit": bool(hit)}
+        for source, target, tok, df, _band, hit in fetched
+    ]
+    # band tokens = df-CTE rows; rows empty ⇒ no pairs ⇒ no band tokens
+    band_tokens = fetched[0][4] if fetched else 0
+    total = len(rows)
+    hits = sum(1 for r in rows if r["hit"])
+    stats = {
+        "companies": len(names),
+        "tokens": band_tokens,
         "total": total,
         "hits": hits,
         "new": total - hits,
