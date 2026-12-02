@@ -27,6 +27,7 @@ following remain under their own rights or are not relicensed by the project:
 | Werkzeug | BSD-3-Clause | WSGI/runtime |
 | gunicorn | MIT | Production WSGI server |
 | yfinance | Apache-2.0 | Market-data client |
+| curl-cffi | MIT | TLS-impersonating HTTP client (BSE lane; declared in pyproject, transitive via yfinance) |
 | sqlite-spellfix | MIT (verify release) | Native SQLite extension |
 | PyYAML | MIT | Frontmatter/validation |
 | defusedxml | PSF-2.0 | XXE/entity-safe XML parsing (shareholding RSS + XBRL lanes) |

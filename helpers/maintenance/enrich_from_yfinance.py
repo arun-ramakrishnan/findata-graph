@@ -424,22 +424,49 @@ def identity_ok(
     ``PepsiCo, Inc.``); the ``theirs <= ours`` direction (exchange name
     shorter than ours) is the safe direction and stays ungated.
     """
+    return identity_margin(name, info, aliases, min_subset_tokens=min_subset_tokens) != "none"
+
+
+def identity_margin(
+    name: str,
+    info: dict,
+    aliases: dict[str, list[str]] | None = None,
+    *,
+    min_subset_tokens: int = 1,
+) -> str:
+    """WHICH identity_ok rule fired — the strength of the identity evidence.
+
+    ``exact``          same significant token set
+    ``theirs_subset``  exchange name is a subset of ours (safe direction)
+    ``ours_subset``    OUR name is a strict subset of the exchange name —
+                       the weak direction: ``Global Education`` sits inside
+                       ``Virtual Global Education Limited`` (thin_tail D2
+                       near-miss) exactly as ``Thai Union`` sits inside
+                       ``Thai Union Group``; no token rule tells them apart
+    ``alias``          a curated alias covers the exchange name
+    ``none``           identity_ok is False
+
+    ``ours_subset`` is what callers use to route a match to review instead
+    of writing it (ticker_hygiene ``foreign_review``).
+    """
     if aliases is None:
         aliases = load_aliases()
     yf_name = info.get("longName") or info.get("shortName") or ""
     ours, theirs = _name_tokens(name), _name_tokens(yf_name)
     if not ours or not theirs:
-        return False
+        return "none"
     if ours == theirs:
-        return True
+        return "exact"
     if ours <= theirs and len(ours) >= min_subset_tokens:
-        return True
+        return "ours_subset"
     if theirs <= ours:
-        return True
-    return any(
+        return "theirs_subset"
+    if any(
         (theirs <= _name_tokens(accepted)) or (_name_tokens(accepted) <= theirs)
         for accepted in aliases.get(name, [])
-    )
+    ):
+        return "alias"
+    return "none"
 
 
 def extract_metrics(name: str, info: dict) -> list[dict]:

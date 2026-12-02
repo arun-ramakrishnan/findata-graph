@@ -250,7 +250,19 @@ Open items below keep their revisit triggers inline; executed work is compressed
   MOTE.NS removed; 0 metrics rows, count stays 117); D2 quarterly re-run + the 5 verify-open
   rows (Paul Merchants Finance, Carraro Group, Kering Beaute, Hitachi
   Energy, Jos Alukkas) + geography-aware suffix preference in
-  `identity_ok`; D3 vocabulary
+  `identity_ok` — **2026-12-02, done differently than specified**: a live
+  search shows the Global Education near-miss is NOT a geography problem
+  (Yahoo returns no `GLOBAL.NS`; the 2-token hit is `VIRTUALG.NS` /
+  `VIRTUALG.BO`, "Virtual Global Education Limited" — Indian on both
+  suffixes, and `GEC.TO` "Global Education Communities Corp." would pass
+  the same subset test). Suffix preference cannot separate it. What the
+  lane now does: `identity_margin` (`enrich_from_yfinance.py`) names the
+  rule that fired (`exact` / `theirs_subset` / `ours_subset` / `alias`),
+  and `resolve_one` routes an `ours_subset` match in the `--untickered`
+  foreign-accept path to a new `foreign_review` status — reported with
+  the candidate, never written. Cost: valid strict-subset foreign fills
+  (Thai Union → `TU.BK` shape) now land in review too; those were
+  operator-ruled fills (qC) anyway. Indian-suffix path unchanged; D3 vocabulary
   growth from new corpus (re-run the bigram census on the then-NULL
   set), #308 desktop em-dash fallback posture.
 
@@ -903,7 +915,11 @@ Open items below keep their revisit triggers inline; executed work is compressed
   `Inner_matmul_default` entry point this rung depends on is ABSENT from the
   installed build, so the rung is not actionable even if it fired. numpy sgemm
   at the live shapes: 717×512 batch-8 ≈ 19 ms, 19,356×512 ≈ 27 ms, batch-64
-  4.3 ms. Rung stays parked.**
+  4.3 ms. Rung stays parked.** **CLOSED 2026-12-02 as unneeded** — the
+  fused Rust per-row kernel (#572, FIRED note in the next entry) holds
+  0.84–0.96 of BLAS at 250k–1M rows, so no GEMM rung is owed at any
+  scale the selector ladder reaches; the missing `Inner_matmul_default`
+  entry point stands.
 - **Rust/PyO3 rung of the ladder — FIRED for BFS-shaped work (not GEMM)**
   (2026-11-09, `rust_bfs_kernels_stats_trails`, executed same day):
   `graph_kernels` (Rust/graph_kernels, abi3) ships two adopted entrants —
@@ -977,6 +993,11 @@ Open items below keep their revisit triggers inline; executed work is compressed
   rejected). Wrap path + projection ladder tracked in
   `archive/graph/pagerank_graph_enhancements.md` (S5 watch; proposal
   executed 2026-09-22 as completed.md #270 — S5 stayed parked).
+  **CLOSED 2026-12-02 as unneeded** — personalised PPR is served by the
+  scipy exact-solve lane (#484) and the Rust kernel-first lane (#523);
+  the Onager bug (v0.5.0 community build) stays live but blocks no
+  capability. The wrap stays deliberately NOT implemented
+  (`helpers/graph/onager.py`).
 
 - **Security Phase 4 (deploy-time; app confirmed NOT deployed 2026-08-17)**
   (private security review under doc/local, untracked;
@@ -1388,6 +1409,11 @@ Open items below keep their revisit triggers inline; executed work is compressed
   growth); a sub-50 ms interactive consumer fusing convo vector
   results; or LanceDB 1.0 + a lexical leg passing the assessment's
   parity protocol (would dissolve the FTS5 carve-out class).
+  **CLOSED 2026-12-02** — the FTS5 carve-out class no longer exists: all
+  sidecars are DuckDB native FTS (#524, #530) and the decorative HNSW
+  indexes were removed (#556). The ANN question is now "a bounded top-k
+  vector consumer appears → plain-l2 HNSW + `array_distance`" (the #556
+  reopen trigger), not LanceDB.
 - **FI-1 provenance JSON → VARIANT — CLOSED NO-GO 2026-11-22
   (completed.md #558, `variant_provenance_fi1` census)**: the
   twice-deferred item's premise had no live substrate — the estate-wide

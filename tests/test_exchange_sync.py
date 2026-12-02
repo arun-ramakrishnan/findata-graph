@@ -1,6 +1,7 @@
 """Tests for helpers/maintenance/exchange_sync.py (D19)."""
 
 import io
+import json
 import sqlite3
 import zipfile
 
@@ -317,6 +318,70 @@ def test_get_sends_full_browser_header_set(monkeypatch):
     assert h["sec-fetch-site"] == "same-site"
     assert h["referer"] == "https://www.example.test/"
     assert seen["timeout"] == 60
+
+
+def test_get_impersonate_routes_through_curl_cffi(monkeypatch):
+    """BSE lane: impersonate= switches the transport (the api edge 403s
+    plain urllib regardless of headers) and keeps headers + referer."""
+    seen = {}
+
+    class _Resp:
+        content = b'[{"a": 1}]'
+
+        def raise_for_status(self):
+            seen["raised"] = True
+
+    def fake_get(url, headers=None, impersonate=None, timeout=None):
+        seen.update(url=url, headers=dict(headers or {}), imp=impersonate, timeout=timeout)
+        return _Resp()
+
+    monkeypatch.setattr("curl_cffi.requests.get", fake_get)
+
+    def no_urlopen(*a, **k):  # pragma: no cover - must not be reached
+        raise AssertionError("plain urlopen used for an impersonated lane")
+
+    monkeypatch.setattr(xs.urllib.request, "urlopen", no_urlopen)
+    out = xs._get(
+        "https://example.test/api",
+        referer="https://www.example.test/",
+        binary=True,
+        impersonate="chrome",
+    )
+    assert out == b'[{"a": 1}]'
+    assert seen["imp"] == "chrome"
+    assert seen["url"] == "https://example.test/api"
+    assert seen["timeout"] == 60
+    h = {k.lower(): v for k, v in seen["headers"].items()}
+    assert h["user-agent"].startswith("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+    assert h["sec-fetch-site"] == "same-site"
+    assert h["referer"] == "https://www.example.test/"
+    assert seen["raised"] is True
+
+
+def test_fetch_bse_requests_impersonated_transport(monkeypatch):
+    seen = {}
+
+    def fake_get(url, referer=None, binary=False, timeout=60, impersonate=None):
+        seen.update(imp=impersonate, binary=binary, referer=referer)
+        return json.dumps(
+            [
+                {
+                    "Segment": "Equity",
+                    "Status": "Active",
+                    "SCRIP_CD": "500325",
+                    "Scrip_Name": "Reliance Industries Ltd",
+                    "ISIN_NUMBER": "INE002A01018",
+                },
+                {"Segment": "Equity", "Status": "Suspended", "SCRIP_CD": "1", "Scrip_Name": "x"},
+            ]
+        ).encode()
+
+    monkeypatch.setattr(xs, "_get", fake_get)
+    rows = xs.fetch_bse()
+    assert seen["imp"] == "chrome"
+    assert seen["binary"] is True
+    assert [r["ticker"] for r in rows] == ["500325.BO"]
+    assert rows[0]["isin"] == "INE002A01018"
 
 
 def test_fetch_jpx_pinned_monthly_master(monkeypatch):

@@ -1292,31 +1292,6 @@ def test_python_syntax_catches_error(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# check_stray_artifacts — with temp directory
-# ---------------------------------------------------------------------------
-def test_stray_artifacts_clean(tmp_path, monkeypatch):
-    monkeypatch.setattr(sc, "REPO_ROOT", tmp_path)
-    (tmp_path / "normal.py").write_text("x = 1")
-    # _all_files uses REPO_ROOT.rglob, so tmp_path needs to look like repo root
-    assert sc.check_stray_artifacts() == []
-
-
-def test_stray_artifacts_finds_ds_store(tmp_path, monkeypatch):
-    """Find stray .DS_Store files."""
-    monkeypatch.setattr(sc, "REPO_ROOT", tmp_path)
-    (tmp_path / ".DS_Store").write_bytes(b"\x00\x00")
-    failures = sc.check_stray_artifacts()
-    assert len(failures) >= 1
-
-
-def test_stray_artifacts_finds_bak(tmp_path, monkeypatch):
-    monkeypatch.setattr(sc, "REPO_ROOT", tmp_path)
-    (tmp_path / "config.bak").write_text("old")
-    failures = sc.check_stray_artifacts()
-    assert len(failures) == 1
-
-
-# ---------------------------------------------------------------------------
 # check_helper_shebangs — with temp directory
 # ---------------------------------------------------------------------------
 def test_shebangs_clean(tmp_path, monkeypatch):
@@ -1411,35 +1386,6 @@ def test_required_files_missing(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# check_yaml_frontmatter — with temp directory
-# ---------------------------------------------------------------------------
-def test_yaml_frontmatter_clean(tmp_path, monkeypatch):
-    monkeypatch.setattr(sc, "REPO_ROOT", tmp_path)
-    findata = tmp_path / "findata"
-    findata.mkdir()
-    (findata / "test.md").write_text("---\ntitle: T\n---\n\n# T")
-    assert sc.check_yaml_frontmatter() == []
-
-
-def test_yaml_frontmatter_bad_yaml(tmp_path, monkeypatch):
-    monkeypatch.setattr(sc, "REPO_ROOT", tmp_path)
-    findata = tmp_path / "findata"
-    findata.mkdir()
-    (findata / "bad.md").write_text("---\nbad: [unclosed\n---\n\n# B")
-    failures = sc.check_yaml_frontmatter()
-    assert len(failures) >= 1
-
-
-def test_yaml_frontmatter_no_closing(tmp_path, monkeypatch):
-    monkeypatch.setattr(sc, "REPO_ROOT", tmp_path)
-    findata = tmp_path / "findata"
-    findata.mkdir()
-    (findata / "open.md").write_text("---\ntitle: No close\n\n# Body")
-    failures = sc.check_yaml_frontmatter()
-    assert len(failures) == 1
-
-
-# ---------------------------------------------------------------------------
 # check_findata_yaml — combined runner with temp directory
 # ---------------------------------------------------------------------------
 def test_findata_yaml_clean(tmp_path, monkeypatch):
@@ -1486,27 +1432,35 @@ def test_sqlite_helper_usage_detects_violation(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# check_db_meta_generation — with temp DB
+# _live_store_exists — the orphan-markdown guard (2026-12-02)
 # ---------------------------------------------------------------------------
-def test_db_meta_generation_missing_db(tmp_path, monkeypatch):
+def test_live_store_exists_sees_duckdb_sibling_only(tmp_path):
+    """memory/research.db is retired: the .duckdb sibling alone is the store.
+    Guarding on the .db path made check_orphan_markdown_files a silent no-op."""
+    assert sc._live_store_exists(tmp_path / "research.db") is False
+    (tmp_path / "research.duckdb").write_bytes(b"x")
+    assert sc._live_store_exists(tmp_path / "research.db") is True
+
+
+def test_live_store_exists_ignores_empty_file(tmp_path):
+    (tmp_path / "research.db").touch()
+    assert sc._live_store_exists(tmp_path / "research.db") is False
+
+
+def test_orphan_markdown_guard_is_not_the_retired_db_path(tmp_path, monkeypatch):
+    db = tmp_path / "memory" / "research.db"
+    db.parent.mkdir()
     monkeypatch.setattr(sc, "REPO_ROOT", tmp_path)
-    assert sc.check_db_meta_generation() == []
+    monkeypatch.setattr(sc, "_live_store_exists", lambda _db: True)
 
+    def _boom(*_a, **_k):
+        raise FileNotFoundError("store unreadable")
 
-def test_db_meta_generation_missing_table(tmp_path, monkeypatch):
-    import sqlite3
-
-    monkeypatch.setattr(sc, "REPO_ROOT", tmp_path)
-    db_dir = tmp_path / "memory"
-    db_dir.mkdir()
-    db = db_dir / "research.db"
-    conn = sqlite3.connect(str(db))
-    conn.execute("CREATE TABLE entities (name TEXT)")
-    conn.commit()
-    conn.close()
-    failures = sc.check_db_meta_generation()
-    assert len(failures) >= 1
-    assert "db_meta" in failures[0]
+    # check imports the house door lazily from helpers.core.db
+    monkeypatch.setattr("helpers.core.db.connect", _boom)
+    # Guard passed and the store was opened read-only (not skipped silently).
+    with pytest.raises(FileNotFoundError):
+        sc.check_orphan_markdown_files()
 
 
 class TestMakefileHelpCompleteness:

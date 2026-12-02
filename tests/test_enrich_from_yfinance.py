@@ -16,6 +16,7 @@ from helpers.maintenance.enrich_from_yfinance import (  # noqa: E402
     _auto_region_spans,
     _name_tokens,
     identity_ok,
+    identity_margin,
     load_aliases,
     _format_value,
     _convert_value,
@@ -629,3 +630,38 @@ class TestFetchTodoProgress:
         )
         assert results == [] and mismatches == []
         assert failures == [("Boom Co", "BOOM.NS", "b.md")]
+
+
+def test_identity_margin_names_the_rule_that_fired():
+    assert identity_margin("DCB Bank", {"longName": "DCB Bank Limited"}) == "exact"
+    assert (
+        identity_margin("Power Grid Corporation of India", {"shortName": "Power Grid Corp"})
+        == "theirs_subset"
+    )
+    assert (
+        identity_margin("Global Education", {"longName": "Virtual Global Education Limited"})
+        == "ours_subset"
+    )
+    assert (
+        identity_margin(
+            "Global Education",
+            {"longName": "Virtual Global Education Limited"},
+            min_subset_tokens=3,
+        )
+        == "none"
+    )
+    assert identity_margin("Felix Industries", {"longName": "Felix Gold Limited"}) == "none"
+    assert identity_margin("DCB Bank", {"longName": "DCB Bank Limited"}, aliases={}) == "exact"
+
+
+def test_identity_margin_agrees_with_identity_ok():
+    for name, yf_name in [
+        ("DCB Bank", "DCB Bank Limited"),
+        ("Global Education", "Virtual Global Education Limited"),
+        ("Felix Industries", "Felix Gold Limited"),
+        ("Take", "Take-Two Interactive Software"),
+    ]:
+        info = {"longName": yf_name}
+        assert identity_ok(name, info, aliases={}) == (
+            identity_margin(name, info, aliases={}) != "none"
+        )

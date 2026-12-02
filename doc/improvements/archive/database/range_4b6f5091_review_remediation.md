@@ -291,7 +291,7 @@ Cluster A. **`swap_rewrite_flows.py` is live — keep.**
 step + script removed; `swap_fk_gate.py` pruned to canonical-direct;
 `build_route_p4.py` + `swap_convert.py` removed.
 
-**Duplicates needing a ruling, not deletion.** FK-orphan invariant ×3:
+**Duplicates needing a ruling, not deletion.** **EXECUTED 2026-12-02** (operator go): the three were not copies but three mechanisms with different coverage — hand-written per-check SQL (this checker), the 22-edge manifest scanner (`swap_fk_integrity.scan_orphans`), and the 7-edge declared-constraint scan (`db_engine.foreign_key_check`; name-keyed edges are not declared FKs). Fix: `dangling_predicate` / `edge_by_column` in `swap_fk_integrity.py` are now the one definition of "dangling"; the six orphan checks here read their edges from the manifest (an unregistered table.column raises `KeyError`), and the `DESCRIBE`/`PRAGMA` hand-roll is `db_engine.column_names()`. Live after: 0 orphans on all six. `db_meta.generation`: the static copy was DELETED — it was a silent no-op (it short-circuited on `memory/research.db`, retired at the DuckDB swap; the earlier "NOT a no-op" correction below read the short-circuit's `[]` as a pass); `check_db_meta` here is the surviving superset. Same guard bug repaired on `check_orphan_markdown_files` (`_live_store_exists`). The two test-only helpers `check_stray_artifacts` and `check_yaml_frontmatter` are DELETED with their tests. Original record: FK-orphan invariant ×3:
 `helpers/misc/database_integrity_check.py:467,837,857,875,893,906,951,1012,1042`
 (hand-rolled, blocking qa) vs `helpers/maintenance/db_maint.py:1107` and
 `helpers/misc/swap_fk_gate.py:158,165` (both `swap_fk_integrity.scan_orphans`);

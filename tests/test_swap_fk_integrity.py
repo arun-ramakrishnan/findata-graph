@@ -10,7 +10,12 @@ import sys
 import duckdb
 import pytest
 
-from helpers.misc.swap_fk_integrity import check_edge, load_edges
+from helpers.misc.swap_fk_integrity import (
+    check_edge,
+    dangling_predicate,
+    edge_by_column,
+    load_edges,
+)
 
 REPO_ROOT = __import__("pathlib").Path(__file__).resolve().parent.parent
 
@@ -120,3 +125,27 @@ def test_main_exit_codes(tmp_path, orphan_set):
         assert data["orphans"]
     else:
         assert data["orphans"] == []
+
+
+def test_dangling_predicate_matches_check_edge(tmp_path):
+    """One definition of "dangling": the predicate form (used by
+    database_integrity_check) counts exactly the rows check_edge lists."""
+    store = _build_store(tmp_path, orphan_set=True, null_child=True)
+    con = duckdb.connect(str(store), read_only=True)
+    edge = edge_by_column("quotes", "entity")
+    pred = dangling_predicate(edge, "x")
+    n = con.execute(f"SELECT COUNT(*) FROM quotes x WHERE {pred}").fetchall()[0][0]  # noqa: S608  # pred is dangling_predicate output (quoted manifest identifiers)
+    con.close()
+    assert n == 1  # the ghost counts, the NULL child does not
+
+
+def test_edge_by_column_raises_for_unregistered_edge():
+    with pytest.raises(KeyError, match="no_such_table.no_col"):
+        edge_by_column("no_such_table", "no_col")
+
+
+def test_every_manifest_edge_is_single_column_and_resolvable():
+    for e in load_edges():
+        assert len(e["owning_columns"]) == 1
+        got = edge_by_column(e["owning_table"], e["owning_columns"][0])
+        assert got == e

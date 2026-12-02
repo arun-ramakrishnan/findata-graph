@@ -76,17 +76,37 @@ def _get(
     referer: str | None = ...,
     binary: Literal[False] = ...,
     timeout: int = ...,
+    impersonate: str | None = ...,
 ) -> str: ...
 @overload
 def _get(
-    url: str, referer: str | None = ..., binary: Literal[True] = ..., timeout: int = ...
+    url: str,
+    referer: str | None = ...,
+    binary: Literal[True] = ...,
+    timeout: int = ...,
+    impersonate: str | None = ...,
 ) -> bytes: ...
 def _get(
-    url: str, referer: str | None = None, binary: bool = False, timeout: int = 60
+    url: str,
+    referer: str | None = None,
+    binary: bool = False,
+    timeout: int = 60,
+    impersonate: str | None = None,
 ) -> bytes | str:
     hdr = dict(UA)
     if referer:
         hdr["Referer"] = referer
+    if impersonate:
+        # TLS-impersonating client for edges that fingerprint beyond headers
+        # (BSE api 403s every plain-urllib/curl shape, header set included).
+        from curl_cffi import requests as cffi_requests  # noqa: PLC0415  (lane-local import)
+
+        resp = cffi_requests.get(  # noqa: S310  # https-only lane endpoints
+            url, headers=hdr, impersonate=impersonate, timeout=timeout
+        )
+        resp.raise_for_status()
+        raw = resp.content
+        return raw if binary else raw.decode("utf-8", "replace")
     req = urllib.request.Request(url, headers=hdr)  # noqa: S310  # https-only lane endpoints (no file:/custom schemes)
     with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310  # https-only lane endpoints (no file:/custom schemes)
         raw = r.read()
@@ -583,6 +603,7 @@ def fetch_bse() -> list[Row]:
         "Group=&Scripcode=&industry=&segment=Equity",
         binary=True,
         referer="https://www.bseindia.com/",
+        impersonate="chrome",
     )
     data = jsonio.loads(b if isinstance(b, str) else b.decode("utf-8", "replace"))
     out: list[Row] = []

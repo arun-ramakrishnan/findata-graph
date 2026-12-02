@@ -230,9 +230,9 @@ OOM wall).
 | F1-data | 41 conflicting market_cap tags | remedied 2026-08-05; regression guard | integrity = 0 conflicts (wired into make qa) | this proposal §3.1 (monitoring only) |
 | C2 | `supply_chain_concentration()` | GATED on denser data (5 supplier_to, 0 pairs) | supplier_to/customer_of fill-in | `sql_query_improvements.md` C2 |
 | C5 | weighted shortest path | MOOT — all edges weight=1.0 (4,107) | weight population (data task) | `sql_query_improvements.md` C5 |
-| P2.2(ii) | fold 12 EDGE_REGISTRY CTAS + e_all_und/e_dir | HOLD — 1.70 s fixed overhead, measurement-gated | revisit measurement | `pending.md` P2.2 |
-| P2.2(iii) | dirty tracking via per-input hashes | PARKED | `_build_meta` rebuild scope | `query.py` |
-| P2.2(C) | `rebuild()` from ingest lanes | PARKED — no ingest lane calls it; first query pays inline | ingest-lane ownership | `query.py` |
+| P2.2(ii) | fold 12 EDGE_REGISTRY CTAS + e_all_und/e_dir | SHIPPED — single-scan fold (graph_rebuild_fast_path, completed.md entry 347; row corrected 2026-12-02) | — | `pending.md` P2.2 |
+| P2.2(iii) | dirty tracking via per-input hashes | SHIPPED — dirty tracking (entry 347; row corrected 2026-12-02) | — | `query.py` |
+| P2.2(C) | `rebuild()` from ingest lanes | SHIPPED — rebuild-on-apply (entry 347; row corrected 2026-12-02) | — | `query.py` |
 | D9 | directed weighted shortest path / maxflow_mincut | RETIRED unserved (igraph pilot deleted 2026-09-13) | own proposal to revive | `graph_design.md:472` |
 | S5 | personalized PageRank | WATCH — Onager ignores personalisation, restart = node_id 1 | Onager honours column | `pending.md:666` |
 | BFS h_incidence | bipartite BFS 5.1 ms/source | LANDED (#473) — S3 waits on first path ask | first UI/API path ask | `hyper_trails.py` |

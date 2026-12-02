@@ -195,3 +195,18 @@ upgrade stays landed as the correct browser shape for every lane, but the
 BSE lane remains 403-contained (stale-but-not-lost, retried by `lane_fresh`
 each run) until the edge relaxes — or until a further operator call on a
 `curl_cffi`-style dependency (new dependency = new policy decision).
+
+**Resolved 2026-12-02 (operator go on the dependency call).** No new
+dependency was needed: `curl-cffi 0.17.0` was already locked (transitive
+via yfinance) and is now declared directly in `pyproject.toml`. Probe
+(one request per impersonation target): `impersonate="chrome"` → HTTP
+200, 3,837,965 bytes, 11,016 raw rows in 1.93 s, where plain urllib and
+curl stay 403 — the edge is a TLS-fingerprint block, as S3 suspected.
+Fix: `_get(..., impersonate=...)` routes a lane through
+`curl_cffi.requests` (lane-local import; every other lane keeps urllib);
+`fetch_bse` is its only caller. Live `fetch_bse()` after the fix: 5,130
+active Equity rows (first: 500002 ABB India Ltd, INE117A01022). Pins:
+`test_get_impersonate_routes_through_curl_cffi`,
+`test_fetch_bse_requests_impersonated_transport` (18 passed in
+`tests/test_exchange_sync.py`). The lane's first real staging into
+`exchange_listings` rides the next refresh-chain run.

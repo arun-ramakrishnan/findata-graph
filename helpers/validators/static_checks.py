@@ -415,21 +415,6 @@ def check_js_syntax(scope: set[Path] | None = None) -> list[str]:
     return failures
 
 
-def check_stray_artifacts() -> list[str]:
-    """No committed __pycache__, .pyc, .DS_Store, *.swp, *.bak.
-
-    NOTE: This check is now combined with check_merge_markers into
-    check_merge_markers_and_artifacts() for a single walk.
-    This standalone function is kept for backward compatibility.
-    """
-    failures = []
-    for p in _all_files():
-        rel = str(p.relative_to(REPO_ROOT))
-        if ARTIFACT_PATTERNS.search(rel):
-            failures.append(rel)
-    return failures
-
-
 def check_helper_shebangs(scope: set[Path] | None = None) -> list[str]:
     """Every helpers/**/*.py must start with a shebang line.
 
@@ -544,36 +529,6 @@ def check_merge_markers_and_artifacts() -> tuple[list[str], list[str]]:
     return merge_failures, advisory
 
 
-def check_yaml_frontmatter() -> list[str]:
-    """Every .md under findata/ must start with valid YAML frontmatter."""
-    if yaml is None:
-        return []  # advisory skip
-
-    failures = []
-    findata = REPO_ROOT / "findata"
-    if not findata.is_dir():
-        return failures
-    for p in findata.rglob("*.md"):
-        if any(part in SKIP_DIRS for part in p.parts):
-            continue
-        try:
-            text = p.read_text(encoding="utf-8", errors="replace")
-        except Exception as e:
-            failures.append(f"{p.relative_to(REPO_ROOT)}: read error {e}")
-            continue
-        if not text.startswith("---"):
-            continue  # notes without FM are allowed (validators handle)
-        end = text.find("\n---", 3)
-        if end == -1:
-            failures.append(f"{p.relative_to(REPO_ROOT)}: no closing ---")
-            continue
-        try:
-            yaml.load(text[3:end], Loader=_SafeLoader)
-        except yaml.YAMLError as e:
-            failures.append(f"{p.relative_to(REPO_ROOT)}: {str(e)[:80]}")
-    return failures
-
-
 def check_required_files() -> list[str]:
     """Repo must contain pytest.ini, pyproject.toml, Makefile."""
     required = ["pytest.ini", "pyproject.toml", "Makefile"]
@@ -681,18 +636,32 @@ def _parse_frontmatter(text: str) -> dict | None:
         return None
 
 
+def _live_store_exists(db: Path) -> bool:
+    """True when ``db`` or its converted ``.duckdb`` sibling is a non-empty file
+    (a 0-byte file counts as absent, as in database_integrity_check)."""
+    for cand in (db, db.with_suffix(".duckdb")):
+        if cand.exists() and cand.stat().st_size > 0:
+            return True
+    return False
+
+
 def check_orphan_markdown_files() -> list[str]:
     """Markdown files in findata/Companies or findata/Sectors whose
     normalized_name isn't in entities.normalized_name. Reverse of the
     DB->filesystem check in database_integrity_check.py."""
     db = _db_path()
-    if not db.exists() or sqlite3 is None:
+    if sqlite3 is None:
+        return []
+    # The live store is the canonical research.duckdb sibling; the .db path
+    # is only the selector key. Guarding on it alone made this check a
+    # silent no-op from the day memory/research.db was retired (2026-12-02).
+    if not _live_store_exists(db):
         return []  # live DB unavailable; skip
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
     from helpers.core.db import connect as _db_connect
 
-    conn = _db_connect(str(db))
+    conn = _db_connect(str(db), read_only=True)
     try:
         rows = conn.execute(
             "SELECT normalized_name FROM entities WHERE normalized_name IS NOT NULL"
@@ -1540,42 +1509,6 @@ def check_embedding_decode_chokepoint(scope: set[Path] | None = None) -> list[st
                 "decode via helpers.core.vec_codec.load_vec (BLOB-tolerant)"
             )
     return failures
-
-
-def check_db_meta_generation():
-    """P0: live DB must have db_meta.generation and user_version == 7."""
-    db = _db_path()
-    if not db.exists() or sqlite3 is None:
-        return []
-    if str(REPO_ROOT) not in sys.path:
-        sys.path.insert(0, str(REPO_ROOT))
-    from helpers.core.db import EXPECTED_USER_VERSION, connect, get_user_version
-
-    try:
-        conn = connect(db, read_only=True)
-        try:
-            has = conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='db_meta'"
-            ).fetchone()
-            if not has:
-                return [f"{db}: db_meta table missing (run helpers.core.db.ensure_db_meta)"]
-            row = conn.execute("SELECT value FROM db_meta WHERE key='generation'").fetchone()
-            if row is None:
-                return [f"{db}: db_meta.generation row missing"]
-            try:
-                int(row[0])
-            except Exception:
-                return [f"{db}: generation not an int: {row[0]!r}"]
-            # get_user_version is engine-aware (PRAGMA user_version on SQLite,
-            # db_meta.schema_version on DuckDB); raw PRAGMA fails on DuckDB.
-            uv = get_user_version(conn)
-            if uv is None or int(uv) != EXPECTED_USER_VERSION:
-                return [f"{db}: user_version {uv!r} != expected {EXPECTED_USER_VERSION}"]
-            return []
-        finally:
-            conn.close()
-    except Exception as e:
-        return [f"{db}: check failed: {e}"]
 
 
 # --- C901 suppression integrity (c901_complexity_debt S1) ------------------ #
@@ -3016,7 +2949,6 @@ CHECKS = [
     # (tests/duckdb_cap.py).
     ("DuckDB memory cap", check_duckdb_memory_cap),
     ("Embedding decode chokepoint", check_embedding_decode_chokepoint),
-    ("DB meta generation", check_db_meta_generation),
     ("Data format (parquet zstd + Arrow in flight)", check_data_format),
     # ontology_governance S0: master-doc rosters vs code registries
     ("Ontology doc rosters", check_ontology_doc_rosters),

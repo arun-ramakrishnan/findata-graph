@@ -78,6 +78,10 @@ dependencies = [
     # NSE Integrated Filing XBRL client (helpers/maintenance/ingest_nse_xbrl.py).
     # Installed but transitively available; imported directly, so declared.
     "nse-xbrl",
+    # BSE ListofScripData lane (helpers/maintenance/exchange_sync.py
+    # fetch_bse): TLS impersonation — the api edge 403s every plain-urllib
+    # shape. Was transitive via yfinance; imported directly, so declared.
+    "curl-cffi",
     # TMX issuer-directory xlsx parsing (helpers/maintenance/exchange_sync.py
     # ingest_tmx). Imported lazily in-lane; declared so types/deptry resolve.
     "openpyxl",

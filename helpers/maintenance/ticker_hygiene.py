@@ -58,7 +58,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from helpers.core import jsonio  # noqa: E402  (orjson parse cutover; dumps stay stdlib per db_scaling_tuning §6.3 criteria)
 from helpers.core.db import connect  # noqa: E402
 from helpers.core.get_tickers import get_basic_info, search_ticker  # noqa: E402
-from helpers.maintenance.enrich_from_yfinance import identity_ok  # noqa: E402
+from helpers.maintenance.enrich_from_yfinance import identity_margin, identity_ok  # noqa: E402
 from helpers.maintenance.exchange_search import bse_search_cached  # noqa: E402
 
 # --- constants ---------------------------------------------------------------
@@ -146,6 +146,9 @@ def resolve_one(
                       decides — validated foreign listings resolve, e.g.
                       PepsiCo -> PEP; noise like Accel -> Acccelevation
                       still refuses, thin_tail S1c)
+      foreign_review  foreign_ok lane: our name is a strict subset of a
+                      longer foreign name (identity_margin ``ours_subset``) —
+                      kept for triage, never written (thin_tail D2, 2026-12-02)
       guard_refused   identity_ok says the info describes another company
 
     ``min_subset_tokens=2`` (untickered lane) tightens the identity guard
@@ -168,7 +171,13 @@ def resolve_one(
         return rec
     if not symbol.endswith(_INDIAN_SUFFIXES):
         rec["new_ticker"] = symbol
-        if foreign_ok and identity_ok(name, info, min_subset_tokens=2):
+        margin = identity_margin(name, info, min_subset_tokens=2)
+        if foreign_ok and margin == "ours_subset":
+            # D2: our 2-token name inside a longer foreign name is the
+            # Global Education -> GEC.TO near-miss shape — review, never written.
+            rec["status"] = "foreign_review"
+            rec["via"] = "foreign"
+        elif foreign_ok and margin != "none":
             rec["status"] = "resolved"
             rec["via"] = "foreign"
         else:
@@ -678,6 +687,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901
             f"resolved={counts.get('resolved', 0)} unresolved={counts.get('unresolved', 0)} "
             f"guard_refused={counts.get('guard_refused', 0)} "
             f"foreign_symbol={counts.get('foreign_symbol', 0)} "
+            f"foreign_review={counts.get('foreign_review', 0)} "
             f"tier2_ok={sum(1 for r in records if r.get('via') == 'tier2' and r['status'] == 'resolved')} "
             f"tier2_fail={sum(1 for r in records if str(r.get('status', '')).startswith('tier2'))} "
             f"tier3_ok={sum(1 for r in records if r.get('via') == 'tier3' and r['status'] == 'resolved')} "

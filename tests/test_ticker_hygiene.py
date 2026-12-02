@@ -748,3 +748,65 @@ class TestUntickeredLane:
         updated, skipped = th.apply_note_tickers(conn, records)
         assert (updated, skipped) == (1, 2)
         assert "ticker: NEW.NS" in note.read_text(encoding="utf-8")
+
+
+# --- foreign_review (thin_tail D2, 2026-12-02) --------------------------------
+
+
+class TestForeignReview:
+    """untickered lane: our name strictly inside a longer foreign name is
+    the Global Education -> GEC.TO near-miss shape — kept, never written."""
+
+    @pytest.fixture()
+    def conn(self):
+        c = sqlite3.connect(":memory:")
+        c.row_factory = sqlite3.Row
+        c.execute(
+            "CREATE TABLE entities(name TEXT PRIMARY KEY, entity_type TEXT,"
+            " normalized_name TEXT, file_path TEXT, ticker TEXT, last_updated TEXT)"
+        )
+        c.execute(
+            "INSERT INTO entities(name, entity_type, ticker) VALUES ('Global Education', 'company', NULL)"
+        )
+        c.commit()
+        return c
+
+    def test_strict_subset_foreign_goes_to_review(self, monkeypatch):
+        monkeypatch.setattr(
+            th,
+            "search_ticker",
+            _fake_search(
+                {"Global Education": ("GEC.TO", {"longName": "Global Education Communities Corp."})}
+            ),
+        )
+        rec = th.resolve_one("Global Education", "", foreign_ok=True)
+        assert rec["status"] == "foreign_review"
+        assert rec["new_ticker"] == "GEC.TO" and rec["via"] == "foreign"
+
+    def test_exact_foreign_still_resolves(self, monkeypatch):
+        monkeypatch.setattr(
+            th, "search_ticker", _fake_search({"PepsiCo": ("PEP", {"longName": "PepsiCo, Inc."})})
+        )
+        rec = th.resolve_one("PepsiCo", "", foreign_ok=True)
+        assert rec["status"] == "resolved" and rec["via"] == "foreign"
+
+    def test_shorter_exchange_name_still_resolves(self, monkeypatch):
+        monkeypatch.setattr(
+            th,
+            "search_ticker",
+            _fake_search({"Nestle India Limited": ("NSRGY", {"longName": "Nestle"})}),
+        )
+        rec = th.resolve_one("Nestle India Limited", "", foreign_ok=True)
+        assert rec["status"] == "resolved"
+
+    def test_review_rows_are_never_applied(self, tmp_path, conn):
+        rec = {
+            "name": "Global Education",
+            "old_ticker": "",
+            "new_ticker": "GEC.TO",
+            "yf_name": "Global Education Communities Corp.",
+            "status": "foreign_review",
+        }
+        assert th.apply_resolved(conn, [rec]) == (0, 0)
+        row = conn.execute("SELECT ticker FROM entities WHERE name = 'Global Education'").fetchone()
+        assert row is not None and row[0] is None

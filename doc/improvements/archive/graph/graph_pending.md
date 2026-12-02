@@ -71,5 +71,10 @@ This file tracks intentional deferrals — not TODO debt.
   CLOSE on operator call; 5 tests incl. round-trip parity + read-only discipline).
 
 ## Notes
+- P2.2 hold-in-favour-of list (C) / (ii) / (iii): ALL SHIPPED by
+  `graph_rebuild_fast_path` (completed.md entry 347 — rebuild-on-apply,
+  single-scan fold, dirty tracking; noted 2026-12-02). What remains
+  deferred is only the row-level incremental diff itself, and it stays
+  closed on the 2026-10-01 measurement above.
 - P3.5 PRAGMA optimize already shipped in db_maint P2.5.
 - To activate a deferred item: remove its entry here, implement, run make qa (per user request, qa deferred until all items done).

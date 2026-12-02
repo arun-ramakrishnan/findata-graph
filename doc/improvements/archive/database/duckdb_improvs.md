@@ -563,6 +563,13 @@ tpch/tpcds, autocomplete, avro, aws, azure, httpfs** — unused; deltas vs
 
 ### P2. fts recheck — did 2.0 fix what blocked the sqlite-fts move?
 
+> **Superseded 2026-12-02 (record correction):** "Alternate B stands" no
+> longer describes the estate. The FTS5 sidecars moved to DuckDB native
+> FTS (completed.md entries 524 and 530), top-k ranks in SQL over the
+> posting tables (entry 531), and the convo port measured the move as a
+> quality win (+77% MRR — `duckdb_20_sqlite_reentry.md` §5.2). The
+> extension diff below is kept as the 2.0-era record.
+
 Diffed the 1.5 and 2.0 fts doc pages line by line. The extension is
 UNCHANGED except one parameter:
 

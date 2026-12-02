@@ -56,6 +56,35 @@ def load_edges() -> list[dict]:
     return out
 
 
+def edge_by_column(owning_table: str, column: str) -> dict:
+    """The manifest edge whose child column is ``owning_table.column``.
+
+    Single-column lookups only (every manifest edge is single-column).
+    Raises ``KeyError`` naming the edge — an orphan check that is not in
+    the manifest is a schema fact nobody registered, not a silent pass.
+    """
+    for e in load_edges():
+        if e["owning_table"] == owning_table and e["owning_columns"][0] == column:
+            return e
+    raise KeyError(f"no FK manifest edge for {owning_table}.{column}")
+
+
+def dangling_predicate(edge: dict, alias: str) -> str:
+    """SQL boolean: the child row ``alias`` holds a non-NULL reference with
+    no parent row — the one definition of "dangling" shared by this
+    scanner and ``database_integrity_check``'s orphan checks.
+
+    Identifiers are quoted from the manifest edge (never from input).
+    """
+    null_guards = " AND ".join(f'{alias}."{cc}" IS NOT NULL' for cc in edge["owning_columns"])
+    match = " AND ".join(
+        f'p."{pc}" = {alias}."{cc}"'
+        for cc, pc in zip(edge["owning_columns"], edge["referenced_columns"], strict=True)
+    )
+    parent = edge["referenced_table"]
+    return f'({null_guards} AND NOT EXISTS (SELECT 1 FROM "{parent}" p WHERE {match}))'
+
+
 def check_edge(con, edge: dict) -> list[str]:
     child, parent = edge["owning_table"], edge["referenced_table"]
     ccols, pcols = edge["owning_columns"], edge["referenced_columns"]

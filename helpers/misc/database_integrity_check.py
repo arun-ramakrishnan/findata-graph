@@ -56,6 +56,7 @@ def _sibling_worktree_roots(base_path: Path) -> list[Path]:
 from helpers.validators.static_checks import CANONICAL_EVENT_TYPES  # noqa: E402
 from helpers.core.frontmatter import extract_tags as _note_yaml_tags  # noqa: E402
 from helpers.misc import gate_retain  # noqa: E402
+from helpers.misc.swap_fk_integrity import dangling_predicate, edge_by_column  # noqa: E402
 
 # Edge types whose rows are PROJECTED into the DuckDB cache from the
 # canonical sector hyperedges instead of read from graph_edges
@@ -124,6 +125,16 @@ _ARTIFACT_KEEP_RUNS = 40
 # counter back out keeps the sidecar and the rendered report from disagreeing.
 _ERRORS_RE = re.compile(r"->\s*errors=(\d+)")
 _NAME_OK_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_]*$")
+
+
+def _dangling(table: str, column: str, alias: str) -> str:
+    """SQL boolean for ``alias``: ``alias."column"`` references a missing parent.
+
+    The edge comes from the FK manifest (``swap_fk_integrity.load_edges``),
+    so this checker and the swap scanner can never disagree about what the
+    research store's references are; an unregistered (table, column) raises.
+    """
+    return dangling_predicate(edge_by_column(table, column), alias)
 
 
 @dataclass(frozen=True)
@@ -848,9 +859,9 @@ class DatabaseIntegrityChecker:
             return {"total": 0, "orphaned": 0, "errors": 0}
         total = cur.execute("SELECT COUNT(*) FROM hyper_incidences").fetchone()[0]
         orphaned = cur.execute(
-            "SELECT COUNT(*) FROM hyper_incidences hi "
-            "WHERE NOT EXISTS (SELECT 1 FROM hyper_edges he WHERE he.id = hi.edge_id) "
-            "OR NOT EXISTS (SELECT 1 FROM entities e WHERE e.name = hi.entity_name)"
+            "SELECT COUNT(*) FROM hyper_incidences hi "  # noqa: S608  # interpolated parts are manifest-declared identifiers via dangling_predicate (quoted, never input)
+            f"WHERE {_dangling('hyper_incidences', 'edge_id', 'hi')} "
+            f"OR {_dangling('hyper_incidences', 'entity_name', 'hi')}"
         ).fetchone()[0]
         return {"total": total, "orphaned": orphaned, "errors": orphaned}
 
@@ -866,9 +877,9 @@ class DatabaseIntegrityChecker:
             return {"total": 0, "orphaned": 0, "errors": 0}
         total = cur.execute("SELECT COUNT(*) FROM graph_edges").fetchone()[0]
         orphaned = cur.execute(
-            "SELECT COUNT(*) FROM graph_edges ge "
-            "WHERE NOT EXISTS (SELECT 1 FROM entities e WHERE e.name = ge.source) "
-            "OR NOT EXISTS (SELECT 1 FROM entities e WHERE e.name = ge.target)"
+            "SELECT COUNT(*) FROM graph_edges ge "  # noqa: S608  # interpolated parts are manifest-declared identifiers via dangling_predicate (quoted, never input)
+            f"WHERE {_dangling('graph_edges', 'source', 'ge')} "
+            f"OR {_dangling('graph_edges', 'target', 'ge')}"
         ).fetchone()[0]
         return {"total": total, "orphaned": orphaned, "errors": orphaned}
 
@@ -884,9 +895,9 @@ class DatabaseIntegrityChecker:
             return {"total": 0, "orphaned": 0, "errors": 0}
         total = cur.execute("SELECT COUNT(*) FROM event_participants").fetchone()[0]
         orphaned = cur.execute(
-            "SELECT COUNT(*) FROM event_participants ep "
-            "WHERE NOT EXISTS (SELECT 1 FROM events ev WHERE ev.id = ep.event_id) "
-            "OR NOT EXISTS (SELECT 1 FROM entities e WHERE e.name = ep.participant)"
+            "SELECT COUNT(*) FROM event_participants ep "  # noqa: S608  # interpolated parts are manifest-declared identifiers via dangling_predicate (quoted, never input)
+            f"WHERE {_dangling('event_participants', 'event_id', 'ep')} "
+            f"OR {_dangling('event_participants', 'participant', 'ep')}"
         ).fetchone()[0]
         return {"total": total, "orphaned": orphaned, "errors": orphaned}
 
@@ -898,8 +909,7 @@ class DatabaseIntegrityChecker:
             return {"total": 0, "orphaned": 0, "errors": 0}
         total = cur.execute("SELECT COUNT(*) FROM ppr_results").fetchone()[0]
         orphaned = cur.execute(
-            "SELECT COUNT(*) FROM ppr_results p "
-            "WHERE NOT EXISTS (SELECT 1 FROM entities e WHERE e.name = p.entity)"
+            f"SELECT COUNT(*) FROM ppr_results p WHERE {_dangling('ppr_results', 'entity', 'p')}"  # noqa: S608  # interpolated part is a manifest-declared identifier via dangling_predicate (quoted, never input)
         ).fetchone()[0]
         return {"total": total, "orphaned": orphaned, "errors": orphaned}
 
@@ -936,9 +946,7 @@ class DatabaseIntegrityChecker:
                 continue
             by_column[f"{table}.{column}"] = cur.execute(
                 f'SELECT COUNT(*) FROM "{table}" x '  # noqa: S608  # table/column from the module-constant target list, never input
-                f'WHERE x."{column}" IS NOT NULL '
-                'AND NOT EXISTS (SELECT 1 FROM entities e WHERE e.name = x."'
-                f'{column}")'
+                f"WHERE {_dangling(table, column, 'x')}"
             ).fetchone()[0]
         orphaned = sum(by_column.values())
         return {
@@ -975,11 +983,7 @@ class DatabaseIntegrityChecker:
         for table in fact_tables:
             if not db_engine.table_exists(cur, table, kind="table"):
                 continue
-            try:
-                cols = [r[0] for r in cur.execute(f'DESCRIBE "{table}"').fetchall()]
-            except Exception:  # noqa: S110  # sqlite path has no DESCRIBE
-                cols = [r[1] for r in cur.execute(f"PRAGMA table_info('{table}')").fetchall()]
-            if "agent_id" not in cols:
+            if "agent_id" not in db_engine.column_names(cur, table):
                 continue
             n = cur.execute(
                 f'SELECT COUNT(*) FROM "{table}" a WHERE a.agent_id IS NOT NULL '  # noqa: S608  # table name is a fixed schema constant
