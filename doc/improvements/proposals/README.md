@@ -38,10 +38,15 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
-- *(none)*
+*(none)*
 
 ## Archived proposals
 
+- *(archived 2026-12-02)* — `range_4b6f5091_review_remediation`
+  (database/, filed + executed 2026-12-02, completed.md #595 — three-leg range
+  review 4b6f50912..424994921: S1 graph_edges UNIQUE restore + S2–S10 fixes;
+  S11 no-go; YAGNI Cluster A retirements + embed_store.db removal executed;
+  verdict: outputs/reviews/review_verdict_4b6f5091..42499492.md)
 - *(archived 2026-12-02)* — `sql_read_pushdown_token_map`
   (database/, filed + executed 2026-12-02, completed.md #593 — SQL read
   pushdown: pure-regexp SQL arm behind `backend="auto"` for the

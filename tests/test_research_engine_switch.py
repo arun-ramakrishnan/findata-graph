@@ -158,6 +158,20 @@ class TestSelector:
         finally:
             con.close()
 
+    def test_auto_pathless_honors_override_env(self, monkeypatch, pair):
+        """S7: `auto` is the DEFAULT selector — the env override must win
+        under it too, not only under an explicit `duckdb` selector."""
+        _, duckdb_path = pair
+        monkeypatch.setenv("FINDATA_RESEARCH_ENGINE", "auto")
+        monkeypatch.setenv("FINDATA_RESEARCH_DB_PATH", str(duckdb_path))
+        assert ResearchEngine.from_env().resolve_path(None) == duckdb_path
+        con = connect_funnel(read_only=True)
+        try:
+            assert is_duckdb_conn(con)
+            assert con.execute("SELECT name FROM entities LIMIT 1").fetchone()[0] == SEED[0][0]
+        finally:
+            con.close()
+
     @pytest.mark.parametrize("value", ["AUTO", "duckdb", " DUCKDB "])
     def test_opt_in_names(self, value):
         assert ResearchEngine(value).opt_in

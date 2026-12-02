@@ -1,6 +1,6 @@
 """Step 4 gate-wiring tests: swap_fk_gate.py's explicit-store mode
 must report a clean copy (orphans=0) and list seeded orphans - while
-always exiting 0 (advisory convention, like swap-prep-census)."""
+always exiting 0 (advisory convention; findings in the report, not the exit code)."""
 
 import duckdb
 

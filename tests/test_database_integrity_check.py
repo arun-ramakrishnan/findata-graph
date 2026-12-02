@@ -71,6 +71,47 @@ def _make_checker_db(tmp_path: Path):
         checker.close()
 
 
+# --- E2: dangling agent ids --------------------------------------------------
+
+
+def _seed_ghost_agent_store(tmp_path: Path, *, duck: bool):
+    """Minimal fact store with one unregistered agent_id in graph_edges."""
+    path = tmp_path / ("ghost.duckdb" if duck else "ghost.db")
+    if duck:
+        import duckdb
+
+        con = duckdb.connect(str(path))
+        con.execute("CREATE TABLE provenance_agents (agent_id VARCHAR PRIMARY KEY)")
+        con.execute("INSERT INTO provenance_agents VALUES ('manual')")
+        con.execute("CREATE TABLE graph_edges (id INTEGER, agent_id VARCHAR)")
+        con.execute("INSERT INTO graph_edges VALUES (1, 'manual'), (2, 'ghost')")
+    else:
+        con = sqlite3.connect(str(path))
+        con.execute("CREATE TABLE provenance_agents (agent_id TEXT PRIMARY KEY)")
+        con.execute("INSERT INTO provenance_agents VALUES ('manual')")
+        con.execute("CREATE TABLE graph_edges (id INTEGER, agent_id TEXT)")
+        con.execute("INSERT INTO graph_edges VALUES (1, 'manual'), (2, 'ghost')")
+    con.commit()
+    con.close()
+    return path
+
+
+@pytest.mark.parametrize("duck", [False, True], ids=["sqlite", "duckdb"])
+def test_check_dangling_agent_ids_sees_seeded_ghost(tmp_path, duck):
+    """E2: the real method used to see 0 — the unqualified inner reference
+    resolved to provenance_agents' own column (a tautology)."""
+    db = _seed_ghost_agent_store(tmp_path, duck=duck)
+    checker = DatabaseIntegrityChecker(db_path=str(db), base_path=str(tmp_path))
+    try:
+        assert checker.check_dangling_agent_ids() == {
+            "total": 1,
+            "orphaned": 1,
+            "errors": 1,
+        }
+    finally:
+        checker.close()
+
+
 # --- get_all_entities -------------------------------------------------------
 
 

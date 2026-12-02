@@ -9,8 +9,8 @@ Since the embed_store consolidation it lives in ONE pooled DuckDB database
 2026-11-15 with the note_search carve-out S0 / embed-store fold) shared by
 every consumer; the old pre-consolidation per-index ``<db>_vec.db`` copies
 were migrated once (migrate_embed_store.py, retired 2026-11-05 once every
-live store was pooled), and the sqlite ``embed_store.db`` is retained only
-as rollback insurance. Derived, snapshot-excluded state exactly like the
+live store was pooled), and the legacy sqlite ``embed_store.db`` is removed;
+``memory/embed_store.duckdb`` is canonical. Derived, snapshot-excluded state exactly like the
 DuckDB vector mirror beside it; a new table in research.db would collide
 with the schema-drift guards and DuckDB scanner expectations.
 

@@ -214,6 +214,12 @@ _CHECKS: tuple[Check, ...] = (
         "warning",
         "Dangling agent_id Rows",
     ),
+    Check(
+        "graph_edges_unique",
+        "check_graph_edges_unique",
+        "error",
+        "Graph Edges UNIQUE(source, target, edge_type) Contract",
+    ),
     Check("identifiers", "check_identifiers", "warning", "Identifiers (CIN + registry)"),
     Check("cin_nic2008", "check_cin_nic2008", "warning", "CIN nic5 <-> NIC-2008 (vintage)"),
     Check("graph_summary", "check_graph_summary", "warning", "Graph Summary"),
@@ -976,12 +982,32 @@ class DatabaseIntegrityChecker:
             if "agent_id" not in cols:
                 continue
             n = cur.execute(
-                f'SELECT COUNT(*) FROM "{table}" WHERE agent_id IS NOT NULL '  # noqa: S608  # table name is a fixed schema constant
-                "AND NOT EXISTS (SELECT 1 FROM provenance_agents pa WHERE pa.agent_id = agent_id)"
+                f'SELECT COUNT(*) FROM "{table}" a WHERE a.agent_id IS NOT NULL '  # noqa: S608  # table name is a fixed schema constant
+                "AND NOT EXISTS (SELECT 1 FROM provenance_agents pa WHERE pa.agent_id = a.agent_id)"
             ).fetchone()[0]
             total += 1
             orphaned += n
         return {"total": total, "orphaned": orphaned, "errors": orphaned}
+
+    def check_graph_edges_unique(self) -> dict:
+        """E3 contract tooth: graph_edges must carry UNIQUE(source, target, edge_type).
+
+        The DuckDB cutover rebuild shipped the table without it, so
+        ``ON CONFLICT(source, target, edge_type)`` upserts crash and
+        ``INSERT OR IGNORE`` writers duplicate on rerun (range review E3;
+        proposal range_4b6f5091_review_remediation S1 — fix:
+        helpers.maintenance.ensure_graph_edges_unique). Engine-specific
+        introspection only: information_schema has the cross-catalog
+        ghosting bug (finding F1).
+        """
+        conn = self.get_connection()
+        cur = conn.cursor()
+        if not db_engine.table_exists(cur, "graph_edges", kind="table"):
+            return {"total": 0, "unique_present": True, "errors": 0}
+        from helpers.maintenance.ensure_graph_edges_unique import unique_present  # noqa: PLC0415
+
+        present = unique_present(cur)
+        return {"total": 1, "unique_present": present, "errors": 0 if present else 1}
 
     def check_quotes(self) -> dict:
         """Integrity of the ``quotes`` table (derive_insights capture layer).

@@ -136,7 +136,7 @@ from helpers.core.db import connect  # noqa: E402
 SIDECAR_SQLITE: tuple[str, ...] = (
     "memory/embed_store.db",  # only SQLite store left (build route P4: frozen
     # research.db + FTS5 twins doc/memory/script/git deleted after soak; rollback
-    # net = tracked parquet axis + db-backup zstd, see help/maintenance/build_route_p4.py)
+    # net = tracked parquet axis + db-backup zstd)
 )
 # (path, vacuum) — convo_search is CHECKPOINT-only: its compact-copy
 # rewrites the file wholesale, the checkpoint is the belt-and-braces

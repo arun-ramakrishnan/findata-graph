@@ -38,6 +38,7 @@ DuckDB connection (tuple rows, zero overhead).
 
 from __future__ import annotations
 
+import operator
 import os
 import re
 import sqlite3
@@ -75,7 +76,16 @@ class DuckDBRow(tuple):
             if idx is None:
                 raise KeyError(key) from None
             return super().__getitem__(idx)
-        return super().__getitem__(key)
+        if isinstance(key, slice):
+            return super().__getitem__(key)
+        # S6: out-of-range integer access must raise IndexError like the
+        # tuple/sqlite3.Row prototypes, never a name-key KeyError.
+        idx = operator.index(key)
+        if idx < 0:
+            idx += len(self)
+        if idx < 0 or idx >= len(self):
+            raise IndexError("tuple index out of range") from None
+        return super().__getitem__(idx)
 
     def keys(self) -> tuple[str, ...]:
         return self._cols
@@ -364,11 +374,11 @@ class ResearchEngine:
 
     def resolve_path(self, db_path: Path | str | None) -> Path:
         path = Path(db_path) if db_path is not None else DEFAULT_DB_PATH
-        if db_path is None and self.name == self.DUCKDB:
+        if db_path is None and self.name in (self.DUCKDB, self.AUTO):
             # No explicit path (app.py readers et al.): let the operator
-            # point the selector at a converted artifact; the default path
-            # itself still resolves through the gated sibling redirect
-            # below.
+            # point the selector at a converted artifact, under BOTH duckdb
+            # and auto (the default). S7: auto used to ignore the override,
+            # silently falling back to the default research store.
             override = os.environ.get("FINDATA_RESEARCH_DB_PATH")
             if override:
                 path = Path(override)
@@ -524,6 +534,7 @@ def table_info(conn: Any, table: str) -> list[dict[str, Any]]:
             "SELECT ordinal_position - 1 AS cid, column_name AS name, "
             "data_type AS type, is_nullable, column_default "
             "FROM information_schema.columns WHERE table_name = ? "
+            "AND table_catalog = current_database() "  # S3: don't see ATTACH mirrors
             "ORDER BY ordinal_position",
             (table,),
         ).fetchall()
@@ -600,7 +611,9 @@ def table_exists(conn: Any, name: str, *, kind: str = "table") -> bool:
         else:
             where = "table_type IN ('BASE TABLE', 'VIEW')"
         row = conn.execute(
-            f"SELECT 1 FROM information_schema.tables WHERE table_name = ? AND {where}",  # noqa: S608  # {where} is a schema-constant literal (table/view branch)
+            f"SELECT 1 FROM information_schema.tables "  # noqa: S608  # {where} is a schema-constant literal (table/view branch)
+            "WHERE table_name = ? AND table_catalog = current_database() "
+            f"AND {where}",
             (name,),
         ).fetchone()
         return row is not None
@@ -707,7 +720,8 @@ def quick_check(conn: Any) -> list[str]:
     issues: list[str] = []
     tables = conn.execute(
         "SELECT table_name, table_type FROM information_schema.tables "
-        "WHERE table_schema = 'main' ORDER BY table_name"
+        "WHERE table_schema = 'main' AND table_catalog = current_database() "
+        "ORDER BY table_name"
     ).fetchall()
     for name, _ttype in tables:
         try:

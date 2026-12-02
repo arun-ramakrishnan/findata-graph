@@ -84,8 +84,7 @@ _PRIMARIES = {"memory/research.duckdb", "memory/graph.duckdb"}  # noqa: E402
 # db_maint's backup/reclaim estate. Keep the exception visible in each census.
 # The legacy FTS5 rollback sidecars carried the same doctrine; after build
 # route P4 they are DELETED (frozen research.db + doc/memory/script/git twins)
-# — rollback net is the tracked parquet axis + db-backup zstd, staged by
-# helpers/maintenance/build_route_p4.py.
+# — rollback net is the tracked parquet axis + db-backup zstd.
 _OWNED_ELSEWHERE: dict[str, str] = {
     "memory/git_search.duckdb": "rebuilt by helpers/maintenance/rebuild_git_search.py; not snapshotted",
     "memory/note_vectors.duckdb": "derived vector mirror owned by helpers/core/vec_search.py",

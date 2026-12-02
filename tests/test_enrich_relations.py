@@ -15,11 +15,14 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import duckdb
 import pytest
 from typing import Any
 
+from helpers.core.db_engine import connect_funnel  # noqa: E402
 from helpers.maintenance.enrich_relations import (  # noqa: E402
     _guard_cache_age,
+    _persist_gf_metrics_duckdb,
     ENTITY_GF_MAP_DDL,
     ENTITY_TICKER_STATUS_DDL,
     GF_NAME_MATCH_THRESHOLD,
@@ -1897,3 +1900,52 @@ class TestVaultNotePathContainment:
             er._set_frontmatter_ticker(note_path, "NEW")
 
         assert called == []
+
+
+class _FailCompanyMetricsInsert:
+    """Delegate all statements but reject the INSERT, so the surrounding
+    transaction's rollback can be observed."""
+
+    def __init__(self, real):
+        self.real = real
+
+    def __enter__(self):
+        self.real.__enter__()
+        return self
+
+    def __exit__(self, *exc):
+        return self.real.__exit__(*exc)
+
+    def execute(self, sql, params=None):
+        if "INSERT INTO company_metrics" in sql:
+            raise RuntimeError("insert failed")
+        return self.real.execute(sql) if params is None else self.real.execute(sql, params)
+
+
+def test_gf_metrics_delete_and_insert_roll_back_together(tmp_path):
+    """S9: a failing INSERT must restore rows deleted in the same txn."""
+    db = tmp_path / "gf.duckdb"
+    setup = duckdb.connect(str(db))
+    setup.execute(
+        "CREATE TABLE company_metrics (entity VARCHAR, metric_label VARCHAR, "
+        "value_raw VARCHAR, value_num DOUBLE, unit VARCHAR, source_quote VARCHAR, "
+        "source_ref VARCHAR, properties VARCHAR)"
+    )
+    setup.execute(
+        "INSERT INTO company_metrics VALUES "
+        "('A', 'price', '100', 100.0, 'inr', 'q', 'googlefinance:a:price', '{}')"
+    )
+    setup.close()
+    con = connect_funnel(db)
+    outcomes = [GfOutcome(entity="A", ticker=None, outcome="gf-only", slug="a")]
+    try:
+        with pytest.raises(RuntimeError, match="insert failed"):
+            _persist_gf_metrics_duckdb(
+                _FailCompanyMetricsInsert(con), outcomes, {("a", "price"): 120.0}, "now"
+            )
+        rows = con.execute(
+            "SELECT entity, metric_label, value_num, source_ref FROM company_metrics"
+        ).fetchall()
+        assert rows == [("A", "price", 100.0, "googlefinance:a:price")]
+    finally:
+        con.close()

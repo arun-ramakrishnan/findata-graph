@@ -9,6 +9,10 @@ from __future__ import annotations
 
 import json
 
+import duckdb
+
+from helpers.core.db_engine import connect_funnel  # noqa: E402
+from helpers.graph import extract_relations as ER  # noqa: E402
 from helpers.graph.extract_relations import (  # noqa: E402
     Edge,
     Unresolved,
@@ -391,3 +395,51 @@ class TestExpandPaths:
         out = _expand_paths([str(nl_dir)], project_root=tmp_path)
         names = [p.name for p in out]
         assert names == ["A.md", "B.md", "C.md"]
+
+
+class _FailBatchedInsertOnce:
+    """Delegate everything, but reject the first set-based INSERT so the
+    per-row fallback path is exercised with a one-shot generator."""
+
+    def __init__(self, real):
+        self.real = real
+        self.failed = False
+
+    def __enter__(self):
+        self.real.__enter__()
+        return self
+
+    def __exit__(self, *exc):
+        return self.real.__exit__(*exc)
+
+    def execute(self, sql, params=None):
+        if not self.failed and "INSERT OR IGNORE" in sql and "unnest" in sql:
+            self.failed = True
+            raise RuntimeError("forced batch failure")
+        return self.real.execute(sql) if params is None else self.real.execute(sql, params)
+
+
+def test_generator_survives_forced_batch_fallback(tmp_path):
+    """S8: a generator caller must survive the fallback — materialize the
+    iterable at entry, or the exhausted generator inserts nothing."""
+    db = tmp_path / "edges.duckdb"
+    setup = duckdb.connect(str(db))
+    setup.execute(
+        "CREATE TABLE graph_edges (id INTEGER, source VARCHAR, target VARCHAR, "
+        "edge_type VARCHAR, properties VARCHAR, source_ref VARCHAR, "
+        '"symmetric" BIGINT, valid_from DATE, UNIQUE(source, target, edge_type))'
+    )
+    setup.close()
+    con = connect_funnel(db)
+    edges = [
+        Edge(source="A", target="B", edge_type="jv_with", source_ref="t"),
+        Edge(source="B", target="C", edge_type="competes_with", source_ref="t"),
+    ]
+    try:
+        wrapped = _FailBatchedInsertOnce(con)
+        assert ER._insert_edge_batch_duckdb(wrapped, (e for e in edges)) == (2, 0, 0)
+        assert wrapped.failed is True
+        rows = con.execute("SELECT source, target FROM graph_edges ORDER BY source").fetchall()
+        assert rows == [("A", "B"), ("B", "C")]
+    finally:
+        con.close()

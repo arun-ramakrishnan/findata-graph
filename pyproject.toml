@@ -279,8 +279,6 @@ ignore = ["E501"]
 # 2026-11-21); a future value-interpolation in these files would still be
 # caught by review since the per-file scope covers only S608.
 "helpers/misc/swap_rewrite_flows.py" = ["S608"]
-"helpers/misc/swap_convert.py" = ["S608"]
-"helpers/misc/swap_fk_gate.py" = ["S608"]
 "helpers/misc/swap_fk_integrity.py" = ["S608"]
 "tests/test_swap_rewrite_flows.py" = ["S608"]
 "tests/test_swap_rewrite_flows_s3.py" = ["S608"]

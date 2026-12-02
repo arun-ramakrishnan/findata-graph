@@ -68,6 +68,16 @@ def test_optional_separator_not_fused_into_adjacent_literals():
     assert not gate_blocked(gate2, gate_hay("colour coding on the walls"))
 
 
+def test_terminal_flush_does_not_duplicate_last_group():
+    """S10: nested flag-neutral subpatterns re-flush the same run; the
+    duplicate {ab} burns a MAX_GROUPS slot. The `(ab)+c` fusion must stay."""
+    for pattern in (r"((ab))c", r"(ab)+c"):
+        assert derive_gate(re.compile(pattern, IC)) == (
+            frozenset({"ab"}),
+            frozenset({"abc"}),
+        )
+
+
 def test_case_sensitive_pattern_ungated():
     assert derive_gate(re.compile(r"Acquired")) is None
 

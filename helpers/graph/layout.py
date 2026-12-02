@@ -307,7 +307,14 @@ def compute_positions_fa2(  # noqa: C901  (fallback chain: cached → components
                 inv = 1.0 / d2
                 factor = (k * k) * inv
                 rows = np.arange(hi - lo)
-                cols = np.searchsorted(anchor_idx, np.arange(lo, hi)) if anchored else rows
+                # Absolute indices for the self-cell: the Rust kernel zeroes
+                # (lo+i, lo+i), not (i, i). Reverting to `rows` here costs
+                # 8 ULP-scale units at n=300 and 61 at n=1024 (S5 probe).
+                cols = (
+                    np.searchsorted(anchor_idx, np.arange(lo, hi))
+                    if anchored
+                    else np.arange(lo, hi)
+                )
                 ok = (
                     anchor_idx[np.clip(cols, 0, m - 1)] == np.arange(lo, hi)
                     if anchored
@@ -391,6 +398,11 @@ def load_or_compute_positions(
     """
     sidecar = Path(path) if path is not None else POSITIONS_PATH
     digest, incident, edges = edge_set_hash(conn)
+    # The sidecar is stamped with the RESOLVED lane (:414), not the ENGINE
+    # constant: in the default (unset LAYOUT_RUST) lane the Rust kernel is
+    # selected when importable, and comparing against ENGINE made every
+    # replay look stale (S2/E1 — 2nd call recomputed=True ~9.12 s).
+    positions_engine, kernel = _fa2_kernel_lane()
 
     stale = True
     stored: dict[str, Any] = {}
@@ -399,7 +411,7 @@ def load_or_compute_positions(
             stored = jsonio.loads(sidecar.read_text())
             stale = (
                 stored.get("edge_set_hash") != digest
-                or stored.get("engine") != ENGINE
+                or stored.get("engine") != positions_engine
                 or stored.get("engine_params") != (params or ENGINE_PARAMS)
             )
         except jsonio.JSONDecodeError, OSError:
@@ -407,7 +419,6 @@ def load_or_compute_positions(
     if not stale:
         return {**stored, "recomputed": False}
 
-    positions_engine, kernel = _fa2_kernel_lane()
     positions = compute_positions_fa2(incident, edges, engine=positions_engine, **(params or {}))
     payload = {
         "edge_set_hash": digest,

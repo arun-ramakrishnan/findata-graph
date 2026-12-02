@@ -2895,6 +2895,9 @@ def _insert_edge_batch_duckdb(conn, edges: Iterable[Edge]) -> tuple[int, int, in
 
     Returns (inserted, skipped_fk, skipped_suppressed).
     """
+    # S8: a generator caller would be exhausted by the set-based pass, so
+    # the per-row fallback would silently insert nothing. Materialize once.
+    edges = list(edges)
     inserted = 0
     skipped_fk = 0
     skipped_suppressed = 0

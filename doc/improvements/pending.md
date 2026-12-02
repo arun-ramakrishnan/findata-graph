@@ -324,12 +324,11 @@ Open items below keep their revisit triggers inline; executed work is compressed
   hyper_motifs `_mojo_null` (+`_mojo_null_write_replicates`/
   `_mojo_null_invoke`), database_integrity_check
   `check_fuzzy_duplicate_names` (+`_fuzzy_token_cache`/`_fuzzy_supersets`/
-  `_fuzzy_row_superset`/`_fuzzy_collect_pairs`), swap_convert `_build`
-  (+`_self_fk_targets`/`_load_self_fk_table`), swap_rewrite_flows
+  `_fuzzy_row_superset`/`_fuzzy_collect_pairs`), swap_rewrite_flows
   `drop_entity` (+`_drop_set_null_and_edges`/`_drop_event_and_children`)
   and `rename_entity` (+`_rename_edge_children`/
   `_rename_entity_children`). Every split behavior-identical: 278
-  targeted tests across the touched files (swap flows/convert/fk-gate,
+  targeted tests across the touched files (swap flows/fk-gate,
   integrity 97, FTS stem-parity battery, hyper motifs/trails/spectral,
   gate_query 55, git-query) + live CLI/query smoke per lane; S608's 39
   sites dispositioned the same pass (per-file-ignores for the swap

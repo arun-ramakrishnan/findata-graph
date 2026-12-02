@@ -2400,35 +2400,38 @@ def _persist_gf_metrics_duckdb(conn, gf_only: list[GfOutcome], values: dict, now
                     ),
                 )
             )
-    if delete_prefixes:
-        with conn:
+    if not metric_rows and not delete_prefixes:
+        return 0
+    # S9: one transaction for DELETE + INSERT (the sqlite path already did
+    # this). Two txns left re-pointed-but-uninserted metrics on a crash
+    # between them; rollback must keep the old rows.
+    with conn:
+        if delete_prefixes:
             conn.execute(
                 "DELETE FROM company_metrics WHERE EXISTS ("
                 "SELECT 1 FROM (SELECT unnest(?::VARCHAR[]) AS pat) p "
                 "WHERE company_metrics.source_ref LIKE p.pat)",
                 [delete_prefixes],
             )
-    if not metric_rows:
-        return 0
-    with conn:
-        conn.execute(
-            "INSERT INTO company_metrics "
-            "(entity, metric_label, value_raw, value_num, unit,"
-            " source_quote, source_ref, properties) "
-            "SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), "
-            "unnest(?::DOUBLE[]), unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), "
-            "unnest(?::VARCHAR[]), unnest(?::VARCHAR[])",
-            (
-                [r[0] for r in metric_rows],
-                [r[1] for r in metric_rows],
-                [r[2] for r in metric_rows],
-                [r[3] for r in metric_rows],
-                [r[4] for r in metric_rows],
-                [r[5] for r in metric_rows],
-                [r[6] for r in metric_rows],
-                [r[7] for r in metric_rows],
-            ),
-        )
+        if metric_rows:
+            conn.execute(
+                "INSERT INTO company_metrics "
+                "(entity, metric_label, value_raw, value_num, unit,"
+                " source_quote, source_ref, properties) "
+                "SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), "
+                "unnest(?::DOUBLE[]), unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), "
+                "unnest(?::VARCHAR[]), unnest(?::VARCHAR[])",
+                (
+                    [r[0] for r in metric_rows],
+                    [r[1] for r in metric_rows],
+                    [r[2] for r in metric_rows],
+                    [r[3] for r in metric_rows],
+                    [r[4] for r in metric_rows],
+                    [r[5] for r in metric_rows],
+                    [r[6] for r in metric_rows],
+                    [r[7] for r in metric_rows],
+                ),
+            )
     return len(metric_rows)
 
 

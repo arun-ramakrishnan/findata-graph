@@ -8,8 +8,12 @@ over the BM25 candidate page. A1 (2026-08-17) added a native-float mirror
 answering global top-K queries in C; since the pure-DuckDB arc
 (doc/improvements/proposals/duckdb_pure_stack.md S2, 2026-11-05) that mirror
 lives in a DuckDB sidecar -- memory/note_vectors.duckdb,
-note_search_vec(row_key, embedding FLOAT[dims]) plus a persistent HNSW
-cosine index -- replacing the retired sqlite-vec virtual table.
+note_search_vec(row_key, embedding FLOAT[dims]) -- replacing the retired
+sqlite-vec virtual table. The sidecar carries NO index: the HNSW cosine
+index that earlier revisions built here was removed 2026-11-22
+(search_lane_hnsw_rollout S0 -- the hybrid query's filtered candidate set
+means a vectorized cosine sweep always wins), so top-K is a vectorized
+scan (see knn_similarities).
 
 Why a mirror table (not a migration): the JSON column stays the source of
 truth (snapshot export, rebuild incremental diffing, and the Python fallback
@@ -18,17 +22,18 @@ the FTS5 shadow tables. It is excluded from Parquet snapshots and the
 db_maint twin backup for the same reason -- it is rebuilt, not shipped: a
 cold rebuild reads the JSON column and takes seconds at corpus scale
 (~15k section rows), unlike the embed cache beside it in
-memory/embed_store.db (content-addressed re-embed work -- that one stays
+memory/embed_store.duckdb (content-addressed re-embed work -- that one stays
 backed up).
 
 Never in research.db itself, and never a sqlite extension table again: the
 old extension mirror had to leave research.db because DuckDB's SQLite
 scanner cannot catalog-scan a database containing extension virtual
 tables ("no such module" on ATTACH -- same regression class as spellfix1
-tables). The DuckDB sidecar has no such constraint and needs no extension
-load at query time; the HNSW index requires
-SET hnsw_enable_experimental_persistence=true on every connection that
-touches it (DuckDB 2.0.0).
+tables). The DuckDB sidecar has no such constraint and needs no index
+maintenance at query time; connections still INSTALL/LOAD the vss
+extension because its array cosine functions serve the scans, and the
+historical HNSW persistence SET is kept on open (harmless with no index,
+and it keeps the module correct if an index is ever reintroduced).
 
 Three entry points (signatures unchanged from the extension era):
 
@@ -87,10 +92,9 @@ VEC_INDEX_DB_PATH = _REPO_ROOT / "memory" / "note_vectors.duckdb"
 # (helpers/core/embed_cache.py). Moved to DuckDB 2026-11-15 (note_search
 # carve-out S0 / embed-store fold): the cache is a NATIVE duckdb store —
 # no sqlite ATTACH shim (``_attach_vec_db``/``vecdb`` retired with the
-# S1–S5 sidecar arc). ``EMBED_SQLITE_DB_PATH`` is the retired legacy
-# file, kept as rollback insurance and the one-time migration source.
+# S1–S5 sidecar arc). The retired legacy sqlite ``embed_store.db``
+# is removed; ``memory/embed_store.duckdb`` is canonical.
 EMBED_DB_PATH = _REPO_ROOT / "memory" / "embed_store.duckdb"
-EMBED_SQLITE_DB_PATH = _REPO_ROOT / "memory" / "embed_store.db"
 
 
 def _is_duckdb_conn(conn) -> bool:
@@ -158,8 +162,9 @@ def _resolve_cache_conn(conn):
     return open_cache_conn()
 
 
-# Persistent HNSW needs the experimental-persistence flag on EVERY
-# connection that touches the index -- DDL and queries alike (DuckDB 2.0.0).
+# Extension + pragma set applied on open. No HNSW index exists here since
+# 2026-11-22, so the persistence SET is vestigial-but-harmless; the vss LOAD
+# is load-bearing (array cosine functions serve the vectorized scans).
 _HNSW_PRAGMAS = (
     "INSTALL fts",
     "LOAD fts",
@@ -167,8 +172,6 @@ _HNSW_PRAGMAS = (
     "LOAD vss",
     "SET hnsw_enable_experimental_persistence = true",
 )
-
-# HNSW build knob (matches the convo lane's idx_convo_search_emb).
 
 # Dims of an existing mirror column, parsed from the catalog
 # ("FLOAT[512]" etc.).

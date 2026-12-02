@@ -262,10 +262,7 @@ _SQLITE3_CONNECT_ALLOWLIST = {
     # Online-backup API + snapshot verify need their own throwaway connections
     # to scratch files; connect() targets the production DB path.
     "helpers/maintenance/snapshot_db.py",
-    # The sqlite3.connect( literal below is a SCAN PATTERN constant (the
-    # P4-deletion readiness probe greps for legacy open sites), never an
-    # actual connect call — direct-opens in this module are zero.
-    "helpers/maintenance/build_route_p4.py",
+    # build_route_p4.py retired 2026-12-02 (P4 deletion readiness probe).
     # Read-only diagnostics (foreign_key_check, integrity_check) — FK
     # enforcement is irrelevant for PRAGMAs and SELECTs.
     "helpers/misc/database_integrity_check.py",
@@ -288,14 +285,7 @@ _SQLITE3_CONNECT_ALLOWLIST = {
     # sidecar is missing — mode=ro must fail loudly instead of leaving a
     # phantom 0-byte index behind.
     "helpers/misc/convo_query.py",
-    # S1 canonical converter: mode=ro URI open of the SOURCE research.db
-    # (the conversion source must never take a write lock on the live
-    # store; mode=ro fails loudly on a missing file instead of letting
-    # connect() bootstrap production schema into a phantom 0-byte db).
-    # The DESTINATION is a fresh DuckDB file — connect() targets
-    # research.db only and cannot express it. (Mirrors the static_checks
-    # allowlist in helpers/validators/static_checks.py.)
-    "helpers/misc/swap_convert.py",
+    # Swap converter retired 2026-12-02 (post-cutover; no live callers).
     # Read-only diagnostics bench tools (mode=ro URI connections to the
     # note_search/doc_search sidecars for measurement SELECTs; FK
     # enforcement irrelevant — no writes ever). Sandbox copies (A/B

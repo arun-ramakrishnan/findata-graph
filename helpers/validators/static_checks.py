@@ -1190,14 +1190,7 @@ def check_sqlite_helper_usage(scope: set[Path] | None = None) -> list[str]:  # n
         # research.db, a different database. (Mirrors the pytest allowlist in
         # tests/test_static_checks.py.)
         "helpers/analytics/bili_tier_nudge.py",
-        # S1 canonical converter: mode=ro URI open of the SOURCE research.db
-        # (the conversion source must never take a write lock on the live
-        # store; mode=ro fails loudly on a missing file instead of letting
-        # connect() bootstrap production schema into a phantom 0-byte db).
-        # The DESTINATION is a fresh DuckDB file — connect() targets
-        # research.db only and cannot express it. (Mirrors the pytest
-        # allowlist in tests/test_static_checks.py.)
-        "helpers/misc/swap_convert.py",
+        # Swap converter retired 2026-12-02 (post-cutover; no live callers).
     )
     failures: list[str] = []
     if scope is not None:
@@ -1234,8 +1227,8 @@ def check_sqlite_helper_usage(scope: set[Path] | None = None) -> list[str]:  # n
         except Exception:  # noqa: S112  # best-effort; skip item on failure
             continue
         # Tokenize-based scan: flag only real sqlite3.connect attribute-access
-        # code. Comment/docstring/string-literal mentions (e.g. build_route_p4.py
-        # scan-pattern constants, rebuild_note_search.py docstring) are inert.
+        # code. Comment/docstring/string-literal mentions (e.g.
+        # rebuild_note_search.py docstring) are inert.
         if "sqlite3.connect" in text:
             try:
                 toks = list(tokenize.generate_tokens(io.StringIO(text).readline))
@@ -2629,9 +2622,7 @@ def _sql_dialect_trap_findings(py: Path) -> list[str]:
     out: list[str] = []
     if not (
         _DIALECT_TRAP_TRIGGER_SQLISH_RE.search(src)
-        and (
-            _DIALECT_TRAP_TRIGGER_IS_RE.search(src) or _DIALECT_TRAP_TRIGGER_MISC_RE.search(src)
-        )
+        and (_DIALECT_TRAP_TRIGGER_IS_RE.search(src) or _DIALECT_TRAP_TRIGGER_MISC_RE.search(src))
     ):
         return out
     try:

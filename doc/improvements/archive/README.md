@@ -619,6 +619,10 @@ commit, referenced by nothing). Entry numbers point at
 
 ## database/ — Databases — DuckDB/SQLite engine and SQL query improvements
 
+- [`range_4b6f5091_review_remediation.md`](database/range_4b6f5091_review_remediation.md) —
+  range 4b6f50912..424994921 review remediation: S1 graph_edges UNIQUE
+  restore + S2–S10 fixes; S11 no-go; YAGNI Cluster A retirements;
+  completed.md #595
 - [`sqlite_residue_census_sweep.md`](database/sqlite_residue_census_sweep.md) —
   SQLite-residue census + DuckDB-cutover completion sweep: S0 census (106
   mentions → 84 code-context, 20 runtime-probed; 2 broken maintenance rows

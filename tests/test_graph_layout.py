@@ -95,6 +95,27 @@ class TestComputePositionsFa2:
         assert set(p1) == set(nodes)
         assert len({tuple(v) for v in p1.values()}) == 40
 
+    def test_unanchored_self_cell_matches_rust_kernel(self):
+        """S5: the numpy fallback must zero (lo+i, lo+i), not (i, i).
+
+        One iteration keeps the solve out of the chaotic regime where the
+        two engines legitimately diverge over 600 steps; the unanchored
+        (M >= n, here 1024 >= 300) path is where chunk-local indices used to
+        zero the wrong diagonal — max coordinate delta 28 vs the kernel,
+        against 1 after the fix.
+        """
+        kernel = layout._fa2_kernel_lane()[1]
+        if kernel is None:
+            pytest.skip("graph_kernels fa2_repulsion_force absent (numpy fallback ok)")
+        n = 300
+        nodes = [f"n{i}" for i in range(n)]
+        edges = [(f"n{i}", f"n{(i * 7 + 3) % n}", "competes_with") for i in range(n)]
+        kwargs = {"iterations": 1, "anchor_samples": 1024, "seed": 42}
+        numpy_pos = compute_positions_fa2(nodes, edges, engine=layout.ENGINE, **kwargs)
+        rust_pos = compute_positions_fa2(nodes, edges, engine=layout.ENGINE_RUST, **kwargs)
+        delta = max(abs(a - b) for name in nodes for a, b in zip(numpy_pos[name], rust_pos[name]))
+        assert delta <= 4, f"numpy self-cell index drifted from the kernel: {delta}"
+
 
 class TestHashGate:
     def _tiny_db(self, tmp_path: Path) -> Path:
@@ -109,10 +130,11 @@ class TestHashGate:
         return db
 
     def test_reuse_then_recompute_on_edge_change(self, tmp_path: Path, monkeypatch):
-        # Pin the numpy lane: the hash-gate mechanics under test are
-        # engine-independent, and pinning keeps the run deterministic on
-        # boxes both with and without the rust .so installed.
-        monkeypatch.setenv(layout.LAYOUT_RUST, "off")
+        # Default (unset LAYOUT_RUST) lane: the sidecar is stamped with the
+        # RESOLVED engine, so an unchanged edge set must gate even when the
+        # Rust kernel is importable. The old test pinned `off`, which is why
+        # the ENGINE-vs-resolved-lane mismatch shipped (S2/E1).
+        monkeypatch.delenv(layout.LAYOUT_RUST, raising=False)
         db = self._tiny_db(tmp_path)
         sidecar = tmp_path / "layout.json"
         conn = open_conn(db)

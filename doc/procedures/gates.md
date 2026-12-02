@@ -23,6 +23,34 @@ Two dependencies:
 `doc/local/engineering/split_patch.md` (collector, push-down machinery).
 Set by the operator 2026-10-02 ("our gates run arc is very problematic").
 
+## The standing go (operator defaults, set 2026-12-02)
+
+The operator's per-arc close-out instruction is standing — these answers
+are pre-given, no need to ask or wait:
+
+- **Full battery once** on the arc's go (Phase 1):
+  `make qa && make advisory && make perf`, perf last.
+- **perf `--force` pre-authorized**: if the quiet-box/contention guard
+  refuses to start (sibling sessions, desktop load — Phase 0 item 3),
+  run `python3 tests/run_perf_benchmarks.py --force` instead of parking
+  the leg; report the load confound next to the numbers and record the
+  trailer line as `make perf --force (loaded box)`, distinct from parked.
+- **quack may be stopped** when a leg is actually blocked on the
+  wire/served-store lock: `make quack-status`, `make quack-stop`, run the
+  leg, `make quack-start` again — and say so in the trailer. Never
+  stop it speculatively.
+- **Phase 2 scope includes residual bugs from earlier arcs**: a red whose
+  origin is an earlier arc's landing is still this arc's fix and lands in
+  this arc's collector (Phase 2 rule below extends to those).
+- **Phase 3 step 2 is pre-answered: distribute.** Fixes collect in
+  `gate_fixes`, get pushed into owning patches by the step-3 routes, and
+  the emptied collector is deleted. Keep the collector only when a route
+  hits a stop condition or needs hunk-level surgery — that choice still
+  goes back to the operator.
+- **Messages for the whole arc**: every patch the arc touched gets its
+  `doc/templates/commit_message.md` seed via `stg edit -f` (step 5) —
+  not just the collector/top patch.
+
 ## Phase 0 — preflight (once, arc start)
 
 1. `make search-fresh APPLY=1 ARGS=--allow-stale` + `make convo-fresh

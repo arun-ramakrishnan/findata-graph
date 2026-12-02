@@ -17,7 +17,9 @@ from helpers.core.db_engine import (
     column_names,
     connect_funnel,
     is_duckdb_conn,
+    quick_check,
     schema_version,
+    table_exists,
     table_info,
 )
 
@@ -507,3 +509,46 @@ class TestExecutemanyBatchTransaction:
             assert handle.rowcount == len(self.BATCH)
         finally:
             duck.close()
+
+
+# --- S6/S3: row sharp edges + cross-catalog ghosting ------------------------
+
+
+def test_duckdb_row_integer_out_of_range_raises_index_error(duckdb_store):
+    """S6: integer access mirrors the tuple/sqlite3.Row prototypes —
+    KeyError is reserved for NAME misses, which DuckDBRow keeps."""
+    con = connect_funnel(duckdb_store)
+    try:
+        row = con.execute("SELECT name FROM entities ORDER BY name LIMIT 1").fetchone()
+        assert row[0] == "A Ltd" and row[-1] == "A Ltd"
+        with pytest.raises(IndexError, match="tuple index out of range"):
+            row[1]
+        with pytest.raises(IndexError, match="tuple index out of range"):
+            row[-2]
+        with pytest.raises(KeyError):
+            row["missing"]
+    finally:
+        con.close()
+
+
+def test_attached_mirror_does_not_ghost_duckdb_introspection(duckdb_store, tmp_path):
+    """S3: information_schema is catalog-scoped; an ATTACHed mirror with a
+    same-named table must not double columns or resurrect a dropped table."""
+    mirror = tmp_path / "mirror.duckdb"
+    m = duckdb.connect(str(mirror))
+    m.execute("CREATE TABLE entities (mirror_only VARCHAR)")
+    m.close()
+    con = connect_funnel(duckdb_store)
+    try:
+        con.execute(f"ATTACH '{mirror}' AS fin")  # noqa: S608  # tmp_path-only test fixture
+        assert [c["name"] for c in table_info(con, "entities")] == [
+            "name",
+            "entity_type",
+            "ticker",
+        ]
+        assert table_exists(con, "entities") is True
+        con.execute("DROP TABLE entities")
+        assert table_exists(con, "entities") is False
+        assert quick_check(con) == ["ok"]
+    finally:
+        con.close()

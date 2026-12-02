@@ -192,6 +192,12 @@ def _flush(groups: list[set[str]], run: list[str]) -> None:
         return
     lit = "".join(run).lower()
     if len(lit) >= MIN_LITERAL_LEN:
+        # S10: nested/terminal flushes on the SAME run emit a duplicate
+        # {lit} group (e.g. `((ab))c` → {ab},{ab},{abc}), burning MAX_GROUPS
+        # slots. Keep the last one only; a bare `run.clear()` here would
+        # forfeit the intended `(ab)+c → 'abc'` fusion.
+        if groups and groups[-1] == {lit}:
+            return
         groups.append({lit})
 
 
