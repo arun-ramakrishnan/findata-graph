@@ -591,7 +591,9 @@ def schema_version(conn: Any) -> int | None:
         return None
 
 
-def table_exists(conn: Any, name: str, *, kind: str = "table") -> bool:
+def table_exists(
+    conn: Any, name: str, *, kind: str = "table", catalog: str | None = "current"
+) -> bool:
     """Engine-agnostic ``sqlite_master`` existence probe.
 
     kind: ``table`` (base tables only), ``view``, or ``any`` (table or
@@ -599,6 +601,16 @@ def table_exists(conn: Any, name: str, *, kind: str = "table") -> bool:
     historical ``SELECT 1 FROM sqlite_master WHERE name=? AND type=?``);
     DuckDB reads ``information_schema`` (DuckDB has no sqlite_master — the
     converted store drops it with the rest of the engine internals).
+
+    catalog scopes the DuckDB probe (range_4b6f5091_review_remediation S3
+    follow-up): ``"current"`` (the default) filters ``table_catalog =
+    current_database()`` so an ATTACHed sqlite mirror can no longer ghost
+    a same-named duck-side table; ``None`` searches every attached
+    catalog (the legacy semantics — the query.py note-embed materializer
+    probes ``fin.note_search``, the ATTACHed FTS5 shadow); any other
+    value pins that catalog (``table_exists(con, "note_search",
+    catalog="fin")``). Ignored on the SQLite branch — ``sqlite_master``
+    is single-catalog by construction.
     """
     _safe_ident(name)  # validation only — both branches bind, never interpolate
     if kind not in ("table", "view", "any"):
@@ -610,11 +622,18 @@ def table_exists(conn: Any, name: str, *, kind: str = "table") -> bool:
             where = "table_type = 'VIEW'"
         else:
             where = "table_type IN ('BASE TABLE', 'VIEW')"
+        if catalog == "current":
+            cat_sql, cat_params = "table_catalog = current_database()", []
+        elif catalog is None:
+            cat_sql, cat_params = "", []
+        else:
+            cat_sql, cat_params = "table_catalog = ?", [catalog]
+        clause = f" AND {cat_sql}" if cat_sql else ""
         row = conn.execute(
-            f"SELECT 1 FROM information_schema.tables "  # noqa: S608  # {where} is a schema-constant literal (table/view branch)
-            "WHERE table_name = ? AND table_catalog = current_database() "
+            f"SELECT 1 FROM information_schema.tables "  # noqa: S608  # {where}/{clause} are schema-constant literals (table/view branch)
+            f"WHERE table_name = ?{clause} "
             f"AND {where}",
-            (name,),
+            (name, *cat_params),
         ).fetchone()
         return row is not None
     if kind == "table":

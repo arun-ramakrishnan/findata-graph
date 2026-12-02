@@ -2481,11 +2481,15 @@ def _materialise_note_embeddings(con: duckdb.DuckDBPyConnection) -> int:
     """
     # S2 cleanup: use the shared engine-agnostic probe (helpers.core.db_engine.table_exists)
     # instead of a raw sqlite_master SELECT that only resolves on SQLite and relies
-    # on the try/except to degrade on DuckDB. Same semantics: True only when a base
-    # table named note_search is attached to this connection.
+    # on the try/except to degrade on DuckDB. True when a base table named
+    # note_search is attached to this connection: catalog="fin" pins the
+    # ATTACHed sqlite source — the default current-catalog scoping
+    # (range_4b6f5091_review_remediation S3) would report False here, since
+    # note_search lives only on the fin side (the reader below is
+    # _read_fin_embeddings, same attach).
     from helpers.core.db_engine import table_exists as _table_exists
 
-    table_exists = _table_exists(con, "note_search", kind="table")
+    table_exists = _table_exists(con, "note_search", kind="table", catalog="fin")
 
     dims = 0
     rows: list[tuple[str, str | None, str | None, bytes]] = []

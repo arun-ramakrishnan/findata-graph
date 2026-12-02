@@ -2957,6 +2957,7 @@ def _insert_edge_batch(
     existing: set[tuple[str, str, str]] | None,
 ) -> tuple[int, int, int]:
     """Insert a batch of edges, returning (inserted, skipped_fk, skipped_suppressed)."""
+    edges = list(edges)  # S8: one materialization — both paths below re-iterate
     inserted = 0
     skipped_fk = 0
     skipped_suppressed = 0

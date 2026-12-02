@@ -231,7 +231,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"graph_edges on {label}: UNIQUE(source, target, edge_type) already present")
         return 0
     ensure_graph_edges_unique(con)
-    n = con.execute("SELECT count(*) FROM graph_edges").fetchone()[0]
+    row = con.execute("SELECT count(*) FROM graph_edges").fetchone()
+    n = row[0] if row is not None else 0
     print(
         f"graph_edges on {label}: rebuilt with UNIQUE(source, target, edge_type); {n} rows preserved"
     )

@@ -124,11 +124,12 @@ def pre_store():
 
 # --- migration ------------------------------------------------------------ #
 
+
 def test_ensure_rebuilds_and_preserves(pre_store):
     con = pre_store
     # Seed one agent-attributed edge on the pre-migration shape.
     con.execute(
-        'INSERT INTO graph_edges (source, target, edge_type, agent_id, source_ref) '
+        "INSERT INTO graph_edges (source, target, edge_type, agent_id, source_ref) "
         "VALUES ('X', 'Y', 'related', 'test-agent', 't:0')"
     )
     id_before = con.execute("SELECT id FROM graph_edges").fetchone()[0]
@@ -139,20 +140,23 @@ def test_ensure_rebuilds_and_preserves(pre_store):
     # Idempotent.
     assert ensure_graph_edges_unique(con) is False
 
-    rows = con.execute(
-        "SELECT id, source, target, edge_type, agent_id FROM graph_edges"
-    ).fetchall()
+    rows = con.execute("SELECT id, source, target, edge_type, agent_id FROM graph_edges").fetchall()
     assert rows == [(id_before, "X", "Y", "related", "test-agent")]  # row + id + FK value kept
     # Sequence still drives the PK default after the swap.
     con.execute(
         "INSERT INTO graph_edges (source, target, edge_type, source_ref) "
         "VALUES ('A', 'B', 'related', 't:2')"
     )
-    assert con.execute("SELECT count(*) FROM graph_edges WHERE id > ?", [id_before]).fetchone()[0] == 1
+    assert (
+        con.execute("SELECT count(*) FROM graph_edges WHERE id > ?", [id_before]).fetchone()[0] == 1
+    )
     # Secondary indexes recreated.
-    idx = {r[0] for r in con.execute(
-        "SELECT index_name FROM duckdb_indexes() WHERE table_name = 'graph_edges'"
-    ).fetchall()}
+    idx = {
+        r[0]
+        for r in con.execute(
+            "SELECT index_name FROM duckdb_indexes() WHERE table_name = 'graph_edges'"
+        ).fetchall()
+    }
     assert {"ge_type_idx", "ge_target_idx", "ge_valid_idx"} <= idx
 
 
@@ -184,6 +188,7 @@ def test_apply_candidates_crashes_without_contract(pre_store):
 
 
 # --- edge-writer lane ------------------------------------------------------ #
+
 
 def test_edge_batch_skips_duplicates_under_contract(pre_store):
     con = pre_store

@@ -471,11 +471,12 @@ def _write_mirror(  # noqa: C901  # copy-on-write: incremental vs fresh branches
                 # file store); a failure mid-delta must also leave the temp
                 # copy pristine for the unlink-and-return-0 path below.
                 with write_txn(con):
-                    if delete_paths:
+                    deleted = list(delete_paths)
+                    if deleted:
                         con.execute(
                             f"DELETE FROM {VEC_TABLE} "  # noqa: S608  # VEC_TABLE is a module constant
                             "WHERE row_key IN (SELECT unnest(?::varchar[]))",
-                            (list(delete_paths),),
+                            (deleted,),
                         )
                     for fp in delete_files:
                         # Prefix delete via starts_with -- LIKE would treat '_' in
