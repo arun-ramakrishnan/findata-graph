@@ -224,6 +224,84 @@ class TestConnectReadOnly:
             _c(missing, read_only=True)
         assert not missing.exists()  # plain connect() would have created it
 
+
+class TestResearchDbTombstoneGuard:
+    """RW connect on the research store must not birth a 0-byte .db tombstone.
+
+    The 2026-11-22 and 2026-11-28 tombstones were 0-byte research.db files
+    created by bare sqlite connects; the pinned snapshot DDL branch then
+    clobbered itself (db-maintenance law). The funnel now refuses the one
+    path that reaches a bare RW sqlite connect on the research store: the
+    sqlite selector with the legacy .db absent while the canonical .duckdb
+    exists.
+    """
+
+    @pytest.fixture
+    def legacy_layout(self, tmp_path, monkeypatch):
+        """research.db override + sibling .duckdb + sqlite selector."""
+        db = tmp_path / "research.db"
+        duck = tmp_path / "research.duckdb"
+        duck.write_bytes(b"")  # existence is all the guard inspects
+        monkeypatch.setenv("FINDATA_RESEARCH_DB_PATH", str(db))
+        monkeypatch.setenv("FINDATA_RESEARCH_ENGINE", "sqlite")
+        return db
+
+    def test_absent_db_with_duck_sibling_refuses(self, legacy_layout):
+        from helpers.core.db import connect as _c
+
+        with pytest.raises(FileNotFoundError, match="tombstone"):
+            _c(legacy_layout)
+        assert not legacy_layout.exists()  # nothing born, not even 0 bytes
+
+    def test_absent_db_ro_still_contractual_operational_error(self, legacy_layout):
+        from helpers.core.db import connect as _c
+
+        with pytest.raises(sqlite3.OperationalError):
+            _c(legacy_layout, read_only=True)
+        assert not legacy_layout.exists()
+
+    def test_restored_db_connects(self, legacy_layout):
+        from helpers.core.db import connect as _c
+
+        # Simulate the restore step (an external copy of a real store):
+        # raw sqlite3 is honest here — a backup file IS a plain sqlite db.
+        seed = sqlite3.connect(str(legacy_layout))
+        seed.execute("CREATE TABLE restored_marker (v TEXT)")
+        seed.commit()
+        seed.close()
+        con = _c(legacy_layout)
+        try:
+            con.execute("CREATE TABLE t (v TEXT)")  # RW works post-restore
+        finally:
+            con.close()
+
+    def test_absent_db_without_duck_sibling_allows_fresh_init(self, tmp_path, monkeypatch):
+        """No .duckdb sibling = no canonical store to diverge from; a fresh
+        sqlite init (rollback drill from scratch) must keep working."""
+        from helpers.core.db import connect as _c
+
+        db = tmp_path / "research.db"
+        monkeypatch.setenv("FINDATA_RESEARCH_DB_PATH", str(db))
+        monkeypatch.setenv("FINDATA_RESEARCH_ENGINE", "sqlite")
+        con = _c(db)
+        try:
+            con.execute("CREATE TABLE t (v TEXT)")
+            con.execute("INSERT INTO t VALUES ('fresh')")
+        finally:
+            con.close()
+
+    def test_non_research_db_still_creates(self, tmp_path):
+        """Ordinary sidecar .db paths keep their create-on-connect contract."""
+        from helpers.core.db import connect as _c
+
+        db = tmp_path / "sidecar.db"
+        (tmp_path / "sidecar.duckdb").write_bytes(b"")  # sibling present
+        con = _c(db)
+        try:
+            con.execute("CREATE TABLE t (v TEXT)")
+        finally:
+            con.close()
+
     def test_does_not_flip_journal_mode(self, tmp_path):
         from helpers.core.db import connect as _c
 

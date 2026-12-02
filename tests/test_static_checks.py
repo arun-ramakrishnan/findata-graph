@@ -2343,6 +2343,101 @@ def test_residue_idioms_leg_self_site_exempt(tmp_path, monkeypatch):
     assert sc.check_sqlite_residue_idioms() == []
 
 
+# ---------------------------------------------------------------------------
+# sql_lint_fuzz S1: DuckDB dialect traps leg
+# ---------------------------------------------------------------------------
+def test_dialect_traps_clean(tmp_path, monkeypatch):
+    """Safe shapes stay clean: IS NULL / IS NOT NULL / IS [NOT] DISTINCT
+    FROM, parameter placeholders, trim(x, chars), scalar-subquery ANY,
+    duckdb_databases() without file_path, quoted `symmetric` — and the
+    2026-12-02 census false-positive class (lowercase English `is` inside
+    prompts, help strings and SQL comments) must NOT flag: the IS rule is
+    case-sensitive on purpose."""
+    f = tmp_path / "helpers" / "misc" / "ok.py"
+    f.parent.mkdir(parents=True)
+    f.write_text(
+        'SQL = "SELECT * FROM t WHERE x IS NOT NULL AND y IS NULL"\n'
+        'SQL2 = "SELECT * FROM s WHERE a IS NOT DISTINCT FROM b"\n'
+        'SQL3 = "SELECT * FROM s WHERE a IS DISTINCT FROM ?"\n'
+        "SQL4 = \"SELECT trim(name, ' ') FROM t\"\n"
+        'SQL5 = "SELECT * FROM t WHERE k = ANY((SELECT id FROM u))"\n'
+        'SQL6 = "SELECT path FROM duckdb_databases()"\n'
+        'SQL7 = "SELECT region FROM sales GROUP BY region"\n'
+        'PROMPT = "For each entity, read its concall section: it is our "\n'
+        'HELP = "explicitly delete ONE model\'s cache rows (rollback insurance)"\n'
+        'COMMENT_SQL = "SELECT x FROM t -- valid values is documented above"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sc, "REPO_ROOT", tmp_path)
+    assert sc.check_sql_dialect_traps() == []
+
+
+def test_dialect_traps_catches_all_five(tmp_path, monkeypatch):
+    """One file, the five landed traps: `x IS y` and `x IS NOT other.col`
+    (IS rule, both arms), btrim(), `= ANY(?)` with a bound placeholder,
+    duckdb_databases().file_path, unquoted GROUP BY `symmetric`."""
+    f = tmp_path / "helpers" / "misc" / "bad.py"
+    f.parent.mkdir(parents=True)
+    f.write_text(
+        'SQL1 = "SELECT * FROM t WHERE x IS y"\n'
+        'SQL2 = "UPDATE u SET flag = 1 WHERE k IS NOT other.k"\n'
+        "SQL3 = \"SELECT btrim(name, ' ') FROM t\"\n"
+        'SQL4 = "SELECT * FROM t WHERE k = ANY(?)"\n'
+        'SQL5 = "SELECT file_path FROM duckdb_databases()"\n'
+        'SQL6 = "SELECT region FROM sales GROUP BY symmetric"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sc, "REPO_ROOT", tmp_path)
+    failures = sc.check_sql_dialect_traps()
+    assert len(failures) == 6
+    joined = "\n".join(failures)
+    assert "IS [NOT] DISTINCT FROM" in joined
+    assert "2-arg trim" in joined
+    assert "IN-builder" in joined
+    assert "named `path`" in joined
+    assert "`symmetric`" in joined
+
+
+def test_dialect_traps_embeddings_upsert_allowlisted(tmp_path, monkeypatch):
+    """The one allowlisted site: the engine-branched DuckDB-only upsert in
+    helpers/graph/embeddings.py uses `IS NOT excluded.*` correctly — clean
+    there, flagged anywhere else."""
+    good = tmp_path / "helpers" / "graph" / "embeddings.py"
+    other = tmp_path / "helpers" / "misc" / "other.py"
+    good.parent.mkdir(parents=True)
+    other.parent.mkdir(parents=True)
+    upsert = (
+        "SQL = (\n"
+        '    "UPDATE company_embeddings SET model = excluded.model "\n'
+        '    "WHERE company_embeddings.embedding IS NOT excluded.embedding"\n'
+        ")\n"
+    )
+    good.write_text(upsert, encoding="utf-8")
+    monkeypatch.setattr(sc, "REPO_ROOT", tmp_path)
+    # the allowlisted path itself is clean
+    assert sc.check_sql_dialect_traps() == []
+    # the identical text at a non-allowlisted path still flags
+    other.write_text(upsert, encoding="utf-8")
+    failures = sc.check_sql_dialect_traps()
+    assert len(failures) == 1
+    assert "helpers/misc/other.py" in failures[0]
+    assert "IS [NOT] DISTINCT FROM" in failures[0]
+
+
+def test_dialect_traps_leg_self_site_exempt(tmp_path, monkeypatch):
+    """The leg's own definition site cites every pattern in finding
+    messages and regex literals — exempt it or it self-flags forever."""
+    f = tmp_path / "helpers" / "validators" / "static_checks.py"
+    f.parent.mkdir(parents=True)
+    f.write_text(
+        'MSG = "IS/IS NOT against a column or expression in a SQL literal"\n'
+        'SQL = "SELECT btrim(x) FROM t"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sc, "REPO_ROOT", tmp_path)
+    assert sc.check_sql_dialect_traps() == []
+
+
 # --- static_checks_hot_legs S3: the residue prefilter must be sound --------- #
 # Each source keeps its defect pattern out of a raw-source regex — escape
 # encoded, split across pieces, or inside an f/t-string. The AST pass reports

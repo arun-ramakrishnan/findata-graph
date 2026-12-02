@@ -42,6 +42,15 @@ entry number and stale DONE pointers):
 
 ## Archived proposals
 
+- *(archived 2026-12-02)* — `sql_read_pushdown_token_map`
+  (database/, filed + executed 2026-12-02, completed.md #593 — SQL read
+  pushdown: pure-regexp SQL arm behind `backend="auto"` for the
+  name-token candidate map (wide 29.6k 1.7–1.85x, default warm ≈parity,
+  cold cost accepted per operator ruling), accepted unicode folding
+  variance pinned by test, RPT disclosure collapse byte-identical and
+  wall-neutral; hybrid arm / CASE-in-join-keys / size gate all dead on
+  measurement).
+
 - *(archived 2026-12-01)* — `pattern_literal_gates`
   (database/, filed + executed 2026-12-01, completed.md #592 — S1
   mechanically derived literal AND-group gates for the PATTERNS body scan

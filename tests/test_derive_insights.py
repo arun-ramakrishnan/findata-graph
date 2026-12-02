@@ -3538,6 +3538,63 @@ class TestPeersBlock:
         conn.commit()
         assert di._peers_from_db(conn) == {}
 
+    def test_peers_from_db_duck_face_matches_sqlite_face(self, tmp_path):
+        """sql_lint_fuzz D: the DuckDB face projects the score key in SQL
+        (json_extract_string in the SELECT) — its output must equal the
+        sqlite rollback face (raw properties parsed in Python)."""
+        pytest.importorskip("duckdb")
+        from helpers.core.db import connect  # noqa: PLC0415
+
+        scon = self._conn(tmp_path)
+        # funnel conn (not raw duckdb.connect) — _display_names reads rows
+        # by column NAME, which only the wrapper's DuckDBRow provides
+        db = tmp_path / "face.duckdb"
+        dcon = connect(db)
+        # ENTITIES_MINIMAL alone: the sqlite schema's AUTOINCREMENT DDL is
+        # not DuckDB dialect, and the peers pass only reads these two tables
+        dcon.execute(ENTITIES_MINIMAL)
+        dcon.execute(
+            "CREATE TABLE graph_edges(source TEXT, target TEXT, edge_type TEXT,"
+            " weight DOUBLE, properties TEXT)"  # DOUBLE: REAL is float32 on duck
+        )
+        people = [
+            ("A Ltd", "company", "A_Ltd", "findata/Companies/X/A_Ltd.md"),
+            ("B Ltd", "company", "B_Ltd", "findata/Companies/X/B_Ltd.md"),
+            ("C Ltd", "company", "C_Ltd", "findata/Companies/X/C_Ltd.md"),
+            ("Vanguard Group", "institution", "Vanguard_Group", None),
+        ]
+        edges = [
+            ("A Ltd", "B Ltd", "semantic_peer", 0.5, '{"cosine": 0.9}'),
+            ("A Ltd", "B Ltd", "competes_with", 1.0, "{}"),
+            ("A Ltd", "C Ltd", "semantic_peer", 0.4, "{}"),  # cosine missing → weight
+            ("A Ltd", "A Ltd", "competes_with", 1.0, "{}"),  # self-loop dropped
+            ("Vanguard Group", "A Ltd", "invested_in", 3.0, '{"pctHeld": 0.0797}'),
+            ("Vanguard Group", "B Ltd", "invested_in", 1.0, "{}"),  # pctHeld missing → 0.0
+        ]
+        for con in (scon, dcon):
+            con.executemany(
+                "INSERT INTO entities(name, entity_type, normalized_name, file_path)"
+                " VALUES (?,?,?,?)",
+                people,
+            )
+            con.executemany(
+                "INSERT INTO graph_edges(source, target, edge_type, weight, properties)"
+                " VALUES (?,?,?,?,?)",
+                edges,
+            )
+            con.commit()
+        try:
+            got_sqlite = di._peers_from_db(scon)
+            got_duck = di._peers_from_db(dcon)
+            assert got_sqlite == got_duck
+            # competes_with dominates; holders rank between peer and semantic
+            assert got_duck["A Ltd"][0] == ("B Ltd", "peer", 1.0)
+            assert ("Vanguard Group", "holder", pytest.approx(0.0797)) in got_duck["A Ltd"]
+            assert got_duck["C Ltd"] == [("A Ltd", "semantic", pytest.approx(0.4))]
+        finally:
+            scon.close()
+            dcon.close()
+
     def test_render_peers_notes_writes_idempotent_and_gate_bypasses(self, tmp_path, monkeypatch):
         conn = self._conn(tmp_path)
         note = tmp_path / "findata" / "Companies" / "X" / "A_Ltd.md"

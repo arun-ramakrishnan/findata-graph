@@ -2544,6 +2544,176 @@ def check_sqlite_residue_idioms(scope: set[Path] | None = None) -> list[str]:
     return out
 
 
+# --- sql_lint_fuzz S1: DuckDB dialect traps in SQL literals ---------------- #
+
+# Each rule seeds one LIVE trap that only runtime caught (the 2026-11-28
+# SQL gates arc plus the 2026-12-02 read-pushdown arc). Traps that are
+# deliberately NOT lintable here, recorded so nobody re-derives them:
+#   - mirror-edge dedupe needs UNION not UNION ALL (structural — needs the
+#     join shape, not the text),
+#   - registered-CTE base-column re-projection (same),
+#   - CASE-swapped join keys collapsing the hash join (perf heuristics,
+#     not a correctness trap),
+#   - fetchall() on a reused DuckDBPyConnection leaving an unfinished
+#     result → next execute raises ResourceInUseException (flow-sensitive,
+#     Python-level — not a SQL-text rule).
+_DIALECT_TRAP_ALLOWLIST: dict[str, tuple[str, ...]] = {
+    # engine-branched DuckDB-only upsert: IS NOT against excluded.* is the
+    # correct form there and the lint cannot see the engine context
+    # (helpers/graph/embeddings.py:416).
+    "helpers/graph/embeddings.py": ("IS NOT excluded.",),
+}
+
+# `IS`/`IS NOT` with a column/expression operand — DuckDB 2.0.1 raises
+# ParserException; the dual-engine forms are `=` and `IS [NOT] DISTINCT
+# FROM`. Safe shapes excluded by the lookahead: IS NULL, IS [NOT] NULL,
+# IS [NOT] DISTINCT FROM, and parameter placeholders (`IS ?` is the
+# residue family's (c) rule, plain `IS ?` stays theirs).
+# Case-SENSITIVE on purpose: repo SQL style is uppercase keywords, and the
+# 2026-12-02 census showed the case-insensitive shape flags 66 English-prose
+# sites (LLM prompts, help= strings, SQL comments) in one class — every
+# real trap landed with uppercase IS.
+_SQL_IS_COL_RE = re.compile(
+    r"\bIS\s+NOT\s+(?!NULL\b|DISTINCT\b|\?|:\w+|\$\d+)"
+    r"|\bIS\s+(?!NOT\b|NULL\b|DISTINCT\b|\?|:\w+|\$\d+)"
+)
+# DuckDB has no btrim (sqlite/PG spellings); the 2-arg trim(x, chars) form
+# is the dual-engine one. RE2 btrim absent, mirrors sqlite's trim().
+_SQL_BTRIM_RE = re.compile(r"\bbtrim\s*\(", re.IGNORECASE)
+# `= ANY(?)` with a bound LIST param raises on DuckDB; the portable form
+# is the IN-builder. Only bare placeholders fire — scalar-subquery ANY
+# stays legal.
+_SQL_ANY_PARAM_RE = re.compile(r"\bANY\s*\(\s*(?:\?|:\w+|\$\d+)\s*\)", re.IGNORECASE)
+# duckdb_databases() renamed file_path → path (DuckDB 2.0): a ~120-char
+# window on EITHER side of the call catches both the dot form
+# (duckdb_databases().file_path) and the SELECT-list form.
+_SQL_DUCKDB_DB_FILEPATH_RE = re.compile(
+    r"duckdb_databases\s*\([^)]*\)(?:[^;]|$){0,120}?\bfile_path\b"
+    r"|\bfile_path\b(?:[^;]|$){0,120}?duckdb_databases\s*\([^)]*\)",
+    re.IGNORECASE | re.DOTALL,
+)
+# Unquoted reserved keyword `symmetric` as a GROUP BY / ORDER BY identifier
+# raises on DuckDB (ParserException); quote it ("symmetric") or rename.
+_SQL_SYMMETRIC_IDENT_RE = re.compile(
+    r"\b(?:group\s+by|order\s+by)\b[^;,()]{0,80}?\bsymmetric\b",
+    re.IGNORECASE,
+)
+# Cheap raw-source OR-triggers before ast.parse (S7 trick from the residue
+# family): every rule needs one of these fragments in the file. The IS
+# trigger is case-SENSITIVE to mirror the case-sensitive rule — a
+# case-insensitive trigger pays ast.parse for nearly every prose-bearing
+# file (the 2026-12-02 census class), ~2.8s of wall for zero findings.
+_DIALECT_TRAP_TRIGGER_IS_RE = re.compile(r"\bIS\b")
+_DIALECT_TRAP_TRIGGER_MISC_RE = re.compile(
+    r"\bbtrim\b|\bANY\s*\(|duckdb_databases|\bsymmetric\b", re.IGNORECASE
+)
+# And a raw SQL-shape gate: a file that never writes a SQL keyword cannot
+# carry a SQL-literal trap, no matter how many uppercase `IS` its prose has.
+_DIALECT_TRAP_TRIGGER_SQLISH_RE = re.compile(
+    r"\b(?:SELECT|INSERT|UPDATE|DELETE|WITH)\b", re.IGNORECASE
+)
+
+
+def _sql_dialect_trap_findings(py: Path) -> list[str]:
+    """Per-file findings for the S1 dialect-trap leg (five rules)."""
+    try:
+        src = py.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    rel = py.relative_to(REPO_ROOT).as_posix()
+    # This module defines every pattern below — exempt it or the leg
+    # self-flags forever (same law as the residue family).
+    if rel == "helpers/validators/static_checks.py":
+        return []
+    allowlist = _DIALECT_TRAP_ALLOWLIST.get(rel, ())
+    out: list[str] = []
+    if not (
+        _DIALECT_TRAP_TRIGGER_SQLISH_RE.search(src)
+        and (
+            _DIALECT_TRAP_TRIGGER_IS_RE.search(src) or _DIALECT_TRAP_TRIGGER_MISC_RE.search(src)
+        )
+    ):
+        return out
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:  # noqa: S110  # the syntax leg owns the report
+        return out
+    docstrings: set[int] = set()
+    string_nodes: list[ast.Constant] = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Module | ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            body = n.body
+            if (
+                body
+                and isinstance(body[0], ast.Expr)
+                and isinstance(body[0].value, ast.Constant)
+                and isinstance(body[0].value.value, str)
+            ):
+                docstrings.add(id(body[0].value))
+        if isinstance(n, ast.Constant) and isinstance(n.value, str):
+            string_nodes.append(n)
+    for node in string_nodes:
+        value = node.value
+        if not isinstance(value, str):
+            continue  # collector admits only str Constants; narrow for ty
+        if id(node) in docstrings:
+            continue
+        if not _SQLISH_RE.search(value):
+            continue
+        base_line = node.lineno - 1
+        for pattern, message in (
+            (
+                _SQL_IS_COL_RE,
+                "`IS`/`IS NOT` against a column or expression in a SQL "
+                "literal — DuckDB raises ParserException; the dual-engine "
+                "forms are `=` and `IS [NOT] DISTINCT FROM`",
+            ),
+            (
+                _SQL_BTRIM_RE,
+                "btrim() in a SQL literal — DuckDB has no btrim; use the 2-arg trim(x, chars)",
+            ),
+            (
+                _SQL_ANY_PARAM_RE,
+                "= ANY(<param>) with a bound placeholder in a SQL literal — "
+                "DuckDB rejects list params on ANY; use the IN-builder",
+            ),
+            (
+                _SQL_DUCKDB_DB_FILEPATH_RE,
+                "duckdb_databases().file_path — the column is named `path` "
+                "on DuckDB 2.0 (file_path was retired)",
+            ),
+            (
+                _SQL_SYMMETRIC_IDENT_RE,
+                "unquoted reserved keyword `symmetric` as a GROUP BY/ORDER "
+                "BY identifier — DuckDB raises ParserException; quote it or "
+                "rename the column",
+            ),
+        ):
+            for m in pattern.finditer(value):
+                window = value[m.start() : m.end() + 40]
+                if any(fragment in window for fragment in allowlist):
+                    continue
+                line = base_line + value[: m.start()].count("\n") + 1
+                out.append(f"{rel}:{line}: {message}")
+    return out
+
+
+def check_sql_dialect_traps(scope: set[Path] | None = None) -> list[str]:
+    """sql_lint_fuzz S1: static leg for the DuckDB dialect traps that only
+    runtime caught, so the class cannot regrow. Blocking — each rule seed
+    was a live ParserException/BinderException during the 2026-11-28 gates
+    arc or the 2026-12-02 read-pushdown arc. Scope: helpers/ (dual-engine
+    SQL lives there; test fixtures are engine-pinned by design)."""
+    if scope is None:
+        files = _walk(REPO_ROOT / "helpers", ".py")
+    else:
+        files = [p for p in scope if p.suffix == ".py"]
+    out: list[str] = []
+    for py in sorted(files, key=str):
+        out.extend(_sql_dialect_trap_findings(py))
+    return out
+
+
 # --- ontology_governance S0: master-doc roster drift ----------------------- #
 
 ONTOLOGY_DOC = Path("doc/design/ontology.md")
@@ -2874,6 +3044,13 @@ CHECKS = [
     # outside an sqlite gate (seeders). Blocking: each was a live runtime
     # crash during the 2026-11-25 maint chain, found only by running it.
     ("SQLite residue idioms", check_sqlite_residue_idioms),
+    # sql_lint_fuzz S1 (2026-12-02): DuckDB dialect traps that only runtime
+    # caught — IS/is-NOT against a column, btrim(), = ANY(<param>),
+    # duckdb_databases().file_path, unquoted `symmetric` identifier.
+    # Blocking: each seed was a live ParserException/BinderException on the
+    # 2026-11-28 gates arc or the 2026-12-02 read-pushdown arc; the
+    # embeddings.py excluded.* upsert is the single allowlisted site.
+    ("SQL dialect traps", check_sql_dialect_traps),
     # ladder_indexing arc (2026-11-11): redundancy guard for the derive_insights
     # pattern — loop-invariant set()/split()/re.compile() recompute (advisory:
     # surfaces drift, never gates qa; hoist sweep is the follow-on)

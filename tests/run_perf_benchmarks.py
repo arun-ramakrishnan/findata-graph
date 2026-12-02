@@ -273,7 +273,13 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     # its walk + byte-prefiltered targets (S1) and reads def lines off the
     # same token pass as the suppressions (S2) — leg wall 7.08 -> 3.48-3.69s
     # quiet-box (load1 1.9-2.5); 7.0 is 2x the observed minimum.
-    ("static_checks", ["helpers/validators/static_checks.py"], 7.0),
+    # 14.0s since 2026-12-02 (sql_lint_fuzz S1): static_checks gained the
+    # DuckDB dialect-traps family — five runtime-caught trap regexes over
+    # helpers/ SQL literals behind a full-corpus ast walk (the residue
+    # family's cost shape, +2.5s solo). Leg wall 7.18-7.35s (load1 3.4-5.1,
+    # embgemma sidecar stopped; parallel-session load included); quiet-box
+    # x2 house rule, same shape as the 2026-11-28 14.0 bump.
+    ("static_checks", ["helpers/validators/static_checks.py"], 14.0),
     # 9.0 since 2026-10-01 (gate_wall_time_reclaim S3): --check verifies
     # every parquet table with a zstd roundtrip and the corpus has grown
     # past the 58-table assumption the 6.0 budget was sized against

@@ -215,7 +215,10 @@ def _sqlite_connect(
             ``OperationalError`` (documented contract, tests/test_db.py);
             call sites whose absent-store is a normal state (query CLIs
             whose ``ready_fn`` reports "not built") gate on ``exists()``
-            before opening.
+            before opening. The RW missing-file case on the RESEARCH store
+            (``.db`` absent, canonical ``.duckdb`` sibling present) raises
+            ``FileNotFoundError`` instead of creating a 0-byte tombstone
+            (tombstone guard, tests/test_db.py).
 
     Returns:
         A `sqlite3.Connection` with the requested settings. Caller is
@@ -228,6 +231,28 @@ def _sqlite_connect(
         # missing-file OperationalError is the documented contract.
         conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
     else:
+        if (
+            not path.exists()
+            and path.suffix.lower() == ".db"
+            and path.with_suffix(".duckdb").exists()
+        ):
+            # Tombstone guard (sql_lint_fuzz S5 census, 2026-12-02): ANY bare
+            # sqlite3.connect leaves a 0-byte file, and a 0-byte research.db
+            # tombstone has twice clobbered the pinned snapshot DDL branch
+            # (2026-11-22 + 2026-11-28 — see db-maintenance law). The only
+            # way to reach this branch on the research store is the sqlite
+            # selector rollback with the legacy .db missing while its
+            # canonical .duckdb sibling exists — a restore was skipped, not
+            # a fresh init. Refuse instead of birthing junk.
+            from helpers.core.db_engine import is_research_store_path
+
+            if is_research_store_path(path):
+                raise FileNotFoundError(
+                    f"{path} is absent but its canonical {path.with_suffix('.duckdb')} "
+                    "exists — refusing to create a legacy .db tombstone. Restore the "
+                    "sqlite rollback store from db-backup first, or open the .duckdb "
+                    "(unset FINDATA_RESEARCH_ENGINE=sqlite)."
+                )
         conn = sqlite3.connect(str(path))
     if row_factory is not None:
         conn.row_factory = row_factory

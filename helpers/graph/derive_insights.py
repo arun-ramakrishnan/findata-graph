@@ -120,6 +120,7 @@ except ImportError:  # pragma: no cover
 
 from helpers.core import jsonio  # noqa: E402  (orjson parse cutover; dumps stay stdlib per db_scaling_tuning §6.3 criteria)
 from helpers.core.db import connect  # noqa: E402
+from helpers.core.db_engine import is_duckdb_conn  # noqa: E402
 from helpers.core.stable_write import (  # noqa: E402
     ReplaceResult,
     stable_prefix_diff,
@@ -2923,17 +2924,34 @@ def _display_names(conn) -> dict[str, str]:
     return names
 
 
-def _peer_candidates(r, names: dict[str, str]) -> list[tuple[str, str, str, float]]:
+def _peer_candidates(
+    r, names: dict[str, str], *, scored: bool = False
+) -> list[tuple[str, str, str, float]]:
     """One graph_edge row -> ``(holder_entity, mate_entity, kind, score)`` list.
 
     invested_in is directed institution→company: only the company end sees
     the holder (score = pctHeld fraction; weight is the 3.0/1.0 stake band).
     The symmetric peer types index BOTH ends (score = weight, or the cosine
     property for semantic_peer).
+
+    ``scored=True`` rows come from the DuckDB face of :func:`_peers_from_db`
+    (sql_lint_fuzz D): column 5 is the SQL-projected score key (``$.pctHeld``
+    / ``$.cosine``) instead of the raw properties VARIANT — the json parse
+    runs vectorised in DuckDB (pipeline 133→42ms @14.6k rows, 3.21×).
+    NULL score_key falls back exactly like a missing property key; a
+    present-but-null ``pctHeld`` used to raise ``float(None)`` and now
+    defaults 0.0 on both faces (malformed-row divergence only).
     """
-    s, t = r["source"], r["target"]
+    s, t = r[0], r[1]
     if s == t:
         return []
+    if scored:
+        sk = r[4]
+        if r[2] == "invested_in":
+            return [(t, s, "holder", float(sk) if sk is not None else 0.0)]
+        kind = "peer" if r[2] == "competes_with" else "semantic"
+        score = float(sk) if sk is not None and kind == "semantic" else float(r[3] or 0.0)
+        return [(a, b, kind, score) for a, b in ((s, t), (t, s))]
     try:
         props = jsonio.loads(r["properties"]) if r["properties"] else {}
     except TypeError, ValueError:
@@ -2961,18 +2979,35 @@ def _peers_from_db(conn) -> dict[str, list[tuple[str, str, float]]]:
     institutions are note-less and render as plain text (thin_tail S3.4).
     """
     names = _display_names(conn)
-    try:
-        rows = conn.execute(
+    scored = is_duckdb_conn(conn)
+    if scored:
+        # sql_lint_fuzz D: the score key (pctHeld / cosine) is projected in
+        # SQL — vectorised json_extract_string replaces a per-row json parse
+        # in Python (pipeline 133→42ms @14.6k rows). The sqlite rollback
+        # face keeps the raw-properties path (no json_extract_string there).
+        sql = (
+            "SELECT source, target, edge_type, weight, "
+            "CASE WHEN edge_type = 'invested_in' THEN "
+            "json_extract_string(properties, '$.pctHeld') "
+            "WHEN edge_type = 'semantic_peer' THEN "
+            "json_extract_string(properties, '$.cosine') END AS score_key "
+            "FROM graph_edges "
+            "WHERE edge_type IN ('competes_with', 'semantic_peer', 'invested_in')"
+        )
+    else:
+        sql = (
             "SELECT source, target, edge_type, weight, properties FROM graph_edges "
             "WHERE edge_type IN ('competes_with', 'semantic_peer', 'invested_in')"
-        ).fetchall()
+        )
+    try:
+        rows = conn.execute(sql).fetchall()
     except sqlite3.OperationalError:
         # DB predating the relation layer (test fixtures, early stores) —
         # no peer evidence, render nothing.
         return {}
     best: dict[str, dict[str, tuple[str, str, float]]] = {}
     for r in rows:
-        for holder, mate, kind, score in _peer_candidates(r, names):
+        for holder, mate, kind, score in _peer_candidates(r, names, scored=scored):
             display = names.get(mate, mate)
             cand = (display, kind, score)
             cur = best.setdefault(holder, {}).get(mate)
