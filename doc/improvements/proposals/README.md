@@ -43,12 +43,14 @@ entry number and stale DONE pointers):
   k≥3 `--min-k` filter, `hyper-fresh` + hyper QA pins as gate steps,
   `company_query` core-periphery section, freshness pin; grew out of
   `doc/local/evaluations/polyadic_adoption_assessment.md`)
-- [`hyper_sql_macros`](hyper_sql_macros.md) (data/, filed 2026-12-03 —
-  certified SQL macros for the hyper layer: `co_members`, `shared_hyperedges`,
-  `hyperedge_profile`, `metric_lookup`; term catalog + teeth; read separately
-  from the gate programme)
+
 ## Archived proposals
 
+- *(archived 2026-12-03)* — `hyper_sql_macros`
+  (data/, filed + executed 2026-12-03, completed.md #601 — five certified SQL
+  macros for the hyper layer: `co_members`, `shared_hyperedges`,
+  `hyperedge_profile`, `metric_lookup`, `hyper_neighbors`; term catalog rows +
+  teeth, no bank rows; read separately from the gate programme)
 - *(archived 2026-12-03)* — `hyper_edge_dating`
   (graph/, filed + executed 2026-12-03, completed.md #599 — valid_from
   backfill for the prediction-grade hyperedge families: edition from the

@@ -110,6 +110,85 @@ ATTRIBUTES: tuple[Attribute, ...] = (
         description="Every label carried by one hyperedge type.",
     ),
     Attribute(
+        name="co_members",
+        kind=TABLE,
+        params=("entity_name", "min_k"),
+        body=(
+            "SELECT i2.entity_name AS peer, he.edge_type, he.label, "
+            "COUNT(DISTINCT i2.edge_id) AS shared_h "
+            "FROM {p}hyper_incidences i1 "
+            "JOIN {p}hyper_incidences i2 ON i2.edge_id = i1.edge_id "
+            "AND i2.entity_name <> i1.entity_name "
+            "JOIN {p}hyper_edges he ON he.id = i1.edge_id "
+            "JOIN (SELECT edge_id, COUNT(*) AS n FROM {p}hyper_incidences GROUP BY 1) sz "
+            "ON sz.edge_id = i1.edge_id "
+            "WHERE i1.entity_name = entity_name AND sz.n >= min_k "
+            "GROUP BY 1, 2, 3 ORDER BY shared_h DESC, peer, he.edge_type, he.label"
+        ),
+        description="Peers sharing a hyperedge with an entity (edges of size >= min_k).",
+    ),
+    Attribute(
+        name="shared_hyperedges",
+        kind=TABLE,
+        params=("entity_a", "entity_b"),
+        body=(
+            "SELECT he.edge_type, he.label, sz.n AS size "
+            "FROM {p}hyper_incidences ia "
+            "JOIN {p}hyper_incidences ib ON ib.edge_id = ia.edge_id "
+            "JOIN {p}hyper_edges he ON he.id = ia.edge_id "
+            "JOIN (SELECT edge_id, COUNT(*) AS n FROM {p}hyper_incidences GROUP BY 1) sz "
+            "ON sz.edge_id = ia.edge_id "
+            "WHERE ia.entity_name = entity_a AND ib.entity_name = entity_b "
+            "ORDER BY size DESC, he.edge_type, he.label"
+        ),
+        description="Labelled hyperedges containing both entities (with their size).",
+    ),
+    Attribute(
+        name="hyperedge_profile",
+        kind=TABLE,
+        params=("etype", "elabel"),
+        body=(
+            "SELECT hi.entity_name, hi.role, hi.valid_from "
+            "FROM {p}hyper_incidences hi "
+            "JOIN {p}hyper_edges he ON he.id = hi.edge_id "
+            "WHERE he.edge_type = etype AND he.label = elabel ORDER BY hi.entity_name"
+        ),
+        description="One row per incidence of a labelled hyperedge: member, role, valid_from.",
+    ),
+    Attribute(
+        name="metric_lookup",
+        kind=TABLE,
+        params=("metric", "entity_name", "top_k"),
+        body=(
+            "WITH ask AS (SELECT metric AS want_metric, entity_name AS want_entity, top_k AS want_k), "
+            "pop AS (SELECT ga.entity_name, ga.metric, ga.value, ga.computed_at, "
+            "ROW_NUMBER() OVER (PARTITION BY ga.metric ORDER BY "
+            "TRY_CAST(json_extract_string(ga.value, '$.value') AS DOUBLE) DESC NULLS LAST, "
+            "ga.entity_name) AS rank "
+            "FROM {p}graph_analytics ga JOIN ask ON ask.want_metric = ga.metric) "
+            "SELECT pop.entity_name, pop.metric, pop.value, pop.rank, pop.computed_at "
+            "FROM pop JOIN ask ON TRUE "
+            "WHERE (ask.want_entity IS NULL OR pop.entity_name = ask.want_entity) "
+            "AND (ask.want_entity IS NOT NULL OR pop.rank <= ask.want_k) ORDER BY pop.rank"
+        ),
+        description="Ranked graph_analytics value for one entity, or top_k rows when entity_name IS NULL.",
+    ),
+    Attribute(
+        name="hyper_neighbors",
+        kind=TABLE,
+        params=("entity_name", "min_k"),
+        body=(
+            "SELECT he.edge_type, he.label, sz.n AS size "
+            "FROM {p}hyper_incidences hi "
+            "JOIN {p}hyper_edges he ON he.id = hi.edge_id "
+            "JOIN (SELECT edge_id, COUNT(*) AS n FROM {p}hyper_incidences GROUP BY 1) sz "
+            "ON sz.edge_id = hi.edge_id "
+            "WHERE hi.entity_name = entity_name AND sz.n >= min_k "
+            "ORDER BY sz.n DESC, he.edge_type, he.label"
+        ),
+        description="Every hyperedge touching an entity (size >= min_k): type, label, size.",
+    ),
+    Attribute(
         name="event_counterparties",
         kind=TABLE,
         params=("entity_name", "etype"),

@@ -41,7 +41,7 @@ Policy recorded per §7.1 of
 | CHECK enum | 6 (`match_type`, `identifier_type`, `resolution_status`, `terminal_ticker_status`, `source_tier`, `concept_status`) | `concept_mappings.match_type`, `entity_identifiers.identifier_type`, `entity_resolution_status.status`, `entity_ticker_status.status`, `company_metrics.source_tier`, `concepts.status` | ontology-governance #244c (`helpers/core/vocab.py`) |
 | certified metric | 9 (`q_revenue`, `q_ebitda`, `q_basic_eps`, `q_pat`, `q_ebit`, `q_pbt`, `q_depreciation`, `q_diluted_eps`, `market_capitalization`) | `company_metrics.value_num`, filter `metric_label = <term>` | reporting lane (operator attests pins) |
 | entity type | 10 (ontology doc §2.6 roster) | `entities.entity_type`, filter `entity_type = <term>` | ontology doc §2.6 (documented roster); coarse person filter only — PII roster refused (R3) |
-| certified SQL attribute | 10 (S2 registry) | `helpers/core/sql_attributes.ATTRIBUTES` (installed macros) | NL-to-SQL proposal S2 |
+| certified SQL attribute | 15 (S2 registry + hyper_sql_macros S1) | `helpers/core/sql_attributes.ATTRIBUTES` (installed macros) | NL-to-SQL proposal S2 |
 
 ## Certified metric grain
 
@@ -87,6 +87,11 @@ ordering; the live store has the certified view and reads it through
 | `edge_inbound` | certified SQL attribute | `<installed macro> edge_inbound(dst, etype)` | `table` | `dst; etype` | read-only SELECT over the store's existing tables | NL-to-SQL proposal S2 (this module's registry) |
 | `hyperedge_members` | certified SQL attribute | `<installed macro> hyperedge_members(etype, elabel)` | `table` | `etype; elabel` | read-only SELECT over the store's existing tables | NL-to-SQL proposal S2 (this module's registry) |
 | `hyperedge_label_census` | certified SQL attribute | `<installed macro> hyperedge_label_census(etype)` | `table` | `etype` | read-only SELECT over the store's existing tables | NL-to-SQL proposal S2 (this module's registry) |
+| `co_members` | certified SQL attribute | `<installed macro> co_members(entity_name, min_k)` | `table` | `entity_name; min_k` | read-only SELECT over the store's existing tables | NL-to-SQL proposal S2 (this module's registry) |
+| `shared_hyperedges` | certified SQL attribute | `<installed macro> shared_hyperedges(entity_a, entity_b)` | `table` | `entity_a; entity_b` | read-only SELECT over the store's existing tables | NL-to-SQL proposal S2 (this module's registry) |
+| `hyperedge_profile` | certified SQL attribute | `<installed macro> hyperedge_profile(etype, elabel)` | `table` | `etype; elabel` | read-only SELECT over the store's existing tables | NL-to-SQL proposal S2 (this module's registry) |
+| `metric_lookup` | certified SQL attribute | `<installed macro> metric_lookup(metric, entity_name, top_k)` | `table` | `metric; entity_name; top_k` | read-only SELECT over the store's existing tables | NL-to-SQL proposal S2 (this module's registry) |
+| `hyper_neighbors` | certified SQL attribute | `<installed macro> hyper_neighbors(entity_name, min_k)` | `table` | `entity_name; min_k` | read-only SELECT over the store's existing tables | NL-to-SQL proposal S2 (this module's registry) |
 | `event_counterparties` | certified SQL attribute | `<installed macro> event_counterparties(entity_name, etype)` | `table` | `entity_name; etype` | read-only SELECT over the store's existing tables | NL-to-SQL proposal S2 (this module's registry) |
 | `ultimate_parent_of` | certified SQL attribute | `<installed macro> ultimate_parent_of(company_name)` | `scalar` | `company_name` | read-only SELECT over the store's existing tables | NL-to-SQL proposal S2 (this module's registry) |
 | `latest_market_cap_tag` | certified SQL attribute | `<installed macro> latest_market_cap_tag(entity_name)` | `scalar` | `entity_name` | read-only SELECT over the store's existing tables | NL-to-SQL proposal S2 (this module's registry) |

@@ -44,11 +44,12 @@ def live_con():
 # Registry shape                                                                #
 # --------------------------------------------------------------------------- #
 class TestRegistry:
-    def test_ten_read_only_select_attributes(self):
-        assert len(sa.ATTRIBUTES) == 10
+    def test_fifteen_read_only_select_attributes(self):
+        assert len(sa.ATTRIBUTES) == 15
         for attr in sa.ATTRIBUTES:
             assert attr.kind in (sa.SCALAR, sa.TABLE)
-            assert attr.body.strip().upper().startswith("SELECT")
+            # a read-only body is a bare SELECT or a CTE (WITH … SELECT)
+            assert attr.body.strip().upper().startswith(("SELECT", "WITH"))
             assert "DELETE" not in attr.body.upper()
             assert "UPDATE" not in attr.body.upper()
             assert "INSERT" not in attr.body.upper()
@@ -81,8 +82,8 @@ class TestRegistry:
 # --------------------------------------------------------------------------- #
 class TestSnapshot:
     def test_install_is_temp_and_idempotent_on_read_only_connection(self, snapshot_con):
-        assert len(sa.install(snapshot_con, prefix="sqlite__")) == 10
-        assert len(sa.install(snapshot_con, prefix="sqlite__")) == 10
+        assert len(sa.install(snapshot_con, prefix="sqlite__")) == 15
+        assert len(sa.install(snapshot_con, prefix="sqlite__")) == 15
 
     def test_entity_by_identifier(self, snapshot_con):
         sa.install(snapshot_con, prefix="sqlite__")
@@ -115,6 +116,51 @@ class TestSnapshot:
         )
         assert answer == ["Reliance Industries"]
 
+    def test_hyper_macros_on_snapshot(self, snapshot_con):
+        sa.install(snapshot_con, prefix="sqlite__")
+        co = sa.query(sa.get("co_members"), ["HDFC Bank", 3])
+        rows = snapshot_con.execute(*co).fetchall()
+        assert rows and all(r[3] >= 1 for r in rows)
+        # ordering: shared_h desc, then peer
+        assert [(r[3], r[0]) for r in rows] == sorted(
+            [(r[3], r[0]) for r in rows], key=lambda t: (-t[0], t[1])
+        )
+        # min_k filter: k=2 edges only, so a k=3-restricted run drops rows
+        assert len(
+            snapshot_con.execute(*sa.query(sa.get("hyper_neighbors"), ["HDFC Bank", 3])).fetchall()
+        ) <= len(
+            snapshot_con.execute(*sa.query(sa.get("hyper_neighbors"), ["HDFC Bank", 2])).fetchall()
+        )
+        shared = snapshot_con.execute(
+            *sa.query(sa.get("shared_hyperedges"), ["Reliance Industries", "Jio Platforms"])
+        ).fetchall()
+        assert shared and all(r[2] >= 1 for r in shared)
+        profile = snapshot_con.execute(
+            *sa.query(sa.get("hyperedge_profile"), ["sector", "Financial_Services"])
+        ).fetchall()
+        assert len(profile) == 14 and {r[1] for r in profile} == {None}
+
+    def test_metric_lookup_entity_and_top_k(self, snapshot_con):
+        sa.install(snapshot_con, prefix="sqlite__")
+        rows = snapshot_con.execute(
+            *sa.query(sa.get("metric_lookup"), ["degree_centrality", "Reliance Industries", 5])
+        ).fetchall()
+        assert len(rows) == 1 and rows[0][0] == "Reliance Industries" and rows[0][3] == 2
+        top = snapshot_con.execute(
+            *sa.query(sa.get("metric_lookup"), ["degree_centrality", None, 3])
+        ).fetchall()
+        assert [r[3] for r in top] == [1, 2, 3]
+        # ranking reads value->>'$.value', not the JSON text (string order would
+        # put '0.038…' above '0.019…' but also '0.9…' below '0.038…')
+        values = [float(r[2].split()[1].rstrip("}")) for r in top]
+        assert values == sorted(values, reverse=True)
+        assert (
+            snapshot_con.execute(
+                *sa.query(sa.get("metric_lookup"), ["no_such_metric", None, 3])
+            ).fetchall()
+            == []
+        )
+
     def test_probe_rejects_missing_attribute_name(self, snapshot_con):
         with pytest.raises(probe.ProbeError, match="params.attribute"):
             probe.answer_question(snapshot_con, {"shape": "attribute", "params": {}})
@@ -131,3 +177,50 @@ class TestLiveParity:
         assert (
             snapshot_con.execute(sql, bound).fetchall() == live_con.execute(sql, bound).fetchall()
         )
+
+
+# --------------------------------------------------------------------------- #
+# Hyper-layer macros against the API route                                     #
+# --------------------------------------------------------------------------- #
+class TestHyperMacros:
+    def test_neighbors_agree_with_api_route(self, unit_client, tmp_path):
+        """SQL macro and /api/graph/hyper/neighbors read the same seeded rows."""
+        from helpers.core import sql_attributes
+
+        response = unit_client.get("/api/graph/hyper/neighbors/HDFC Bank")
+        assert response.status_code == 200
+        route = response.get_json()
+
+        db = next(tmp_path.glob("*.db"))
+        con = duckdb.connect()
+        con.execute(f"ATTACH '{db}' AS seed (TYPE sqlite, READ_ONLY)")
+        con.execute("CREATE TABLE hyper_edges AS SELECT * FROM seed.hyper_edges")
+        con.execute("CREATE TABLE hyper_incidences AS SELECT * FROM seed.hyper_incidences")
+        con.execute("DETACH seed")
+        con.execute(
+            "CREATE OR REPLACE TEMP MACRO hyper_neighbors(entity_name, min_k) AS TABLE "
+            + sql_attributes.get("hyper_neighbors").render("")
+        )
+        edges = con.execute(
+            *sql_attributes.query(sql_attributes.get("hyper_neighbors"), ["HDFC Bank", 1])
+        ).fetchall()
+        con.close()
+        assert [(r[0], r[1]) for r in edges] == [
+            (e["edge_type"], e["label"]) for e in route["hyperedges"]
+        ]
+
+    @pytest.mark.live
+    def test_live_store_hyper_macros(self, live_con):
+        """Opt-in live pin: the macros answer real questions on the store."""
+        sa.install(live_con)
+        co = live_con.execute(*sa.query(sa.get("co_members"), ["HDFC Bank", 3])).fetchall()
+        assert co and {"HDFC Bank", "ICICI Bank"} & {r[0] for r in co}
+        shared = live_con.execute(
+            *sa.query(sa.get("shared_hyperedges"), ["Reliance Industries", "Jio Platforms"])
+        ).fetchall()
+        assert shared
+        top = live_con.execute(
+            *sa.query(sa.get("metric_lookup"), ["core_periphery", None, 5])
+        ).fetchall()
+        assert [r[3] for r in top] == [1, 2, 3, 4, 5]
+        assert all(r[4] is not None for r in top)  # computed_at surfaces staleness

@@ -109,7 +109,10 @@ def write_hif_parquet(
     keep = (
         "WITH keep AS ("
         "SELECT id, edge_type, label FROM src.hyper_edges WHERE edge_type IN (" + ph + ") "
-        "AND id IN (SELECT edge_id FROM src.hyper_incidences GROUP BY edge_id HAVING COUNT(*) >= ?)"
+        # min_k <= 1 keeps every edge, including incidence-less ones
+        # (the HAVING alone would drop them: no group, no row)
+        "AND (? <= 1 OR id IN (SELECT edge_id FROM src.hyper_incidences "
+        "GROUP BY edge_id HAVING COUNT(*) >= ?))"
         ")"
     )
     try:
@@ -121,7 +124,7 @@ def write_hif_parquet(
             "JOIN keep k ON k.id = hi.edge_id "
             "LEFT JOIN src.entities e ON e.name = hi.entity_name "
             "ORDER BY 1",
-            params=[*sources, min_k],
+            params=[*sources, min_k, min_k],
         ).to_arrow_table()
         edges = con.sql(
             keep + " SELECT k.edge_type || ':' || k.label AS id, "
@@ -129,7 +132,7 @@ def write_hif_parquet(
             "                   'properties', he.properties, "
             "                   'created_at', he.created_at) AS attrs "
             "FROM keep k JOIN src.hyper_edges he ON he.id = k.id ORDER BY 1",
-            params=[*sources, min_k],
+            params=[*sources, min_k, min_k],
         ).to_arrow_table()
         incs = con.sql(
             keep + " SELECT k.edge_type || ':' || k.label AS edge, "
@@ -137,7 +140,7 @@ def write_hif_parquet(
             "       json_object('direction', hi.direction) AS attrs "
             "FROM src.hyper_incidences hi "
             "JOIN keep k ON k.id = hi.edge_id ORDER BY 1, 2",
-            params=[*sources, min_k],
+            params=[*sources, min_k, min_k],
         ).to_arrow_table()
     finally:
         con.close()
@@ -211,12 +214,13 @@ def validate_hif_roundtrip(
     tbls = read_hif_parquet(out_dir)
     ph = ", ".join("?" for _ in sources)
     con = duckdb.connect(**memory_cap_config())
-    src_edges = (
-        "src.hyper_edges he WHERE he.edge_type IN (" + ph + ") "
-        "AND he.id IN (SELECT edge_id FROM src.hyper_incidences "
-        "GROUP BY edge_id HAVING COUNT(*) >= ?)"
+    # the store-side filter, as a WHERE condition applied AFTER each join
+    src_where = (
+        "he.edge_type IN (" + ph + ") "
+        "AND (? <= 1 OR he.id IN (SELECT edge_id FROM src.hyper_incidences "
+        "GROUP BY edge_id HAVING COUNT(*) >= ?))"
     )
-    params = [*sources, min_k]
+    params = [*sources, min_k, min_k]
     try:
         con.execute(_attach_src_sql(db_path))
 
@@ -229,11 +233,11 @@ def validate_hif_roundtrip(
         store_edges, store_incs, store_nodes = (
             _store_count(q)
             for q in (
-                f"SELECT COUNT(*) FROM {src_edges}",
-                "SELECT COUNT(*) FROM src.hyper_incidences hi JOIN "
-                f"{src_edges} ON he.id = hi.edge_id",
-                "SELECT COUNT(DISTINCT hi.entity_name) FROM src.hyper_incidences hi JOIN "
-                f"{src_edges} ON he.id = hi.edge_id",
+                f"SELECT COUNT(*) FROM src.hyper_edges he WHERE {src_where}",
+                "SELECT COUNT(*) FROM src.hyper_incidences hi JOIN src.hyper_edges he "
+                f"ON he.id = hi.edge_id WHERE {src_where}",
+                "SELECT COUNT(DISTINCT hi.entity_name) FROM src.hyper_incidences hi "
+                f"JOIN src.hyper_edges he ON he.id = hi.edge_id WHERE {src_where}",
             )
         )
     finally:
@@ -275,6 +279,12 @@ def _cli(argv: list[str] | None = None) -> int:
     p.add_argument("--out-dir", required=True)
     p.add_argument("--db-path", default=None)
     p.add_argument("--json", default=None, help="also emit the transient JSON skin here")
+    p.add_argument(
+        "--min-k",
+        type=int,
+        default=1,
+        help="drop hyperedges with fewer than k members (default 1 = keep all)",
+    )
     p.add_argument("--validate", action="store_true", help="round-trip validator")
     args = p.parse_args(argv)
     from datetime import datetime

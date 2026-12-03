@@ -168,3 +168,35 @@ def test_can_fail_incidence_with_missing_edge_is_dropped(tmp_path):
     incs = hif.read_hif_parquet(tmp_path / "out")["incidences"].to_pylist()
     assert [r["node"] for r in incs] == ["e1"]
     assert "e2" not in [r["node"] for r in incs]
+
+
+def test_cli_accepts_min_k(tmp_path):
+    """The CLI must expose --min-k (the export filter) and pass it through."""
+    _make_store(
+        tmp_path,
+        [("sector", "a"), ("sector", "b")],
+        [("e1", 0, 1.0), ("e2", 0, 1.0), ("e3", 1, 1.0)],
+    )
+    out = tmp_path / "out"
+    rc = hif._cli(
+        [
+            "--sources",
+            "sector",
+            "--out-dir",
+            str(out),
+            "--db-path",
+            str(tmp_path / "src.db"),
+            "--min-k",
+            "2",
+        ]
+    )
+    assert rc == 0
+    edges = hif.read_hif_parquet(out)["edges"].to_pylist()
+    assert [e["id"] for e in edges] == ["sector:a"]
+
+
+def test_cli_min_k_defaults_to_keep_all(tmp_path):
+    _make_store(tmp_path, [("sector", "a"), ("sector", "b")], [("e1", 0, 1.0), ("e2", 1, 1.0)])
+    out = tmp_path / "out"
+    hif._cli(["--sources", "sector", "--out-dir", str(out), "--db-path", str(tmp_path / "src.db")])
+    assert hif.read_hif_parquet(out)["edges"].num_rows == 2
