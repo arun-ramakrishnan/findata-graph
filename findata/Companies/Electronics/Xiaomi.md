@@ -16,12 +16,11 @@ tags:
 - risk_investment/growth
 - sector/electronics
 created: '2025-11-16'
-last_modified: '2026-09-10'
+last_modified: '2026-11-30'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'
-stale_after: '2027-04-26'
-last_modified: '2026-11-30'
+stale_after: '2027-05-29'
 sources:
 - id: SpaceX_Nvidia_Tesla
   resource: /findata/The_Chatter/SpaceX_Nvidia_Tesla.md

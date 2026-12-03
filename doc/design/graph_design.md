@@ -327,12 +327,15 @@ dispatch metrics + `pagerank_weighted` + link_prediction + voterank;
 `"componentId"`). UPSERT on metric-first PK; recompute replaces wholesale.
 `make qa` warns when `computed_at` < `max(entities.last_updated)` (advisory).
 `make recompute-hyper` → the HGX lanes (`hyper_communities` +
-`hyper_centralities`; also maint-full TIER2, after `derive-hyperedges`
-and before the tail snapshot): 4 hyper metrics at 1,165 company rows
-(`hypermmsbm_community`, `ho_pagerank`, `s_betweenness`, `s_closeness`);
-the eigen trio is uniform-hypergraph-only and skips at the mixed-size
-default scope. Seeded fits (seed 42) → warm cycles converge byte-stable
-values through the same upsert (zero snapshot churn).
+`hyper_centralities` + `hyper_core_periphery`; also maint-full TIER2,
+after `derive-hyperedges` and before the tail snapshot): 6 hyper
+metrics at ~1.1–1.2k company rows each (`hypermmsbm_community`,
+`hysc_community`, `ho_pagerank`, `s_betweenness`, `s_closeness`,
+`core_periphery` — the last is the repo-native core-periphery MLE,
+`hyper_core_periphery_port` 2026-12-03); the eigen trio is
+uniform-hypergraph-only and skips at the mixed-size default scope.
+Seeded fits (seed 42) → warm cycles converge byte-stable values through
+the same upsert (zero snapshot churn).
 
 ## 6. API surface (`app.py`)
 

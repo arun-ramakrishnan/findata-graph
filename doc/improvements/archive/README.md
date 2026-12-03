@@ -914,6 +914,14 @@ commit, referenced by nothing). Entry numbers point at
 
 ## tooling/ — Tooling & performance — MCP eval, doc browser/search, perf review, tech survey
 
+- [`pyopencl_optional_gpu_lanes.md`](tooling/pyopencl_optional_gpu_lanes.md) —
+  optional pyopencl GPU lanes — measured triage of HD 530 reuse: rust abi3
+  (0.044 ms at 705×512) beats pyopencl GPU (0.279/0.343) and PoCL CPU
+  (0.192/0.232); S5 CPU trial executed NO-GO, S1–S4/S6 deferred behind
+  trigger-gated revisit, `opencl3` selected Rust candidate, `ocl` rejected,
+  pyopencl fallback/parity only; decision memo in
+  `doc/local/evaluations/opencl_assessment.md` — completed.md #597
+
 - [`static_checks_hot_legs.md`](tooling/static_checks_hot_legs.md) —
   static_checks hot legs: `_pruned_py_files` + `_may_c901` byte prefilter,
   `_c901_scan` single tokenize pass, residue prefilter made sound (h1–h6),
@@ -1611,3 +1619,4 @@ commit, referenced by nothing). Entry numbers point at
   5281–5629 ms → 28–45 ms in scratch microbench; schema/empty contract
   preserved; parity test + 113 targeted tests — completed.md #574
 - [`hermeticity_unit_fixture_duckdb_redirect.md`](testing/hermeticity_unit_fixture_duckdb_redirect.md) — Hermetic unit fixtures — redirect the research duckdb mirror: generation-lookup redirect in the unit fixture + read-only `_current_generation_for_cache` walk (production write-lock on `/api/graph/stats` hot path removed); con-forwarding rejected (graph cache has no `db_meta`); 3-cycle qa+advisory burn-in, hermeticity-watch OK x3 — completed.md #591
+- [`hyper_core_periphery_port.md`](graph/hyper_core_periphery_port.md) — Repo-native core-periphery MLE port: closed-form swap delta over a precomputed switch mass, same model/RNG/acceptance as HGX (exact on tie-free graphs; ties accepted instead of rounding-noise-decided), ≈20–23× (live n_iter=50: 25.4 s → 1.09 s; 20.7 s @1000 vs ≈465 s extrapolated); lane `hyper_core_periphery.py` wired into `make recompute-hyper` + maint TIER2, API scalar metric `core_periphery`, live apply 1,233 rows — completed.md #598

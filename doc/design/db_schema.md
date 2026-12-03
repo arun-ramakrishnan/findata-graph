@@ -329,18 +329,21 @@ advisories (`ruled` / `collapsed` / `null_keys` / `key_conflicts`).
 ## `graph_analytics` — per-entity graph metrics
 
 Written by `helpers/graph/algorithms.py` (`make recompute-graph`: the 12
-dyadic dispatch metrics + `link_prediction`/`voterank`) AND the two HGX
-lanes (`hyper_communities.py` / `hyper_centralities.py`, `make
-recompute-hyper`; maint-full TIER2 after derive-hyperedges) — all three
-writers converge on `algorithms.write_analytics`, an upsert that never
+dyadic dispatch metrics + `link_prediction`/`voterank`) AND the HGX
+lanes (`hyper_communities.py` / `hyper_centralities.py` /
+`hyper_core_periphery.py`, `make recompute-hyper`; maint-full TIER2 after
+derive-hyperedges) — all four writers converge on
+`algorithms.write_analytics`, an upsert that never
 restamps `computed_at` on identical values. Never hand-edited. **21 metrics live** (live recount
-2026-12-01; per-metric row counts drift between rebuilds; the
+2026-12-01) + a 22nd wired 2026-12-03, `core_periphery`
+(`hyper_core_periphery_port`; lands on the next `make recompute-hyper` /
+maint-full run — dry-run 2026-12-03: 1,233 company rows); per-metric row counts drift between rebuilds; the
 recompute CLI prints live-vs-stored per metric on `--apply` — the
 dyadic family at up to ~1,684 rows + `link_prediction` + `voterank`;
 `semantic_cluster` (`helpers/graph/semantic_clusters.py`, not a HGX
-lane); **5 hyper company-only**: `hypermmsbm_community` /
+lane); **6 hyper company-only**: `hypermmsbm_community` /
 `hysc_community` (both `hyper_communities.py`, `make recompute-hyper`)
-/ `ho_pagerank` / `s_betweenness` / `s_closeness`, ~1.1–1.2k company
+/ `ho_pagerank` / `s_betweenness` / `s_closeness` / `core_periphery`, ~1.1–1.2k company
 rows each; the eigen trio is defined but skipped at the non-uniform
 default scope) — semantics, JSON value shapes, and
 refresh policy:

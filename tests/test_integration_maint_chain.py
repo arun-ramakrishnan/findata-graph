@@ -50,6 +50,7 @@ from helpers.graph import hyper_arrow as har  # noqa: E402
 from helpers.core import git_state  # noqa: E402
 from helpers.graph import hyper_centralities as hcen  # noqa: E402
 from helpers.graph import hyper_communities as hcom  # noqa: E402
+from helpers.graph import hyper_core_periphery as hcp  # noqa: E402
 from helpers.maintenance import build_sector_hierarchy as bsh  # noqa: E402
 from helpers.maintenance import db_maint  # noqa: E402
 from helpers.maintenance import fold_identifiers as fi  # noqa: E402
@@ -499,6 +500,13 @@ def _shim_hyper_centralities(p, mp, args):
     return _rc(hcen._cli(list(args)))
 
 
+def _shim_hyper_core_periphery(p, mp, args):
+    # hyper_core_periphery_port S2: same W1 never-block contract.
+    mp.setattr(har, "DEFAULT_DB_PATH", p.db)
+    mp.setattr(alg, "connect", lambda *a, **k: db_connect(str(p.db)))
+    return _rc(hcp._cli(list(args)))
+
+
 def _shim_okf_backfill(p, mp, args):
     # Notes-only converger: redirect the vault-resolution root. The tmp
     # project has no git, so canonical edition entries carry no
@@ -589,6 +597,7 @@ _SHIMS = {
     "helpers/graph/derive_hyperedges.py": _shim_derive_hyperedges,
     "helpers/graph/hyper_communities.py": _shim_hyper_communities,
     "helpers/graph/hyper_centralities.py": _shim_hyper_centralities,
+    "helpers/graph/hyper_core_periphery.py": _shim_hyper_core_periphery,
 }
 
 
@@ -691,6 +700,7 @@ EXPECTED_FULL_SCRIPTS = [
     "helpers/graph/query.py",
     "helpers/graph/hyper_communities.py",
     "helpers/graph/hyper_centralities.py",
+    "helpers/graph/hyper_core_periphery.py",
     "helpers/validators/static_checks.py",
     "helpers/validators/frontmatter_schema.py",
     "helpers/maintenance/snapshot_db.py",

@@ -38,10 +38,26 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
-- *(none)*
+- [`hyper_cli_gate_adoption`](hyper_cli_gate_adoption.md) (graph/, filed
+  2026-12-03 — CLI- and gate-run-first adoption of the hyper lanes: shared
+  k≥3 `--min-k` filter, `hyper-fresh` + hyper QA pins as gate steps,
+  `company_query` core-periphery section, freshness pin; grew out of
+  `doc/local/evaluations/polyadic_adoption_assessment.md`)
 
 ## Archived proposals
 
+- *(archived 2026-12-03)* — `hyper_core_periphery_port`
+  (graph/, filed + executed 2026-12-03, completed.md #598 — repo-native
+  port of the HGX core-periphery MLE with an O(1) switch delta, ≈20–23×
+  over upstream, live-applied as the 22nd `graph_analytics` metric;
+  follow-up work continues in `hyper_cli_gate_adoption`)
+- *(archived 2026-12-03)* — `pyopencl_optional_gpu_lanes`
+  (tooling/, filed + deferred 2026-12-03, completed.md #597 — evaluation-only
+  triage of HD 530 reuse: rust abi3 0.044 ms beats pyopencl GPU 0.279/0.343
+  and PoCL CPU 0.192/0.232 at 705×512; S5 CPU trial executed NO-GO, S1–S4/S6
+  deferred behind revisit triggers, `opencl3` selected as Rust candidate,
+  `ocl` rejected, pyopencl fallback-only; decision memo
+  `doc/local/evaluations/opencl_assessment.md`)
 - *(archived 2026-12-02)* — `range_4b6f5091_review_remediation`
   (database/, filed + executed 2026-12-02, completed.md #595 — three-leg range
   review 4b6f50912..424994921: S1 graph_edges UNIQUE restore + S2–S10 fixes;

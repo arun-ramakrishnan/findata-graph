@@ -35,7 +35,7 @@ group 9, jv 6). Two join here — both n-ary, both written only by
     the 386 parents with ≥3 subsidiaries regrouped star-style — members are
     the subsidiaries, label the parent (7,559 ``subsidiary_of`` dyads,
     largest portfolio 228). Written by ``derive_hyperedges``; re-derived by
-    the ``recompute-hyper`` maint step.
+    the ``rederive-hyper`` maint step (TIER1).
 
 ``supply``
     Buyer supply portfolios (hgx_over_dyads S4, 2026-10-31; k≥3 applied
@@ -43,7 +43,7 @@ group 9, jv 6). Two join here — both n-ary, both written only by
     the 683 buyers with ≥3 suppliers regrouped star-style — members are
     the suppliers, label the buyer (17,164 ``supplier_to`` dyads, largest
     portfolio 222). Written by ``derive_hyperedges``; re-derived by the
-    ``recompute-hyper`` maint step. Consumers: context packs via
+    ``rederive-hyper`` maint step (TIER1). Consumers: context packs via
     ``_HYPER_FAMILIES``; centrality lanes opt-in (S3).
 
 ``merger``

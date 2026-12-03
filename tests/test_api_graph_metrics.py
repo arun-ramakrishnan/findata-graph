@@ -94,6 +94,23 @@ _J3_ANALYTICS = [
         "hysc_community",
         '{"block": 5, "memberships": {"0": 0.1, "5": 0.9}}',
     ),
+    # hyper_core_periphery_port S3: core_periphery — scalar lane payload
+    # {"value": float, "seed", "n_iter"}; fit provenance is ignored.
+    (
+        "HDFC Bank",
+        "core_periphery",
+        '{"value": 0.91, "seed": 42, "n_iter": 1000}',
+    ),
+    (
+        "ICICI Bank",
+        "core_periphery",
+        '{"value": 0.63, "seed": 42, "n_iter": 1000}',
+    ),
+    (
+        "Infosys",
+        "core_periphery",
+        '{"value": 0.12, "seed": 42, "n_iter": 1000}',
+    ),
     # graph_docs_ui_redesign S1: newly-served scalar centrality…
     ("HDFC Bank", "harmonic_centrality", '{"value": 0.7}'),
     ("ICICI Bank", "harmonic_centrality", '{"value": 0.5}'),
@@ -340,8 +357,25 @@ class TestGraphMetricsPayloadMetrics:
             "s_closeness",
             "hypermmsbm_community",
             "hysc_community",
+            "core_periphery",
         ):
             assert m in valid
+
+    def test_core_periphery_scalar_served_with_fit_keys_ignored(self, tmp_path):
+        # hyper_core_periphery_port S3: the lane stores {"value": float,
+        # "seed", "n_iter"} — the scalar branch reads $.value only, ranking
+        # desc like every scalar metric.
+        with _seeded_sqlite_db_with_analytics(tmp_path) as client:
+            r = client.get("/api/graph/metrics/core_periphery")
+        assert r.status_code == 200
+        body = r.get_json()
+        assert body["metric"] == "core_periphery"
+        assert body["total"] == 3
+        assert body["ranked"] == [
+            {"entity": "HDFC Bank", "value": 0.91},
+            {"entity": "ICICI Bank", "value": 0.63},
+            {"entity": "Infosys", "value": 0.12},
+        ]
 
     def test_link_prediction_ranked_by_best_candidate(self, tmp_path):
         with _seeded_sqlite_db_with_analytics(tmp_path) as client:

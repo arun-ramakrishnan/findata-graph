@@ -125,7 +125,7 @@ class TestPlan:
             "snapshot duckdb .zst backup (post-rebuild)",
         ]
 
-    def test_tier2_has_twenty_steps(self):
+    def test_tier2_has_twenty_one_steps(self):
         # sync-tags + rebuild-note-search moved to PRE_FULL (2026-08-29):
         # their output must land inside the db_maint recovery backup.
         # derive-hyperedges joined 2026-09-14 (hyper incidence store arc):
@@ -148,7 +148,10 @@ class TestPlan:
         # csr-rebuild joined 2026-10-21 (gate-arc expansion) as the new
         # FINAL step: the tail re-snapshot bumps the generation the CSR
         # manifest records, so the substrate must build after it.
-        assert len(maint.TIER2_STEPS) == 20
+        # hyper-core-periphery joined 2026-12-03 (hyper_core_periphery_port
+        # S2): the repo-native core-periphery MLE lane, after the HGX
+        # centralities and before the tail snapshot.
+        assert len(maint.TIER2_STEPS) == 21
 
     def test_tier2_steps_order(self):
         # Post-ingest re-derivation: the sector --check gates first
@@ -189,6 +192,7 @@ class TestPlan:
             "graph-rebuild-h (refresh DuckDB cache h_edge/h_incidence — D4)",
             "hyper-communities (hy-MMSBM overlapping communities → graph_analytics)",
             "hyper-centralities (ho/s lanes → graph_analytics)",
+            "hyper-core-periphery (core-periphery MLE → graph_analytics)",
             "static-checks --full (full-corpus validation backstop)",
             "frontmatter full-report (jsonschema advisory, never blocks)",
             "snapshot (re-snapshot to include recomputed analytics + events)",

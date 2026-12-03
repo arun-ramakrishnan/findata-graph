@@ -207,7 +207,7 @@
   "reviewed": "2026-11-20",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "cddce4f78bd94b2d",
+  "fingerprint": "87bb5b2afffe98f9",
   "note": "re-review 2026-11-20 gate triage: metric name allowlist-gated (400 otherwise), all SQL bound-parameter (WHERE metric = ?); delta since 2026-10-30 is the db_swap engine-agnostic connection wiring + ruff format — no new input paths"
  },
  {
@@ -904,7 +904,7 @@
   "attack_class": "availability",
   "reviewed": "2026-11-20",
   "method": "source",
-  "fingerprint": "cddce4f78bd94b2d",
+  "fingerprint": "87bb5b2afffe98f9",
   "status": "out_of_scope",
   "note": "re-review 2026-11-20: top= capped 1..500 bounding payload size, per-request conn closed in finally; unchanged by the probe refactor",
   "verdict": "clean"
@@ -916,7 +916,7 @@
   "attack_class": "concurrency",
   "reviewed": "2026-11-20",
   "method": "source",
-  "fingerprint": "cddce4f78bd94b2d",
+  "fingerprint": "87bb5b2afffe98f9",
   "status": "out_of_scope",
   "note": "re-review 2026-11-20: read-only graph_analytics reads, no shared mutable state; unchanged by the probe refactor",
   "verdict": "clean"
@@ -1464,7 +1464,7 @@
   "attack_class": "web-protocol/auth",
   "reviewed": "2026-11-20",
   "method": "source",
-  "fingerprint": "cddce4f78bd94b2d",
+  "fingerprint": "87bb5b2afffe98f9",
   "verdict": "clean",
   "note": "re-review 2026-11-20: param validation (400s) and response shapes unchanged; public read surface unchanged by the probe refactor"
  },

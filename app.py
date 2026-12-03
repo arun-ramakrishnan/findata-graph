@@ -3598,6 +3598,10 @@ _SCALAR_GRAPH_METRICS = {
     "ho_pagerank",
     "s_betweenness",
     "s_closeness",
+    # hyper_core_periphery_port S3: repo-native core-periphery MLE lane (make
+    # recompute-hyper / maint TIER2) — value carries {"value": float,
+    # "seed", "n_iter"}; same scalar branch as the HGX centralities above.
+    "core_periphery",
     # scipy_personalized_pagerank §3.3: seed-conditioned rows persisted by
     # `scipy_bridge.py pagerank-personalized --apply` / `--all-ppr-top50`.
     # (ppr_results_table §C: those rows moved to ppr_results; this entry
@@ -3633,8 +3637,8 @@ def api_graph_metrics(metric: str):  # noqa: C901
 
     All-SQLite (no DuckDB needed) — graph_analytics is refreshed by
     `make recompute-graph` (dyadic) and `make recompute-hyper` (HGX
-    ho_pagerank/s_betweenness/s_closeness/hypermmsbm_community), not by
-    the DuckDB cache rebuild.
+    ho_pagerank/s_betweenness/s_closeness/hypermmsbm_community +
+    core_periphery), not by the DuckDB cache rebuild.
 
     Path param: metric (one of the allowlist below; 400 otherwise).
     Query params:

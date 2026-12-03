@@ -5,11 +5,13 @@ degenerate store, and their `--apply` write path (via
 algorithms.write_analytics) must be pinned: rows appear, re-runs are
 idempotent, `computed_at` is never restamped (zero-churn doctrine #147).
 Skip paths cover absent tables (fresh DBs), an empty store, and a
-guard-exhausted store (the maint-chain fixture shape).
+guard-exhausted store (the maint-chain fixture shape). The core-periphery
+lane (hyper_core_periphery_port S2) carries the same pins.
 """
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import sys
 from pathlib import Path
@@ -23,6 +25,7 @@ from helpers.graph import algorithms as alg  # noqa: E402
 from helpers.graph import hyper_arrow as ha  # noqa: E402
 from helpers.graph import hyper_centralities as hcen  # noqa: E402
 from helpers.graph import hyper_communities as hcom  # noqa: E402
+from helpers.graph import hyper_core_periphery as hcp  # noqa: E402
 from helpers.maintenance.migrate_to_graph_edges import (  # noqa: E402
     ENTITIES_DDL,
     GRAPH_ANALYTICS_DDL,
@@ -223,3 +226,108 @@ class TestApplyWritePath:
         conn.close()
         assert len(rows) == n
         assert stamps == [("2000-01-01 00:00:00",)]  # upsert never restamps
+
+
+# --- core-periphery lane (hyper_core_periphery_port S2) ----------------------
+#
+# The ported lane (helpers/graph/hyper_core_periphery.py, repo-native fit in
+# core_periphery_mle) is a maint-full TIER2 step like the two above — same
+# never-block precheck, same write_analytics path, same pins.
+
+
+class TestCorePeripheryLane:
+    def test_absent_tables_skip(self, tmp_path, monkeypatch, capsys):
+        db = tmp_path / "hcp_no_store.db"
+        _build_db(db, with_store=False)
+        _redirect(monkeypatch, db)
+        assert hcp._cli([]) == 0
+        assert "skipping" in capsys.readouterr().out
+
+    def test_missing_db_file_skips(self, tmp_path, monkeypatch):
+        _redirect(monkeypatch, tmp_path / "hcp_never_created.db")
+        assert hcp._cli([]) == 0
+
+    def test_empty_store_skips(self, tmp_path, monkeypatch, capsys):
+        db = tmp_path / "hcp_empty.db"
+        _build_db(db, with_store=True, edges=[])
+        _redirect(monkeypatch, db)
+        assert hcp._cli([]) == 0
+        assert "skipping" in capsys.readouterr().out
+
+    def test_guard_exhausted_skips(self, tmp_path, monkeypatch, capsys):
+        # singleton-only store: the probe passes but the degeneracy guard
+        # drops everything — the maint chain must not die
+        db = tmp_path / "hcp_singleton.db"
+        _build_db(db, edges=[("sector", "Lonely", ["Alpha"])])
+        _redirect(monkeypatch, db)
+        assert hcp._cli([]) == 0
+        assert "degeneracy guard" in capsys.readouterr().out
+
+    def test_dry_run_reports_and_writes_nothing(self, tmp_path, monkeypatch, capsys):
+        db = tmp_path / "hcp_dry.db"
+        _build_db(db)
+        _redirect(monkeypatch, db)
+        assert hcp._cli(["--n-iter", "50"]) == 0
+        out = capsys.readouterr().out
+        assert "fit: 4 nodes" in out
+        assert "top-10 coreness:" in out
+        assert "DRY-RUN" in out
+        conn = sqlite3.connect(db)
+        assert conn.execute("SELECT COUNT(*) FROM graph_analytics").fetchone()[0] == 0
+        conn.close()
+
+    def test_apply_writes_idempotent_no_restamp(self, tmp_path, monkeypatch):
+        db = tmp_path / "hcp_apply.db"
+        _build_db(db)
+        _redirect(monkeypatch, db)
+
+        assert hcp._cli(["--apply"]) == 0  # lane defaults: seed 42, n_iter 1000
+        conn = sqlite3.connect(db)
+        rows = conn.execute(
+            "SELECT entity_name, value FROM graph_analytics "
+            "WHERE metric = 'core_periphery' ORDER BY entity_name"
+        ).fetchall()
+        # sentinel stamp: a re-run must converge value WITHOUT touching it
+        conn.execute(
+            "UPDATE graph_analytics SET computed_at = '2000-01-01 00:00:00' "
+            "WHERE metric = 'core_periphery'"
+        )
+        conn.commit()
+        conn.close()
+
+        assert sorted(name for name, _ in rows) == sorted(CO)  # every company in the store
+        payloads = [json.loads(value) for _, value in rows]
+        assert all(0.0 <= p["value"] <= 1.0 for p in payloads)
+        assert max(p["value"] for p in payloads) == pytest.approx(1.0)
+        assert {p["seed"] for p in payloads} == {42}
+        assert {p["n_iter"] for p in payloads} == {1000}
+
+        assert hcp._cli(["--apply"]) == 0  # idempotent re-run
+        conn = sqlite3.connect(db)
+        rows2 = conn.execute(
+            "SELECT entity_name, value FROM graph_analytics "
+            "WHERE metric = 'core_periphery' ORDER BY entity_name"
+        ).fetchall()
+        stamps = conn.execute(
+            "SELECT DISTINCT computed_at FROM graph_analytics WHERE metric = 'core_periphery'"
+        ).fetchall()
+        conn.close()
+        assert rows2 == rows  # seeded fit: values identical
+        assert stamps == [("2000-01-01 00:00:00",)]  # upsert never restamps
+
+    def test_cli_flags_reach_the_payload(self, tmp_path, monkeypatch):
+        db = tmp_path / "hcp_flags.db"
+        _build_db(db)
+        _redirect(monkeypatch, db)
+        assert hcp._cli(["--apply", "--seed", "7", "--n-iter", "25", "--greedy-start"]) == 0
+        conn = sqlite3.connect(db)
+        payloads = [
+            json.loads(value)
+            for (value,) in conn.execute(
+                "SELECT value FROM graph_analytics WHERE metric = 'core_periphery'"
+            )
+        ]
+        conn.close()
+        assert len(payloads) == 4
+        assert {p["seed"] for p in payloads} == {7}
+        assert {p["n_iter"] for p in payloads} == {25}

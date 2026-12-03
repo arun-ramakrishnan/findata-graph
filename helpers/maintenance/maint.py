@@ -665,6 +665,14 @@ TIER2_STEPS: list[tuple[str, list[str]]] = [
         "hyper-centralities (ho/s lanes → graph_analytics)",
         [sys.executable, "helpers/graph/hyper_centralities.py", "--apply"],
     ),
+    # hyper_core_periphery_port S2 (2026-12-03): repo-native core-periphery
+    # MLE (≈21 s at the lane default n_iter=1000 on the live store, vs ≈465 s
+    # extrapolated for the upstream fit it replaced). Seeded fit → warm
+    # cycles converge byte-stable values; same never-block precheck.
+    (
+        "hyper-core-periphery (core-periphery MLE → graph_analytics)",
+        [sys.executable, "helpers/graph/hyper_core_periphery.py", "--apply"],
+    ),
     # Full-corpus validation backstop (dirty_gated_corpus_validation §5,
     # default-flipped 2026-09-21): the qa gate is dirty-gated by default,
     # so a break in a clean file would otherwise surface nowhere
