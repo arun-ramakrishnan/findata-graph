@@ -723,6 +723,89 @@ def hyper_structure_lines(conn, top_k: int = 5) -> list[str]:
     return lines
 
 
+def hyper_coreness_lines(conn, top_k: int = 5) -> list[str]:
+    """Hypergraph (k,k)-core over the incidence store.
+
+    The hypergraph core is the joint peel on the bipartite incidence
+    graph: a node stays while it is incident to >= k live hyperedges,
+    and a hyperedge stays while it has >= k live members. Both sides share
+    ONE level k, so the result is the (k,k)-core hierarchy: a node's
+    coreness k means it survives in a region where every node there has
+    >= k hyperedges AND every hyperedge there has >= k members. This is
+    the standard hypergraph k-core and reduces to the dyadic k-core on
+    2-uniform edges (then a hyperedge of 2 members counts as one neighbour
+    per endpoint, exactly a graph edge).
+
+    Computed with a two-sided bucket sweep (min of the two live degrees),
+    ~O(|incidences| log). Pure function of ``conn``; returns [] when the
+    incidence store is absent.
+    """
+    have = conn.execute(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table'"
+        " AND name IN ('hyper_edges','hyper_incidences')"
+    ).fetchone()[0]
+    if have != 2:
+        return []
+
+    import heapq
+
+    try:
+        inc_rows = conn.execute("SELECT edge_id, entity_name FROM hyper_incidences").fetchall()
+    except Exception:  # noqa: BLE001  # bare name unresolved -> the fin schema
+        inc_rows = conn.execute("SELECT edge_id, entity_name FROM fin.hyper_incidences").fetchall()
+    by_edge: dict = {}
+    node_edges: dict = {}
+    for e, n in inc_rows:
+        by_edge.setdefault(e, set()).add(n)
+        node_edges.setdefault(n, set()).add(e)
+    if not by_edge:
+        return ["  hyper-coreness: (empty incidence store)"]
+
+    size = {e: len(ns) for e, ns in by_edge.items()}
+    ndeg = {n: len(es) for n, es in node_edges.items()}
+    alive_e = set(size)
+    alive_n = set(ndeg)
+    heap = [(size[e], 0, e) for e in alive_e] + [(ndeg[n], 1, n) for n in alive_n]
+    heapq.heapify(heap)
+    core_n: dict = {}
+    core_e: dict = {}
+    k = 0
+    while heap:
+        d, kind, x = heapq.heappop(heap)
+        if kind == 0:
+            if x not in alive_e or d != size[x]:
+                continue
+            alive_e.discard(x)
+            k = max(k, d)
+            core_e[x] = k
+            for n in by_edge[x]:
+                if n in alive_n:
+                    ndeg[n] -= 1
+                    heapq.heappush(heap, (ndeg[n], 1, n))
+        else:
+            if x not in alive_n or d != ndeg[x]:
+                continue
+            alive_n.discard(x)
+            k = max(k, d)
+            core_n[x] = k
+            for e in node_edges[x]:
+                if e in alive_e:
+                    size[e] -= 1
+                    heapq.heappush(heap, (size[e], 0, e))
+
+    dist: dict = {}
+    for c in core_n.values():
+        dist[c] = dist.get(c, 0) + 1
+    profile = " ".join(f"k{kk}:{dist[kk]}" for kk in sorted(dist) if kk > 1)
+    top = sorted(core_n.items(), key=lambda x: (-x[1], x[0]))[:top_k]
+    return [
+        f"  hyper-coreness (k,k-core): max_k={k} over {len(core_n)} nodes"
+        f" / {len(core_e)} hyperedges",
+        f"    distribution (k>1): {profile or '—'}",
+        "    top: " + ", ".join(f"{n} ({c})" for n, c in top),
+    ]
+
+
 def _print_mst_backbone() -> None:
     """MST/MSF backbone (mst_backbone_wiring S1): whole-graph minimum
     spanning forest over the lane's projection. Advisory — never fails
@@ -1028,6 +1111,52 @@ def _print_distributions(gs: dict) -> None:
     for m in gs["market_cap_distribution"]:
         print(f"  {m['tier']:15} {m['n']}")
 
+    _print_edge_weight_shape()
+
+
+def _print_edge_weight_shape() -> None:
+    """Robust per-family weight shape (advisory).
+
+    Edge weight is 1.0 for most families but carries real magnitudes for a
+    few (invested_in stakes up to 100, cited_in quote counts, competes_with
+    similarity). A min/mean/max summary is exactly what one outlier
+    distorts, so report median, MAD, skewness and kurtosis per family.
+    Values live in this DuckDB build's aggregate set but were unused in the
+    repo before this section.
+    """
+    print(_hr("Edge weight shape by family (robust aggregates)", "-"))
+    try:
+        from helpers.graph.query import connect
+
+        _con = connect(read_only=True)
+        try:
+            _sql = """
+                SELECT edge_type, COUNT(*) AS n,
+                       median(weight) AS med, mad(weight) AS mad,
+                       skewness(weight) AS skew, kurtosis(weight) AS kurt,
+                       MIN(weight) AS lo, MAX(weight) AS hi
+                FROM {tbl}
+                GROUP BY 1 HAVING COUNT(DISTINCT weight) > 1
+                ORDER BY 2 DESC
+            """
+            try:
+                _rows = _con.execute(_sql.format(tbl="graph_edges")).fetchall()
+            except Exception:  # noqa: BLE001  # bare name unresolved -> fin schema
+                _rows = _con.execute(_sql.format(tbl="fin.graph_edges")).fetchall()
+        finally:
+            _con.close()
+    except Exception as e:  # noqa: BLE001  # advisory section; never fail stats
+        print(f"  (unavailable: {type(e).__name__}: {str(e)[:120]})")
+        return
+    if not _rows:
+        print("  (all families uniform weight)")
+        return
+    for et, n, med, mad, skew, kurt, lo, hi in _rows:
+        print(
+            f"  {et:16} n={n:6}  median={med:.3g}  MAD={mad:.3g}  "
+            f"skew={skew:+.2f}  kurt={kurt:.1f}  range=[{lo:g}, {hi:g}]"
+        )
+
 
 def _print_country_census() -> None:
     """Print country listing census from DuckDB (best-effort)."""
@@ -1164,6 +1293,8 @@ def print_stats(exact_chains: bool = False) -> int:
     _hconn = connect(read_only=True)  # print_stats readers: see hygiene pin above
     try:
         for _line in hyper_structure_lines(_hconn):
+            print(_line)
+        for _line in hyper_coreness_lines(_hconn):
             print(_line)
     except Exception as e:  # noqa: BLE001  # advisory section; never fail stats
         print(f"  (unavailable: {type(e).__name__}: {str(e)[:120]})")

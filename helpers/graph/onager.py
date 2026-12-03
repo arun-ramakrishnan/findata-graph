@@ -704,6 +704,7 @@ def onager_pagerank(
     edges: list[tuple[int, int, float]] | None = None,
     weighted: bool = True,
     as_of: str | None = None,
+    weight_transform: str = "identity",
 ) -> dict[Any, float]:
     """PageRank -> name->score or int->score.
 
@@ -717,7 +718,23 @@ def onager_pagerank(
     ``pagerank_weighted`` consumes them. Verified 2026-09-22: onager's
     pagerank IS weight-sensitive (9:1 weighted star -> 0.371 vs 0.075
     leaf scores), contrary to the pre-S2 census note.
+
+    ``weight_transform`` (identity/log1p/minmax/rank) reshapes carried
+    weights before ranking. The extension path cannot apply it inside
+    the CTR, so a non-identity transform routes through the igraph
+    fallback twin (same projection, same contract).
     """
+    if weight_transform != "identity":
+        from helpers.graph import graph_fallbacks as _fb
+
+        return _fb.onager_pagerank(
+            con,
+            edge_types=edge_types,
+            edges=edges,
+            weighted=weighted,
+            as_of=as_of,
+            weight_transform=weight_transform,
+        )
     con, owns = _prepare(con)
     try:
         if edges is None:

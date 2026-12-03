@@ -824,7 +824,7 @@ def _run_pagerank(con, *, edges, edge_label, vertex_label, as_of=None, **_) -> d
 
 
 def _run_pagerank_weighted(
-    con, *, edges, edge_label, vertex_label, as_of=None, **_
+    con, *, edges, edge_label, vertex_label, as_of=None, weight_transform="log1p", **_
 ) -> dict[str, Any]:
     """pagerank_graph_enhancements S2: weighted variant over the same
     projection — consumes carried edge weights (cited_in n_quotes+1,
@@ -832,13 +832,21 @@ def _run_pagerank_weighted(
 
     ``as_of`` (S3): restricts the projection to edges valid at that date
     (NULL valid_from counts as always-valid; valid_to must be after D).
+
+    ``weight_transform`` defaults to log1p (see
+    ``algorithm_wrappers.pagerank_weighted`` for the trial rationale);
+    pass identity for the pre-2026-12-03 ranking.
     """
     if edges is not None:
-        return onager_pagerank(con, edges=edges, weighted=True)
+        return onager_pagerank(con, edges=edges, weighted=True, weight_transform=weight_transform)
     return {
         n: s
         for n, s in _graph_pagerank_weighted(
-            con, edge_label=edge_label, vertex_label=vertex_label, as_of=as_of
+            con,
+            edge_label=edge_label,
+            vertex_label=vertex_label,
+            as_of=as_of,
+            weight_transform=weight_transform,
         )
     }
 
@@ -1177,6 +1185,7 @@ def compute(
     top_k: int | None = None,
     approximate: bool | None = None,
     as_of: str | None = None,
+    weight_transform: str | None = None,
     db_path: str | Path | None = None,
     seed: str | None = None,
     alpha: float | None = None,
@@ -1222,6 +1231,11 @@ def compute(
         handler = _METRIC_DISPATCH.get(metric)
         if handler is None:
             raise ValueError(f"unknown metric: {metric!r}")
+        if metric == "pagerank_weighted" and weight_transform is None:
+            # The wrapper's documented default is log1p; compute()'s own
+            # default is None so explicit "identity" is honoured and every
+            # OTHER metric is unchanged.
+            weight_transform = "log1p"
         return handler(
             con,
             edges=edges,
@@ -1230,6 +1244,7 @@ def compute(
             top_k=top_k,
             approximate=approximate,
             as_of=as_of,
+            weight_transform=weight_transform or "identity",
             db_path=db_path,
             seed=seed,
             alpha=alpha,
@@ -1633,6 +1648,13 @@ def _cli(argv: list[str] | None = None) -> int:  # noqa: C901
         "applies to pagerank / pagerank-weighted.",
     )
     p.add_argument(
+        "--weight-transform",
+        choices=["identity", "log1p", "minmax", "rank"],
+        default="log1p",
+        help="Weighted-PageRank weight reshape (default: log1p). identity "
+        "reproduces the pre-trial ranking; minmax/rank force equal edge say.",
+    )
+    p.add_argument(
         "--jobs",
         type=int,
         default=1,
@@ -2033,6 +2055,7 @@ def _cli(argv: list[str] | None = None) -> int:  # noqa: C901
                             edge_label=pr_label,
                             top_k=args.top,
                             as_of=as_of,
+                            weight_transform=args.weight_transform,
                             seed=args.seed if cmd == "pagerank-personalized" else None,
                             alpha=args.alpha if cmd == "pagerank-personalized" else None,
                             sector_scope=(

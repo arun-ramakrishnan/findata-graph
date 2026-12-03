@@ -248,6 +248,69 @@ class TestSidecarMaterialisation:
         assert model == "embeddinggemma-2-q8_512"
 
 
+class TestProbeHermeticity:
+    """A temp cache's no-db_path probe must never read the production store.
+
+    ``_probe_note_embed_state(duckdb_path, None)`` falls back to
+    ``DB_PATH`` when no colocated source exists, so a fixture cache could
+    compare its own stamps against live dims/model (qa 5023's
+    note-embedding cluster flapped exactly this way). The autouse
+    ``_note_embed_probe_to_fixture`` redirect in conftest closes it.
+    """
+
+    def test_probe_never_reads_production_source(self, tmp_path, monkeypatch):
+        """With no colocated source, the probe must not fall back to the
+        live store and turn a sourceless cache warm."""
+        import json
+        import sqlite3
+
+        import helpers.graph.query as gq
+        from helpers.maintenance.rebuild_note_search import NOTE_SEARCH_DDL
+
+        db_path = _make_db(tmp_path)
+        # One embedded note row so the build stamps note_embed_dims and the
+        # _is_warm drift check actually runs the probe.
+        sc = sqlite3.connect(str(db_path))
+        sc.execute(NOTE_SEARCH_DDL)
+        sc.execute(
+            "INSERT INTO note_search (doc_type, file_path, title, sector, content, embedding) "
+            "VALUES ('company', 'findata/Companies/Banking/Hdfc_Bank.md', 'HDFC Bank', "
+            "'', 'body', ?)",
+            (json.dumps([1.0, 0.0, 0.0, 0.0]),),
+        )
+        sc.commit()
+        sc.close()
+        duckdb_path = db_path.with_suffix(".duckdb")
+        con = connect(db_path=db_path, fresh=True)
+        con.close()
+        assert _is_warm(duckdb_path, db_path) is True
+
+        # A "production" store whose dims MATCH the fixture stamp.
+        # Pre-redirect the probe reads it, agrees, and calls the cache warm;
+        # post-redirect there is no source at all, so it must read cold.
+        # Under a ``memory/`` dir so it looks production-shaped: the redirect
+        # keeps the real call only for caches beside a production store.
+        (tmp_path / "memory").mkdir()
+        prod = tmp_path / "memory" / "prod_research.db"
+        sc = sqlite3.connect(str(prod))
+        sc.execute("CREATE TABLE db_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        sc.execute("CREATE TABLE note_search (embedding TEXT)")
+        sc.execute("INSERT INTO note_search VALUES ('[0.0, 0.0, 0.0, 0.0]')")
+        sc.commit()
+        sc.close()
+
+        # Move the fixture source away so the probe's colocated guess misses
+        # and only the production fallback is left.
+        away = db_path.with_suffix(".db.away")
+        db_path.rename(away)
+        monkeypatch.setattr(gq, "DB_PATH", prod)
+        try:
+            assert gq._probe_note_embed_state(duckdb_path) == (None, None)
+            assert _is_warm(duckdb_path) is False
+        finally:
+            away.rename(db_path)
+
+
 class TestSimilarNotesSidecar:
     def test_self_excluded_and_ranked(self, sidecar_con):
         con, _ = sidecar_con

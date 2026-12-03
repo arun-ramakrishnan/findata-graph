@@ -181,7 +181,7 @@ line (bridge count) only if the mode lands clean.
 | T3 `min_weight_full_bipartite_matching` | fuller invested_in edge type or per-sector full coverage | 277×84, Hall collision (82/84) unchanged |
 | P2.2 incremental DuckDB materialization | mirror leg busts perf budget or grows >10× | 2.6–3.7 s, fine |
 | Security Phase 4 (deploy-time) | the app deploys | not deployed |
-| Mojo disposition | operator ruling on freeze-vs-retire | freeze recommended, pending |
+| Mojo disposition | operator ruling on freeze-vs-retire | **FROZEN 2026-12-03 (operator ruling)** — bench-side only, no new ports; reopen only on an explicit operator call |
 | U5 SQL-native motif census (S5; row added 2026-10-31 post-archival audit — S5 items had no trigger) | a hypergraph-structure consumer appears (e.g. the MMSBM block-disagreement row above) — run the census first; one GROUP BY over `hyper_incidences`, 100% incidence coverage | **MEASURED + REJECTED 2026-11-20** at 50.2–100% visibility: 1,258,775 distinct 3-node motifs, 17.0% cross-edge multiplicity ≥2; edition's 77.1% is period-panel duplication, partition families (industry/sub_sector/sector) are definitional zeros (`harvest_promotions_and_census_writeup.md` §2.1–2.4). Clique-expansion reopen half FIRED 2026-11-30, also no signal (`hgx_unlock_shelf_probe.md` Lane 1). Remaining trigger = a consumer needing motif/overlap QA on a **deduplicated** panel — not another census |
 | U6 `index` community fit (S5; row added 2026-10-31 post-archival audit — S5 items had no trigger) | a consumer asks for index-community QA — protocol pre-designed (hgx_over_dyads §2.3) | EM collapse at k=12/16 already measured (modularity 0.0000, hgx_over_dyads), so a run is confirmatory, not exploratory |
 

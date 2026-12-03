@@ -9,6 +9,8 @@ from compression import zstd  # stdlib PEP 784
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from helpers.maintenance.snapshot_db import create_snapshot, verify_snapshot
 
 
@@ -333,6 +335,33 @@ def test_parquet_nullable_int_roundtrips_as_int64(tmp_path):
     got = rconn.execute("SELECT id, typeof(k) FROM kints ORDER BY id").fetchall()
     rconn.close()
     assert got == [(1, "integer"), (2, "null"), (3, "integer")]
+
+
+def test_restore_refuses_bracket_escape_column(tmp_path):
+    """SNAP-1 twin (SQLite restore): a parquet column name carrying a
+    bracket escape must be refused by the column whitelist before any SQL
+    is built.
+
+    Probe result (2026-12-03, sqlite 3.50.4 / py 3.14): even a crafted
+    `]`-containing name cannot execute injected SQL through the restore
+    INSERT, because sqlite3.executemany rejects multi-statement strings
+    ("You can only execute one statement at a time") and the injected tail
+    stays inside the statement's tail comment. The guard is still the
+    whitelist: `bad_cols` refuses anything not a plain identifier that is a
+    real schema column, so restore fails loudly instead of depending on
+    the driver's parser.
+    """
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from helpers.maintenance.snapshot_db import restore_sqlite_from_parquet
+
+    src = tmp_path / "parquet" / "sqlite"
+    src.mkdir(parents=True)
+    (tmp_path / "parquet" / "_schema.sqlite.sql").write_text("CREATE TABLE t (a TEXT);")
+    pq.write_table(pa.table({"a]) SELECT 1; DROP TABLE t; --": ["x"]}), src / "t.parquet")
+
+    with pytest.raises(ValueError, match="UNEXPECTED SNAPSHOT COLUMN"):
+        restore_sqlite_from_parquet(src, tmp_path / "restored.db", _logger())
 
 
 def test_parquet_nan_and_null_double_restore_null(tmp_path):

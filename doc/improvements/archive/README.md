@@ -130,6 +130,12 @@ commit, referenced by nothing). Entry numbers point at
 
 ## graph/ — Graph layer — algorithms, DuckPGQ retirement, Onager, knowledge-model design
 
+- [`rust_kernel_trials_motif_null_and_shingles.md`](graph/rust_kernel_trials_motif_null_and_shingles.md) —
+  Rust abi3 entrants for the motif configuration-null census and windowed-shingle
+  affinity (Rust default, Mojo automatic backup, Python oracle last; exact parity
+  on the shared deal stream) plus the hypergraph (k,k)-core / robust weight-shape
+  stats sections and the weighted-PageRank `--weight-transform` option (log1p
+  default); executed 2026-12-03 (#596)
 - [`graph_traversal_test_lanes.md`](graph/graph_traversal_test_lanes.md) —
   SCC acyclicity pin `cyclic_components` for the advisory lane (11–18 s → 0.10 s),
   §5 unmet-trigger sweep (nothing fired); executed 2026-11-30 (#584)

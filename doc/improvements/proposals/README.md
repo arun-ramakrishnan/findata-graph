@@ -38,7 +38,7 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
-*(none)*
+- *(none)*
 
 ## Archived proposals
 

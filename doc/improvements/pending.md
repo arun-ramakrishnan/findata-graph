@@ -81,6 +81,10 @@ Open items below keep their revisit triggers inline; executed work is compressed
   RSS** (three lane-served metrics skipped per ROUTING; vs the 59.17 →
   93.28 s five-real-run creep that motivated the watch item). Watch item
   closed; maint chain itself remains operator-owned.
+  **CLOSED 2026-12-03 (operator go)** — the 2026-11-29 re-time (17.05 s
+  wall vs the 59–93 s creep) is the closing measurement; the compiled
+  BFS kernel lever already fired (#572), so nothing further is owed on
+  this item.
 
 - **Parquet snapshot leg does not read the DuckDB research store — DONE
   2026-11-21** (multi-slice proposal `parquet_snapshot_duckdb_reader`,
@@ -91,6 +95,13 @@ Open items below keep their revisit triggers inline; executed work is compressed
   freeze-or-build call resolved to BUILD (completed.md #552), so the
   frozen sqlite store was deleted and the axis now reads DuckDB
   exclusively.
+
+- **Graph deferred register (P2.2 / P3.2 / P3.3) — PARKED 2026-12-03
+  (operator call)**: `archive/graph/graph_pending.md` stays as-is. P2.2's
+  row-level incremental diff is closed on the 2026-10-01 measurement (the
+  profitable parts shipped in #347); P3.2 waits on a TEMP B-tree spill at
+  10k+ tags (none observed); P3.3 shipped (#421). Reopen only on a
+  measured wall, not on the 5 s ladder line.
 
 - **DuckDB rebuild deferred candidates — CLOSED 2026-11-23 (all three
   shipped; was: OPEN)** (from

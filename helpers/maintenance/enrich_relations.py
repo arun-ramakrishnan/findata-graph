@@ -1020,7 +1020,10 @@ def build_semantic_peer_edges(  # noqa
         if qids.get(a) and qids.get(a) == qids.get(b):
             suppressed += 1
             continue
-        edges.append((a, b, 0.5, source_ref, props))
+        # Weight = the pair's cosine (already in props): the peer strength
+        # is exactly the embedding similarity, not a flat constant. Falls
+        # back to 0.5 only if a props dict somehow lacks the key.
+        edges.append((a, b, float(props.get("cosine", 0.5)), source_ref, props))
     try:
         dcon.close()  # type: ignore[attr-defined]
     except Exception as e:

@@ -35,8 +35,13 @@ _SIGNATURES = {
         {"edge_label": "Economic", "vertex_label": "Entity", "as_of": None},
     ),
     "pagerank_weighted": (
-        ("con", "edge_label", "vertex_label", "as_of"),
-        {"edge_label": "Economic", "vertex_label": "Entity", "as_of": None},
+        ("con", "edge_label", "vertex_label", "as_of", "weight_transform"),
+        {
+            "edge_label": "Economic",
+            "vertex_label": "Entity",
+            "as_of": None,
+            "weight_transform": "log1p",
+        },
     ),
     "weakly_connected_components": (
         ("con", "edge_label", "vertex_label"),

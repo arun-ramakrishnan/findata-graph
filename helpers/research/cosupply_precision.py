@@ -91,10 +91,18 @@ def _alias_map() -> dict[str, str]:
     return fold_registry()
 
 
-def _parse(ts: str) -> datetime:
+def _parse(ts: str | datetime) -> datetime:
     """Parse staging (``YYYY-MM-DD HH:MM:SS``) and freeze (ISO ``...Z``)
     stamps onto one clock — string comparison mis-orders the ``T`` vs
-    space separators, so the as-of guard parses instead."""
+    space separators, so the as-of guard parses instead.
+
+    DuckDB returns ``created_at`` as a TIMESTAMP (a ``datetime``), while
+    sqlite/the freeze stamp are strings; both shapes land here (doc/local
+    sweep 2026-12-03: the prereg scorer crashed on the datetime form)."""
+    if isinstance(ts, datetime):
+        return (
+            ts.replace(tzinfo=None) if ts.tzinfo is None else ts.astimezone().replace(tzinfo=None)
+        )
     return datetime.fromisoformat(ts.strip().replace(" ", "T").replace("Z", "+00:00")).replace(
         tzinfo=None
     )

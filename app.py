@@ -6,6 +6,7 @@ from collections import OrderedDict
 import time
 import typing
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import TYPE_CHECKING, Any
 
 import yaml
@@ -3964,6 +3965,25 @@ def api_graph_personalized_pagerank():
     )
 
 
+def _is_same_origin_request() -> bool:
+    """Reject cross-site browser requests to write endpoints (CSRF).
+
+    The refresh POST needs no preflight (simple request), so any page open
+    in the operator's browser could rebuild the graph cache at
+    127.0.0.1:5200. A browser sends Origin (or Referer) on cross-site
+    POSTs; non-browser callers (curl, make, the CLI) send neither and are
+    allowed. Same-origin means the Origin host[:port] equals the Host
+    header the request arrived on.
+    """
+    origin = request.headers.get("Origin")
+    if origin is None:
+        referer = request.headers.get("Referer")
+        origin = urlsplit(referer).scheme + "://" + urlsplit(referer).netloc if referer else None
+    if origin is None:
+        return True
+    return urlsplit(origin).netloc == request.host
+
+
 @app.route("/api/graph/refresh", methods=["POST"])
 def api_graph_refresh():
     """Rebuild the disk-based DuckDB cache and reset the long-lived connection.
@@ -3990,6 +4010,8 @@ def api_graph_refresh():
     ``make stamp-centrality`` lane runs. (This is what keeps refresh
     fast: the BFS-family stamp costs minutes at the 56k-edge scale.)
     """
+    if not _is_same_origin_request():
+        return jsonify({"status": "error", "message": "cross-origin request refused"}), 403
     _reset_graph_connection()
     try:
         from helpers.graph.query import rebuild

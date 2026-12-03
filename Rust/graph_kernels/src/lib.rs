@@ -1250,6 +1250,245 @@ fn hop_hist_sources<'py>(
     ))
 }
 
+/// Per-order `(mean, population std)` of the cross-edge pair census over
+/// `reps` pre-dealt replicates, as a flat `f64[2 * n_orders]`:
+/// `[mean_0, std_0, mean_1, std_1, ...]` in the caller's order sequence.
+///
+/// Contract mirrors `helpers/graph/hyper_motifs.py::configuration_null`'s
+/// census half exactly: each replicate is a postings list
+/// (`offsets[e]..offsets[e+1]` = the edge ids incident to node `e`);
+/// every unordered edge pair sharing a member accumulates +1; a pair with
+/// total shared >= k counts toward order k. The RNG/deal stays in Python
+/// (the shared-stream parity contract) — this kernel only counts, so its
+/// output is bit-identical to the oracle's `pairs_ge_k` per replicate.
+///
+/// std is POPULATION std (ddof=0), matching `np.array(vals).std()`.
+#[pyfunction]
+fn motif_null_census<'py>(
+    py: Python<'py>,
+    offsets: PyReadonlyArray1<'py, i32>,
+    postings: PyReadonlyArray1<'py, i32>,
+    rep_offsets: PyReadonlyArray1<'py, i32>,
+    orders: PyReadonlyArray1<'py, i32>,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    let offs: &[i32] = offsets.as_slice()?;
+    let post: &[i32] = postings.as_slice()?;
+    let reps: &[i32] = rep_offsets.as_slice()?;
+    let ords: &[i32] = orders.as_slice()?;
+    if offs.is_empty() {
+        return Err(PyValueError::new_err(
+            "offsets must carry at least one terminator",
+        ));
+    }
+    if offs.windows(2).any(|w| w[0] > w[1]) {
+        return Err(PyValueError::new_err("offsets must be non-decreasing"));
+    }
+    if *offs.last().unwrap() as usize != post.len() {
+        return Err(PyValueError::new_err(
+            "offsets[-1] must equal len(postings)",
+        ));
+    }
+    if reps.len() < 2 {
+        return Err(PyValueError::new_err(
+            "rep_offsets needs [start, end] at minimum",
+        ));
+    }
+    if reps.windows(2).any(|w| w[0] > w[1]) {
+        return Err(PyValueError::new_err("rep_offsets must be non-decreasing"));
+    }
+    if ords.iter().any(|&k| k < 1) {
+        return Err(PyValueError::new_err("orders must be >= 1"));
+    }
+    let max_k = ords.iter().copied().max().unwrap_or(1) as usize;
+    let counts = py.detach(|| motif_null_counts(offs, post, reps, max_k));
+    let n_reps = reps.len() - 1;
+    let mut out = Vec::with_capacity(2 * ords.len());
+    for &k in ords {
+        let k = k as usize;
+        let vals: Vec<f64> = counts.iter().map(|row| row[k - 1] as f64).collect();
+        let mean = vals.iter().sum::<f64>() / n_reps.max(1) as f64;
+        let var = vals.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / n_reps.max(1) as f64;
+        out.push(mean);
+        out.push(var.sqrt());
+    }
+    Ok(PyArray1::from_owned_array(py, ndarray::Array1::from(out)))
+}
+
+/// Per-replicate per-order `pairs_ge_k` counts: `counts[rep][k-1]`
+/// (`max_k` entries per row; the caller passes the largest requested
+/// order, so any order is exact, not a capped tail bucket).
+pub fn motif_null_counts(offs: &[i32], post: &[i32], reps: &[i32], max_k: usize) -> Vec<Vec<u32>> {
+    let max_k = max_k.max(1);
+    let mut out = Vec::with_capacity(reps.len() - 1);
+    for w in reps.windows(2) {
+        let (lo, hi) = (w[0] as usize, w[1] as usize);
+        // pair shared-count map: key = (min_e, max_e) packed u64.
+        let mut shared: std::collections::HashMap<u64, u32> = std::collections::HashMap::new();
+        for node in lo..hi {
+            let a = offs[node] as usize;
+            let b = offs[node + 1] as usize;
+            for i in a..b {
+                for j in (i + 1)..b {
+                    let (x, y) = (post[i] as u32, post[j] as u32);
+                    let key = if x < y {
+                        ((x as u64) << 32) | y as u64
+                    } else {
+                        ((y as u64) << 32) | x as u64
+                    };
+                    *shared.entry(key).or_insert(0) += 1;
+                }
+            }
+        }
+        // hist[c] = pairs sharing exactly c members (c capped at max_k;
+        // a pair sharing more than max_k still counts for every order).
+        let mut hist = vec![0u32; max_k + 1];
+        for &c in shared.values() {
+            hist[(c as usize).min(max_k)] += 1;
+        }
+        // pairs_ge_k = sum of hist[c] for c >= k (k <= max_k).
+        let mut row = vec![0u32; max_k];
+        for k in 1..=max_k {
+            row[k - 1] = hist[k..].iter().sum();
+        }
+        out.push(row);
+    }
+    out
+}
+
+/// Windowed-shingle local affinity over aligned windows: for each pair of
+/// documents `(a, b)` returns `(max_num, max_den, mean_num, mean_den)` as
+/// EXACT reduced rationals, flattened row-major
+/// `u64[4 * n_pairs]`.
+///
+/// Contract mirrors `Mojo/bench/mojo_window_shingles.py` (the golden
+/// oracle) exactly: tokens are (already lowercased and) split into
+/// contiguous windows of `width` (final window clamped); a window's
+/// token multiset is deduped; window Jaccard is `shared / union` over
+/// unique tokens (empty union = 0/1); aligned pairs are the first
+/// `min(count_a, count_b)` windows. `max` is the max Jaccard, `mean`
+/// the mean, both reduced by gcd.
+///
+/// `tok_offsets`/`tokens` carry the per-doc token arrays (doc d is
+/// `tokens[tok_offsets[d]..tok_offsets[d+1]]` as INTEGER token ids, so
+/// callers can map strings → ids once); `pairs` lists the `(a, b)`
+/// document ids to score, in output order.
+#[pyfunction]
+fn window_shingle_affinity<'py>(
+    py: Python<'py>,
+    tok_offsets: PyReadonlyArray1<'py, i32>,
+    tokens: PyReadonlyArray1<'py, i32>,
+    pairs: PyReadonlyArray2<'py, i32>,
+    width: i32,
+) -> PyResult<Bound<'py, PyArray1<u64>>> {
+    let offs: &[i32] = tok_offsets.as_slice()?;
+    let toks: &[i32] = tokens.as_slice()?;
+    let pair_view = pairs.as_array();
+    if width < 1 {
+        return Err(PyValueError::new_err("width must be >= 1"));
+    }
+    if offs.is_empty() {
+        return Err(PyValueError::new_err(
+            "tok_offsets must carry at least one terminator",
+        ));
+    }
+    if offs.windows(2).any(|w| w[0] > w[1]) {
+        return Err(PyValueError::new_err("tok_offsets must be non-decreasing"));
+    }
+    if *offs.last().unwrap() as usize != toks.len() {
+        return Err(PyValueError::new_err(
+            "tok_offsets[-1] must equal len(tokens)",
+        ));
+    }
+    if pair_view.ncols() != 2 {
+        return Err(PyValueError::new_err("pairs must be int32[n, 2]"));
+    }
+    let n_docs = offs.len() - 1;
+    let mut flat_pairs: Vec<(usize, usize)> = Vec::with_capacity(pair_view.nrows());
+    for row in pair_view.rows() {
+        let (a, b) = (row[0], row[1]);
+        if a < 0 || b < 0 || a as usize >= n_docs || b as usize >= n_docs {
+            return Err(PyValueError::new_err("pair document id out of range"));
+        }
+        flat_pairs.push((a as usize, b as usize));
+    }
+    let width = width as usize;
+    let out = py.detach(|| shingle_affinity_rows(offs, toks, &flat_pairs, width));
+    Ok(PyArray1::from_owned_array(py, ndarray::Array1::from(out)))
+}
+
+/// One window's deduped token list: unique ids in first-seen order.
+fn unique_window(toks: &[i32], lo: usize, hi: usize) -> Vec<i32> {
+    let mut seen: Vec<i32> = Vec::with_capacity(hi - lo);
+    for &t in &toks[lo..hi] {
+        if !seen.contains(&t) {
+            seen.push(t);
+        }
+    }
+    seen
+}
+
+/// Reduced `(num, den)` of `shared/union` for two windows (0/1 on an
+/// empty union).
+fn window_jaccard(a: &[i32], b: &[i32]) -> (u64, u64) {
+    let shared = a.iter().filter(|t| b.contains(t)).count() as u64;
+    let union = a.len() as u64 + b.len() as u64 - shared;
+    if union == 0 {
+        return (0, 1);
+    }
+    let g = gcd(shared, union);
+    (shared / g, union / g)
+}
+
+fn gcd(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        let t = a % b;
+        a = b;
+        b = t;
+    }
+    a
+}
+
+fn shingle_affinity_rows(
+    offs: &[i32],
+    toks: &[i32],
+    pairs: &[(usize, usize)],
+    width: usize,
+) -> Vec<u64> {
+    let doc = |d: usize| &toks[offs[d] as usize..offs[d + 1] as usize];
+    let mut out = Vec::with_capacity(4 * pairs.len());
+    for &(a, b) in pairs {
+        let (ta, tb) = (doc(a), doc(b));
+        let n_wins = |n: usize| if n == 0 { 0 } else { n.div_ceil(width) };
+        let wins = n_wins(ta.len()).min(n_wins(tb.len()));
+        if wins == 0 {
+            out.extend_from_slice(&[0, 1, 0, 1]);
+            continue;
+        }
+        let mut mx: Option<(u64, u64)> = None;
+        let mut sum = (0u64, 1u64);
+        for w in 0..wins {
+            let (la, ha) = (w * width, ((w + 1) * width).min(ta.len()));
+            let (lb, hb) = (w * width, ((w + 1) * width).min(tb.len()));
+            let (num, den) = window_jaccard(&unique_window(ta, la, ha), &unique_window(tb, lb, hb));
+            // max by cross-multiplication (exact); first value seeds it
+            // exactly like Python's max() over the list.
+            mx = Some(match mx {
+                None => (num, den),
+                Some((mn, md)) if num * md > mn * den => (num, den),
+                Some(cur) => cur,
+            });
+            // sum += num/den (unreduced add, reduce at the end)
+            sum = (sum.0 * den + num * sum.1, sum.1 * den);
+        }
+        let (mx_num, mx_den) = mx.unwrap_or((0, 1));
+        // mean = sum / wins, reduced
+        let mean_den = sum.1 * wins as u64;
+        let g = gcd(sum.0, mean_den);
+        out.extend_from_slice(&[mx_num, mx_den, sum.0 / g, mean_den / g]);
+    }
+    out
+}
+
 /// AVX2 fast path for the FA2 repulsion scan (x86-64-v3; the abi3 .so is
 /// box-local by build.rustflags, guarded at runtime by
 /// `is_x86_feature_detected`). Arithmetic order matches the scalar path
@@ -1620,12 +1859,166 @@ fn graph_kernels(m: &Bound<'_, pyo3::types::PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(core_bfs_sources_batch, m)?)?;
     m.add_function(wrap_pyfunction!(hop_hist_sources, m)?)?;
     m.add_function(wrap_pyfunction!(fa2_repulsion_force, m)?)?;
+    m.add_function(wrap_pyfunction!(motif_null_census, m)?)?;
+    m.add_function(wrap_pyfunction!(window_shingle_affinity, m)?)?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{all_pairs_hist, all_pairs_hist_seq, hop_hist_fold, stats_from_hist};
+    use super::{
+        all_pairs_hist, all_pairs_hist_seq, gcd, hop_hist_fold, motif_null_counts,
+        shingle_affinity_rows, stats_from_hist,
+    };
+
+    /// Naive per-replicate pairs_ge_k reference: enumerate every edge pair,
+    /// count shared members by direct set intersection.
+    fn ref_motif_counts(reps: &[Vec<Vec<u32>>], max_k: usize) -> Vec<Vec<u32>> {
+        reps.iter()
+            .map(|edges| {
+                let mut row = vec![0u32; max_k];
+                for i in 0..edges.len() {
+                    for j in (i + 1)..edges.len() {
+                        let a: std::collections::HashSet<u32> = edges[i].iter().copied().collect();
+                        let b: std::collections::HashSet<u32> = edges[j].iter().copied().collect();
+                        let shared = a.intersection(&b).count();
+                        for k in 1..=max_k {
+                            if shared >= k {
+                                row[k - 1] += 1;
+                            }
+                        }
+                    }
+                }
+                row
+            })
+            .collect()
+    }
+
+    /// Pack one replicate's edge list into (offsets, postings).
+    fn pack_reps(reps: &[Vec<Vec<u32>>]) -> (Vec<i32>, Vec<i32>, Vec<i32>) {
+        let mut offsets = vec![0i32];
+        let mut postings: Vec<i32> = Vec::new();
+        let mut rep_offsets = vec![0i32];
+        for edges in reps {
+            let max_node = edges
+                .iter()
+                .flat_map(|e| e.iter())
+                .copied()
+                .max()
+                .map(|m| m as usize + 1)
+                .unwrap_or(0);
+            for node in 0..max_node {
+                for (eid, e) in edges.iter().enumerate() {
+                    if e.contains(&(node as u32)) {
+                        postings.push(eid as i32);
+                    }
+                }
+                offsets.push(postings.len() as i32);
+            }
+            rep_offsets.push(offsets.len() as i32 - 1);
+        }
+        (offsets, postings, rep_offsets)
+    }
+
+    #[test]
+    fn motif_census_matches_naive_reference() {
+        // Two replicates with overlap structure at every shared level.
+        let reps = vec![
+            vec![vec![0, 1, 2], vec![1, 2, 3], vec![2, 3, 4], vec![0, 4, 5]],
+            vec![vec![7, 8], vec![8, 9, 10], vec![7, 9], vec![10, 11, 12]],
+        ];
+        let (offs, post, rep_offs) = pack_reps(&reps);
+        let got = motif_null_counts(&offs, &post, &rep_offs, 8);
+        let want = ref_motif_counts(&reps, 8);
+        assert_eq!(got, want);
+    }
+
+    /// Naive windowed-shingle reference: Vec windows, HashSet Jaccard,
+    /// f64-free rational max/mean via cross-multiplication.
+    fn ref_shingles(docs: &[Vec<i32>], a: usize, b: usize, width: usize) -> (u64, u64, u64, u64) {
+        let wins = |n: usize| if n == 0 { 0 } else { n.div_ceil(width) };
+        let (ta, tb) = (&docs[a], &docs[b]);
+        let n = wins(ta.len()).min(wins(tb.len()));
+        if n == 0 {
+            return (0, 1, 0, 1);
+        }
+        let mut vals: Vec<(u64, u64)> = Vec::new();
+        for w in 0..n {
+            let (la, ha) = (w * width, ((w + 1) * width).min(ta.len()));
+            let (lb, hb) = (w * width, ((w + 1) * width).min(tb.len()));
+            let sa: std::collections::HashSet<i32> = ta[la..ha].iter().copied().collect();
+            let sb: std::collections::HashSet<i32> = tb[lb..hb].iter().copied().collect();
+            let shared = sa.intersection(&sb).count() as u64;
+            let union = sa.len() as u64 + sb.len() as u64 - shared;
+            vals.push(if union == 0 { (0, 1) } else { (shared, union) });
+        }
+        let mut mx = vals[0];
+        for &(n, d) in &vals[1..] {
+            if n * mx.1 > mx.0 * d {
+                mx = (n, d);
+            }
+        }
+        // mean = sum(vals)/len, kept unreduced except a final gcd
+        let mut sum = (0u64, 1u64);
+        for &(n, d) in &vals {
+            sum = (sum.0 * d + n * sum.1, sum.1 * d);
+        }
+        let mean_den = sum.1 * vals.len() as u64;
+        let g = gcd(sum.0, mean_den);
+        (mx.0, mx.1, sum.0 / g, mean_den / g)
+    }
+
+    #[test]
+    fn shingle_affinity_matches_naive_reference() {
+        let docs: Vec<Vec<i32>> = vec![
+            vec![1, 2, 3, 4, 5, 6],
+            vec![1, 2, 3, 9, 9, 9],
+            vec![],
+            vec![7],
+            vec![1, 2, 3, 4],
+            vec![4, 3, 2, 1, 1, 2],
+        ];
+        let mut offs = vec![0i32];
+        let mut toks = Vec::new();
+        for d in &docs {
+            toks.extend(d);
+            offs.push(toks.len() as i32);
+        }
+        let mut pairs = Vec::new();
+        for i in 0..docs.len() {
+            for j in i..docs.len() {
+                pairs.push((i, j));
+            }
+        }
+        let flat_pairs: Vec<(usize, usize)> = pairs.clone();
+        let got = shingle_affinity_rows(&offs, &toks, &flat_pairs, 3);
+        for (idx, &(i, j)) in pairs.iter().enumerate() {
+            let (w_max_n, w_max_d, w_mean_n, w_mean_d) = ref_shingles(&docs, i, j, 3);
+            let got_row = &got[4 * idx..4 * idx + 4];
+            // The kernel keeps window Jaccards unreduced (like Python's
+            // Fraction); the reference does too, so compare by value.
+            let eq = |a: (u64, u64), b: (u64, u64)| a.0 * b.1 == b.0 * a.1;
+            assert!(
+                eq((got_row[0], got_row[1]), (w_max_n, w_max_d)),
+                "max mismatch for ({i},{j}): got {:?} want {:?}",
+                &got_row[0..2],
+                (w_max_n, w_max_d)
+            );
+            assert!(
+                eq((got_row[2], got_row[3]), (w_mean_n, w_mean_d)),
+                "mean mismatch for ({i},{j}): got {:?} want {:?}",
+                &got_row[2..4],
+                (w_mean_n, w_mean_d)
+            );
+        }
+    }
+
+    #[test]
+    fn motif_census_empty_and_singleton() {
+        let (offs, post, rep_offs) = pack_reps(&[vec![vec![1, 2]]]);
+        let got = motif_null_counts(&offs, &post, &rep_offs, 8);
+        assert!(got[0].iter().all(|&c| c == 0));
+    }
 
     fn path_csr(n: usize) -> (Vec<i32>, Vec<i32>) {
         // undirected path 0-1-...-(n-1)

@@ -70,9 +70,11 @@ EXPORTED_LANES = (
     "fa2_repulsion_force",
     "hop_hist_sources",
     "limited_bfs_sources",
+    "motif_null_census",
     "personalized_pagerank",
     "personalized_pagerank_batch",
     "personalized_pagerank_vec",
+    "window_shingle_affinity",
 )
 
 

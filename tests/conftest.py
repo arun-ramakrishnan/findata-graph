@@ -742,6 +742,68 @@ def _corpus_db_to_tmp(tmp_path):
     corpus_mod._CACHE_DB, corpus_mod.CORPUS_DB = orig
 
 
+#: Non-existent source for the note-embed probe redirect. The probe's
+#: candidate loop is ``(db_path,)`` whenever db_path is not None, so
+#: passing this skips the production ``DB_PATH`` fallback entirely.
+_NOTE_PROBE_NO_SOURCE = Path("/nonexistent/note-embed-probe-redirect.db")
+
+
+def _is_production_cache_path(qmod, duckdb_path) -> bool:
+    """True when *duckdb_path* lives beside a production store.
+
+    Reads the LIVE module globals: under xdist ``pytest_configure``
+    rebinds ``qmod.DUCKDB_PATH`` to the shared worker cache (still under
+    ``memory/``), so import-time constants would go stale.
+    """
+    parent = Path(duckdb_path).resolve().parent
+    return parent in {
+        Path(qmod.DUCKDB_PATH).resolve().parent,
+        Path(qmod.DB_PATH).resolve().parent,
+    }
+
+
+@pytest.fixture(autouse=True)
+def _note_embed_probe_to_fixture():
+    """Hermeticity: a temp cache's note-embed probe must never read the
+    production store when ``db_path`` is omitted
+    (hermeticity_unit_fixture_duckdb_redirect S2, 2026-12-03).
+
+    ``_probe_note_embed_state(duckdb_path, None)`` walks
+    ``(duckdb_path.with_suffix('.db'), DB_PATH)`` and returns the first
+    readable candidate's (dims, model). A temp cache whose colocated
+    source is absent therefore falls through to the LIVE research store:
+    the warm check compares a fixture's ``_build_meta`` stamps against
+    production dims/model, so the same temp cache can read warm or cold
+    depending on what the live store happens to hold (qa 5023's cluster
+    flapped this way under parallel load). ``_is_warm``'s sibling test
+    (``test_stray_sibling_db_does_not_poison_warm_check``) documents the
+    same candidate-order hazard for the generation check.
+
+    The redirect mirrors the probe's own first guess: pass the colocated
+    ``.db`` when it exists, else a guaranteed-absent path. Production
+    caches (under ``memory/``) keep the real call, so legacy direct
+    callers see byte-identical behavior. Plain save/restore, not
+    monkeypatch, for the fixture-ordering reason documented on
+    ``_no_local_embedder``.
+    """
+    import functools
+
+    from helpers.graph import query as _gq
+
+    real = _gq._probe_note_embed_state
+
+    @functools.wraps(real)
+    def fixture_probe(duckdb_path, db_path=None):
+        if db_path is None and not _is_production_cache_path(_gq, duckdb_path):
+            colocated = Path(duckdb_path).with_suffix(".db")
+            db_path = colocated if colocated.exists() else _NOTE_PROBE_NO_SOURCE
+        return real(duckdb_path, db_path)
+
+    _gq._probe_note_embed_state = fixture_probe
+    yield
+    _gq._probe_note_embed_state = real
+
+
 @pytest.fixture(autouse=True)
 def _clear_graph_query_cache():
     """Isolation: the process-global query result cache must not leak

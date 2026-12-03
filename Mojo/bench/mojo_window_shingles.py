@@ -156,7 +156,76 @@ def golden_pairs() -> list[tuple[str, str, int, int, int, int, int]]:
     return out
 
 
+def rust_parity(
+    docs: list[str] | None = None, width: int = WIDTH
+) -> list[tuple[int, int, int, int]]:
+    """The same golden computation through ``graph_kernels`` (S3 parity arm).
+
+    Returns one ``(max_num, max_den, mean_num, mean_den)`` row per pair in
+    ``golden_pairs`` order, as exact unreduced rationals (the kernel does
+    not reduce window Jaccards, exactly like ``Fraction``). Raises
+    ImportError when the extension is not installed.
+    """
+    import graph_kernels  # noqa: PLC0415  # optional kernel lane
+    import numpy as np  # noqa: PLC0415
+
+    docs = SAMPLE_DOCS if docs is None else docs
+    vocab: dict[str, int] = {}
+    tok_offsets = [0]
+    tokens: list[int] = []
+    for d in docs:
+        for t in tokenize_lower(d):
+            if t not in vocab:
+                vocab[t] = len(vocab)
+            tokens.append(vocab[t])
+        tok_offsets.append(len(tokens))
+    pairs = [(i, j) for i in range(len(docs)) for j in range(i, len(docs))]
+    flat = graph_kernels.window_shingle_affinity(
+        np.asarray(tok_offsets, dtype=np.int32),
+        np.asarray(tokens, dtype=np.int32),
+        np.asarray(pairs, dtype=np.int32),
+        width,
+    )
+    flat = [int(x) for x in flat]
+    return [
+        (flat[4 * i], flat[4 * i + 1], flat[4 * i + 2], flat[4 * i + 3]) for i in range(len(pairs))
+    ]
+
+
+def rust_parity_leg() -> int:
+    """Parity leg: every golden pair must match the Rust kernel exactly.
+
+    Prints ``rust parity: N / N passed`` and returns the failure count.
+    """
+    goldens = golden_pairs()
+    rust = rust_parity()
+    failed = 0
+    for (a, b, mx_n, mx_d, mean_n, mean_d, _w), (r_mx_n, r_mx_d, r_mean_n, r_mean_d) in zip(
+        goldens, rust, strict=True
+    ):
+        ok = (mx_n * r_mx_d == r_mx_n * mx_d) and (mean_n * r_mean_d == r_mean_n * mean_d)
+        if not ok:
+            failed += 1
+            print(
+                f"MISMATCH {a!r} <-> {b!r}: golden {(mx_n, mx_d, mean_n, mean_d)} rust {(r_mx_n, r_mx_d, r_mean_n, r_mean_d)}"
+            )
+    print(f"rust parity: {len(goldens) - failed} / {len(goldens)}  passed")
+    return failed
+
+
 if __name__ == "__main__":
+    import sys
+
+    if "--rust" in sys.argv:
+        from pathlib import Path
+
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+        try:
+            failures = rust_parity_leg()
+        except ImportError as exc:
+            print(f"graph_kernels unavailable ({exc})")
+            sys.exit(2)
+        sys.exit(1 if failures else 0)
     pairs = golden_pairs()
     print(f"golden pairs: {len(pairs)}")
     for p in pairs[:5]:

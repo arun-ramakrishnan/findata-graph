@@ -135,9 +135,10 @@ def _mojo_null(
     """Return the configuration-null result via the Mojo kernel, or None when
     MOTIF_NULL_MOJO=0 opts out, the binary is missing, or any failure occurs.
 
-    Default lane since 2026-11-21 (operator promotion of the 2026-11-18
-    opt-in; the pinned 1.2.0 toolchain holds std.runtime._asyncrt stable,
-    and every failure mode falls back to the Python oracle).
+    BACKUP lane since 2026-12-03 (operator: Rust is the default, Mojo the
+    automatic backup before the Python oracle). Was the default
+    2026-11-21 → 2026-12-03; the lane stays frozen (bench-side only) and
+    every failure mode falls back to the Python oracle.
 
     Builds the per-replicate postings with EXACTLY the Python reference's
     shuffle semantics (np.repeat(arange(N), degrees) stub ordering, in-place
@@ -247,6 +248,104 @@ def relation_of(members_a: set[str], members_b: set[str]) -> str:
     return "overlap"
 
 
+RUST_NULL_VAR = "SB_RUST"
+
+
+def _rust_null_lane() -> str:
+    """ "off" / "auto" / "force" for the motif-null Rust entrant.
+
+    Same house convention as ``helpers/graph/scipy_bridge.py::_bridge_lane``
+    (``SB_RUST``): unset/auto = kernel when it imports, off = legacy lane,
+    anything else = kernel or a loud RuntimeError.
+    """
+    raw = os.environ.get(RUST_NULL_VAR, "").strip().lower()
+    if raw in ("0", "off", "false", "no", "numpy"):
+        return "off"
+    if raw in ("", "auto"):
+        return "auto"
+    return "force"
+
+
+def _rust_null(
+    edges: list[list[str]],
+    *,
+    orders: tuple[int, ...],
+    runs: int,
+    seed: int,
+) -> dict[str, Any] | None:
+    """Configuration null via ``graph_kernels.motif_null_census``, or None.
+
+    The RNG/deal stream stays in Python (the shared-stream parity
+    contract): each replicate's postings are built exactly as the oracle
+    builds them, the kernel only counts. Returns the same
+    ``{pairs_ge_k_null_mean/_std, runs, seed}`` shape as the Python path.
+    """
+    mode = _rust_null_lane()
+    if mode == "off" or not edges:
+        # A forced kernel must never vanish silently (house convention).
+        if mode == "force":
+            raise RuntimeError(f"{RUST_NULL_VAR} is set but no Rust entrant ran")
+        return None
+    try:
+        import graph_kernels
+    except ImportError:
+        if mode == "force":
+            raise RuntimeError(
+                f"{RUST_NULL_VAR} is set but graph_kernels is not installed"
+            ) from None
+        return None
+    if not hasattr(graph_kernels, "motif_null_census"):
+        if mode == "force":
+            raise RuntimeError(
+                f"{RUST_NULL_VAR} is set but graph_kernels lacks motif_null_census "
+                "(stale build — run `make rust-install`)"
+            )
+        return None
+
+    node_ids: dict[str, int] = {}
+    degrees: list[int] = []
+    for members in edges:
+        for v in members:
+            idx = node_ids.get(v)
+            if idx is None:
+                idx = len(degrees)
+                node_ids[v] = idx
+                degrees.append(0)
+            degrees[idx] += 1
+    stubs = np.repeat(np.arange(len(degrees), dtype=np.int32), degrees)
+    sizes = [len(e) for e in edges]
+    rng = np.random.default_rng(seed)
+    work = stubs.copy()
+    offsets = [0]
+    postings: list[int] = []
+    rep_offsets = [0]
+    for _ in range(runs):
+        rng.shuffle(work)
+        pos = 0
+        per_node: dict[int, list[int]] = {}
+        for eid, s in enumerate(sizes):
+            for ni in {int(x) for x in work[pos : pos + s]}:
+                per_node.setdefault(ni, []).append(eid)
+            pos += s
+        for node in range(len(degrees)):
+            postings.extend(per_node.get(node, ()))
+            offsets.append(len(postings))
+        rep_offsets.append(len(offsets) - 1)
+
+    flat = graph_kernels.motif_null_census(
+        np.asarray(offsets, dtype=np.int32),
+        np.asarray(postings, dtype=np.int32),
+        np.asarray(rep_offsets, dtype=np.int32),
+        np.asarray(orders, dtype=np.int32),
+    )
+    flat = np.asarray(flat, dtype=np.float64)
+    out: dict[str, Any] = {"runs": runs, "seed": seed}
+    for i, k in enumerate(orders):
+        out[f"pairs_ge_{k}_null_mean"] = float(flat[2 * i])
+        out[f"pairs_ge_{k}_null_std"] = float(flat[2 * i + 1])
+    return out
+
+
 def configuration_null(
     edges: list[list[str]],
     *,
@@ -262,8 +361,13 @@ def configuration_null(
     replicate edges can be slightly smaller than their slot size, which
     makes the null conservative (understates cross-edge overlap).
     """
-    # Default Mojo lane (MOTIF_NULL_MOJO=0 opts out): byte-compatible result
-    # on the same RNG draws; None falls through to the Python oracle below.
+    # Rust entrant first (SB_RUST, default auto): same deal stream, the
+    # kernel only counts. 2026-12-03 (operator): Mojo is the BACKUP lane
+    # (MOTIF_NULL_MOJO=0 opts out), then the Python oracle. Both kernels
+    # are byte-compatible on the same RNG draws.
+    rust = _rust_null(edges, orders=orders, runs=runs, seed=seed)
+    if rust is not None:
+        return rust
     mojo = _mojo_null(edges, orders=orders, runs=runs, seed=seed)
     if mojo is not None:
         return mojo

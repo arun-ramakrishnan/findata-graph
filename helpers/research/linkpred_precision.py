@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import date, datetime
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -67,6 +68,23 @@ def _stats_lines(scored: int, hits: dict[int, int], base_rate: float) -> list[st
     return lines
 
 
+def _as_date(value) -> date | None:
+    """Coerce a date/datetime/ISO string to a ``date`` (None when absent)."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        return date.fromisoformat(text[:10])
+    except ValueError:
+        return None
+
+
 def _scored_deals(
     deals: list[tuple[str, str, str]],
     cand: dict[str, tuple[str, list[str]]],
@@ -88,8 +106,16 @@ def _scored_deals(
             skipped_no_row += 1
             continue
         gen_date, names = row
-        gen_date = gen_date[:10] if gen_date else ""
-        if deal_date <= gen_date:
+        # Normalize both sides to a date: the parquet carries computed_at
+        # as a TIMESTAMP (datetime) while graph_edges.valid_from arrives as
+        # a date/str depending on the engine (doc/local sweep 2026-12-03:
+        # date <= str raised TypeError).
+        gen_date = _as_date(gen_date)
+        deal_d = _as_date(deal_date)
+        if gen_date is None or deal_d is None:
+            skipped_no_row += 1
+            continue
+        if deal_d <= gen_date:
             skipped_circular += 1
             continue
         scored += 1

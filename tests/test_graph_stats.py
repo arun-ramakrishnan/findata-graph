@@ -57,6 +57,7 @@ def test_print_stats_contains_required_sections(stats_render):
         "Hypergraph structure (incidence SQL)",
         "Sectors by member count",
         "Market cap distribution",
+        "Edge weight shape by family (robust aggregates)",
         "Data hygiene",
         "graph_analytics",
         "Markdown notes on disk",

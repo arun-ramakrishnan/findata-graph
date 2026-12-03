@@ -212,3 +212,11 @@ class TestWindowShinglesParity:
         assert proc.returncode == 0, proc.stderr
         assert "( 0  failed)" in proc.stdout, proc.stdout
         assert "parity:  210 / 210  passed" in proc.stdout, proc.stdout
+
+    def test_rust_parity_leg_green(self):
+        """rust_kernel_trials_motif_null_and_shingles S3: the Rust entrant
+        must match every golden pair exactly (rational cross-multiplication)."""
+        pytest.importorskip("graph_kernels")
+        from Mojo.bench.mojo_window_shingles import rust_parity_leg
+
+        assert rust_parity_leg() == 0
