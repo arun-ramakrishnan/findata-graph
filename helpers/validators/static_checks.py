@@ -2540,7 +2540,7 @@ _DIALECT_TRAP_TRIGGER_SQLISH_RE = re.compile(
 )
 
 
-def _sql_dialect_trap_findings(py: Path) -> list[str]:
+def _sql_dialect_trap_findings(py: Path) -> list[str]:  # noqa: C901  # trap catalogue: one branch per dialect trap
     """Per-file findings for the S1 dialect-trap leg (five rules)."""
     try:
         src = py.read_text(encoding="utf-8", errors="replace")

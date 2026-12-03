@@ -291,6 +291,12 @@ def _clean_span(span: str) -> str | None:
         if trimmed == s:
             break
         s = trimmed
+    # A captured span can swallow the closing paren of the surrounding prose
+    # parenthetical — "(from Reliance Group)" yielded "Reliance Group)" as an
+    # events.counterparty (S9 data-quality artifact). Only UNBALANCED trailing
+    # parens are stripped; balanced name parens ("ReNew Green (MHK Two)") stay.
+    while s.endswith(")") and s.count("(") < s.count(")"):
+        s = s[:-1].rstrip(" ,;-–—")
     return s or None
 
 

@@ -156,9 +156,9 @@ def test_rarest_token_claim_is_deterministic():
         rows, _ = ntc.generate_candidates(con, backend=backend)
         by_pair = {tuple(sorted((r["source"], r["target"]), key=str.lower)): r for r in rows}
         by_backend[backend] = by_pair
-        assert by_pair[("Alpha Beta Corp", "Alpha Beta Ltd")]["token"] == "beta"  # df 2
-        assert by_pair[("Alpha Beta Corp", "Alpha Ltd")]["token"] == "alpha"  # only share
-        assert by_pair[("Alpha Beta Ltd", "Alpha Ltd")]["token"] == "ltd"  # df 2 < 3
+        assert by_pair[("Alpha Beta Corp", "Alpha Beta Ltd")]["token"] == "beta"  # df 2  # noqa: S105  # fixture tokens, not credentials
+        assert by_pair[("Alpha Beta Corp", "Alpha Ltd")]["token"] == "alpha"  # only share  # noqa: S105  # fixture tokens, not credentials
+        assert by_pair[("Alpha Beta Ltd", "Alpha Ltd")]["token"] == "ltd"  # df 2 < 3  # noqa: S105  # fixture tokens, not credentials
     assert by_backend["py"] == by_backend["sql"]
 
 

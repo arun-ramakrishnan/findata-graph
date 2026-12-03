@@ -723,7 +723,7 @@ def hyper_structure_lines(conn, top_k: int = 5) -> list[str]:
     return lines
 
 
-def hyper_coreness_lines(conn, top_k: int = 5) -> list[str]:
+def hyper_coreness_lines(conn, top_k: int = 5) -> list[str]:  # noqa: C901  # multi-source report-line assembly
     """Hypergraph (k,k)-core over the incidence store.
 
     The hypergraph core is the joint peel on the bipartite incidence

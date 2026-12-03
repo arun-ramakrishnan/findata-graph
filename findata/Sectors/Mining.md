@@ -76,12 +76,13 @@ Companies in this sector include leading mining companies operating across vario
 
 ## All Companies (auto)
 
-<!-- Auto-generated from the SQLite source of truth. 4 company note(s) in Mining. Do not edit by hand — re-run `python3 helpers/maintenance/sync_sector_wikilinks.py` to refresh. Curated highlights live in the editorial sections above. -->
+<!-- Auto-generated from the SQLite source of truth. 5 company note(s) in Mining. Do not edit by hand — re-run `python3 helpers/maintenance/sync_sector_wikilinks.py` to refresh. Curated highlights live in the editorial sections above. -->
 
 - [[Coal_India|Coal India]]
 - [[Gujarat_Mineral_Development|Gujarat Mineral Development]]
 - [[Hindustan_Copper|Hindustan Copper]]
 - [[MOIL]]
+- [[SQM_Group|SQM Group]]
 
 <!-- END auto company index -->
 ## Newsletter synthesis — Mining (multi-edition)

@@ -169,7 +169,7 @@ Component manufacturing, tires, batteries, forgings, gears, and specialized part
 
 ## All Companies (auto)
 
-<!-- Auto-generated from the SQLite source of truth. 99 company note(s) in Automotive. Do not edit by hand — re-run `python3 helpers/maintenance/sync_sector_wikilinks.py` to refresh. Curated highlights live in the editorial sections above. -->
+<!-- Auto-generated from the SQLite source of truth. 100 company note(s) in Automotive. Do not edit by hand — re-run `python3 helpers/maintenance/sync_sector_wikilinks.py` to refresh. Curated highlights live in the editorial sections above. -->
 
 - [[Amara_Raja_Energy_and_Mobility|Amara Raja Energy and Mobility]]
 - [[Apollo_Tyres|Apollo Tyres]]
@@ -191,6 +191,7 @@ Component manufacturing, tires, batteries, forgings, gears, and specialized part
 - [[CIE_Automotive_India|CIE Automotive India]]
 - [[Camso|Camso (CEAT off-highway)]]
 - [[Carraro_India|Carraro India]]
+- [[Dhoot_Transmission|Dhoot Transmission]]
 - [[Eicher_Motors|Eicher Motors]]
 - [[Emerald_Tyre_Manufacturers|Emerald Tyre Manufacturers]]
 - [[Endurance_Technologies|Endurance Technologies]]

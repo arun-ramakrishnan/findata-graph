@@ -131,9 +131,10 @@ The Healthcare sector in India encompasses pharmaceuticals, hospitals, diagnosti
 
 ## All Companies (auto)
 
-<!-- Auto-generated from the SQLite source of truth. 2 company note(s) in Healthcare. Do not edit by hand — re-run `python3 helpers/maintenance/sync_sector_wikilinks.py` to refresh. Curated highlights live in the editorial sections above. -->
+<!-- Auto-generated from the SQLite source of truth. 3 company note(s) in Healthcare. Do not edit by hand — re-run `python3 helpers/maintenance/sync_sector_wikilinks.py` to refresh. Curated highlights live in the editorial sections above. -->
 
 - [[Johnson_and_Johnson|Johnson & Johnson]]
+- [[Medtronic]]
 - [[Nureca]]
 
 <!-- END auto company index -->

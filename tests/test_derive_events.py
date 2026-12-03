@@ -557,6 +557,24 @@ class TestAcquisitionTriangle:
         assert by_role["acquirer"]["entity"] == "Torrent Power"
         assert by_role["seller"]["entity"] == "Larsen and Toubro"
 
+    def test_trailing_paren_artifact_stripped(self):
+        """S9 data-quality: the prose parenthetical "(from Reliance Group)"
+        leaked its closing paren into the seller span, and a live event row
+        carried counterparty='Reliance Group)'. The span cleaner drops
+        UNBALANCED trailing parens; balanced name parens stay."""
+        assert de._clean_span("Reliance Group)") == "Reliance Group"
+        assert de._clean_span("ReNew Green (MHK Two)") == "ReNew Green (MHK Two)"
+        evs = de._extract_acquisition_triangle(
+            "Energy Infrastructure Trust",
+            "- Acquired: March 2019 (from Reliance Group).",
+            None,
+            resolver=_FakeResolver({}),
+        )
+        assert evs, "acquisition triangle must still fire on the parenthetical shape"
+        by_role = {p["role"]: p for p in evs[0].participants}
+        assert by_role["seller"]["name"] == "Reliance Group"
+        assert by_role["seller"]["entity"] is None
+
     def test_unresolved_stays_evidence(self):
         """Resolve-only: an unknown seller keeps entity=None — never minted."""
         evs = de._extract_acquisition_triangle(
