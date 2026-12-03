@@ -265,20 +265,20 @@
   "surface": "/api/graph/refresh",
   "kind": "route",
   "attack_class": "injection",
-  "reviewed": "2026-09-23",
+  "reviewed": "2026-12-03",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "a812872751f79418"
+  "fingerprint": "c5b5a94005ed3da1"
  },
  {
   "scope": "app",
   "surface": "/api/graph/refresh",
   "kind": "route",
   "attack_class": "web-protocol/auth",
-  "reviewed": "2026-09-23",
+  "reviewed": "2026-12-03",
   "method": "source",
-  "verdict": "note:low",
-  "fingerprint": "a812872751f79418"
+  "verdict": "note:low (SEC-5 no auth on mutating POST; deploy-gated, Phase 4 dormant; same-origin guard added 081af879d strengthens CSRF posture)",
+  "fingerprint": "c5b5a94005ed3da1"
  },
  {
   "scope": "app",
@@ -1513,9 +1513,9 @@
   "surface": "/api/graph/refresh",
   "kind": "route",
   "attack_class": "availability",
-  "reviewed": "2026-10-20",
+  "reviewed": "2026-12-03",
   "method": "source",
-  "fingerprint": "a812872751f79418",
+  "fingerprint": "c5b5a94005ed3da1",
   "verdict": "note:low"
  },
  {
@@ -1523,9 +1523,9 @@
   "surface": "/api/graph/refresh",
   "kind": "route",
   "attack_class": "concurrency",
-  "reviewed": "2026-10-20",
+  "reviewed": "2026-12-03",
   "method": "source",
-  "fingerprint": "a812872751f79418",
+  "fingerprint": "c5b5a94005ed3da1",
   "verdict": "note:low"
  },
  {
