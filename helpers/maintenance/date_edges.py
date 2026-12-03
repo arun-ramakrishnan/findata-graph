@@ -103,14 +103,19 @@ def _ref_date(source_ref: str | None) -> str | None:
     return m.group(1) if m else None
 
 
-def parse_issue_date(text: str) -> str | None:
+def parse_issue_date(text: str, *, scan_lines: int | None = _ISSUE_SCAN_LINES) -> str | None:
     """The edition body's own printed issue date -> ISO, or None.
 
-    Scans only the masthead (``_ISSUE_SCAN_LINES``); the FIRST match wins.
-    An impossible calendar date is None, never a rolled-over neighbour
-    (``FEB 30, 2026`` must not silently become 2026-03-02).
+    Scans only the masthead (``_ISSUE_SCAN_LINES``; ``scan_lines=None``
+    scans the whole text for callers whose source is a single note body,
+    not the shared vault); the FIRST match wins. An impossible calendar
+    date is None, never a rolled-over neighbour (``FEB 30, 2026`` must not
+    silently become 2026-03-02).
     """
-    m = EDITION_ISSUE_RE.search("\n".join(text.splitlines()[:_ISSUE_SCAN_LINES]))
+    lines = text.splitlines()
+    if scan_lines is not None:
+        lines = lines[:scan_lines]
+    m = EDITION_ISSUE_RE.search("\n".join(lines))
     if not m:
         return None
     month = _MONTHS.get(m.group(1))

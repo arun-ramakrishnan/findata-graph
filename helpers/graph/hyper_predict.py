@@ -66,7 +66,7 @@ def _require_hgx():
     return Hypergraph, RW_stationary_state, jaccard_similarity
 
 
-def _load_family(source: str):
+def _load_family(source: str, *, min_k: int = 1):
     """Return (hypergraph, labels_map, node->hyperedge-set) for one family."""
     tbl = ha.load_incidence_arrow([source])
     hg, labels = ha.hypergraph_from_arrow(tbl)
@@ -74,6 +74,8 @@ def _load_family(source: str):
     # invert to node -> set of hyperedge labels.
     node_edges: dict[str, set[str]] = defaultdict(set)
     for members, edge_label in labels.items():
+        if len(members) < min_k:
+            continue
         for m in members:
             node_edges[m].add(edge_label)
     return hg, labels, node_edges
@@ -185,8 +187,8 @@ def _rank(scores: dict[tuple[str, str], float], top: int) -> list[tuple[str, str
     ]
 
 
-def _run_family(source: str, method: str, s: int, top: int) -> dict[str, Any]:
-    hg, labels, node_edges = _load_family(source)
+def _run_family(source: str, method: str, s: int, top: int, *, min_k: int = 1) -> dict[str, Any]:
+    hg, labels, node_edges = _load_family(source, min_k=min_k)
     pairs = _candidates(node_edges)
     if method == "jaccard":
         scores = _jaccard_scores(node_edges, pairs)
@@ -272,6 +274,12 @@ def main(argv=None) -> int:
     ap.add_argument("--s", type=int, default=DEFAULT_S, help="s-walk threshold (cap 3)")
     ap.add_argument("--top", type=int, default=DEFAULT_TOP)
     ap.add_argument("--apply", action="store_true", help="persist to graph_analytics")
+    ap.add_argument(
+        "--min-k",
+        type=int,
+        default=1,
+        help="drop hyperedges with fewer than k members (shared set filter; default 1 = keep all)",
+    )
     args = ap.parse_args(argv)
 
     s = min(max(args.s, 2), 3)
@@ -287,7 +295,7 @@ def main(argv=None) -> int:
 
     all_results = {}
     for method in methods:
-        frs = [_run_family(src, method, s, args.top) for src in sources]
+        frs = [_run_family(src, method, s, args.top, min_k=args.min_k) for src in sources]
         _print_report(frs, method, s, args.top)
         all_results[method] = frs
 

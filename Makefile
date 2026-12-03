@@ -57,7 +57,7 @@ export PATH := $(CURDIR)/.venv/bin:$(PATH)
 export TMPDIR ?= $(shell test -d /mnt/data/tmp && { mkdir -p /mnt/data/tmp/findata; echo /mnt/data/tmp/findata; } || echo /tmp)
 
 
-.PHONY: help qa test live-invariants perf cover fuzz integration snapshot snapshot-check snapshot-restore archify-validate archify-render archify-install archify-syncsqlite sync-tags sync-coverage-tags sync-sector-links static-checks license-check tmp-sweep install-dev triage-quotes gate-fresh graph-smoke graph-stats graph-algos graph-matching graph-mst graph-rebuild graph-rebuild-bench update-extensions recompute-graph recompute-hyper search-fresh convo-fresh embed-gc search-tui signal-sweep signal-sweep-smoke tier-nudge tier-watch derive-relations derive-co-mentions derive-org-membership derive-event-participants derive-merger-hyperedges dup-census person-census derive-themes derive-events derive-insights derive-indices quote-coverage derive-themes-rebuild derive-cited-in derive-cited-in-rebuild derive-hyperedges derive-relational-insights derive-all refresh-indices refresh-vigil refresh-shp rust-clippy rust-format rust-install rust-test rust-deny frontend frontend-check desktop-contract fold-identifiers format maint maint-full md-lint metrics-rebuild mojo-bench mojo-parity mojo-build mojo-test mojo-format relations-enrich lint types types-tests lint-audit deptry advisory ocr-version-check onager-build secret-scan cargo-audit script-search-rebuild memory-search-rebuild triage-relations teleocr-server embgemma-server granite-server llamacpp-build llamacpp-health quack-start quack-stop quack-status quack-restart quack-health hyper-star-centrality hyper-spectral-check hyper-predict-bank csr csr-check csr-rebuild convo-search-rebuild convo-search-check analytics-parquet analytics-fresh app-server schema-check schema-dump bili-status bili-monitor bili-stop-monitor bili-report bili-snap bili-watch-event bili-thresh-replay cosupply-score answerability-probe answerability-router answerability-coverage write-census
+.PHONY: help qa test live-invariants perf cover fuzz integration snapshot snapshot-check snapshot-restore archify-validate archify-render archify-install archify-syncsqlite sync-tags sync-coverage-tags sync-sector-links static-checks license-check tmp-sweep install-dev triage-quotes gate-fresh graph-smoke graph-stats graph-algos graph-matching graph-mst graph-rebuild graph-rebuild-bench update-extensions recompute-graph recompute-hyper search-fresh convo-fresh embed-gc search-tui signal-sweep signal-sweep-smoke tier-nudge tier-watch derive-relations derive-co-mentions derive-org-membership derive-event-participants derive-merger-hyperedges dup-census person-census derive-themes derive-events derive-insights derive-indices quote-coverage derive-themes-rebuild derive-cited-in derive-cited-in-rebuild derive-hyperedges derive-relational-insights derive-all refresh-indices refresh-vigil refresh-shp rust-clippy rust-format rust-install rust-test rust-deny frontend frontend-check desktop-contract fold-identifiers format maint maint-full md-lint metrics-rebuild mojo-bench mojo-parity mojo-build mojo-test mojo-format relations-enrich lint types types-tests lint-audit deptry advisory ocr-version-check onager-build secret-scan cargo-audit script-search-rebuild memory-search-rebuild triage-relations teleocr-server embgemma-server granite-server llamacpp-build llamacpp-health quack-start quack-stop quack-status quack-restart quack-health hyper-star-centrality hyper-spectral-check hyper-predict-bank hyper-check hyper-fresh hyper-core-periphery-check csr csr-check csr-rebuild convo-search-rebuild convo-search-check analytics-parquet analytics-fresh app-server schema-check schema-dump bili-status bili-monitor bili-stop-monitor bili-report bili-snap bili-watch-event bili-thresh-replay cosupply-score answerability-probe answerability-router answerability-coverage write-census
 
 help:           ## Show available targets (alphabetical; entries generated from the ## annotations — keep both in sync)
 > @echo "FinData targets (alphabetical):"
@@ -124,6 +124,11 @@ help:           ## Show available targets (alphabetical; entries generated from 
 > @echo "  graph-smoke              Quick smoke test of the graph query layer (sector-of + neighbors)"
 > @echo "  graph-stats              Print a one-shot summary of the graph state (entities, edges, sectors, hygiene)"
 > @echo "  hif-export               Export the hypergraph in HIF to snapshots/hif/ (rides make snapshot; SOURCES=... to override)"
+> @echo "  hyper-backfill-dates     Backfill valid_from on the prediction-grade hyperedges (dry-run default; APPLY=1 writes)"
+> @echo "  hyper-check              Check HGX hyper metrics in graph_analytics are fresh vs the incidence store (exit 1 if stale)"
+> @echo "  hyper-core-periphery-check  QA pin — core-periphery MLE on fixtures (planted core + upstream parity; --live refits the store)"
+> @echo "  hyper-dating-census      Read-only dating census for the prediction-grade hyperedge families (valid_from sources per family)"
+> @echo "  hyper-fresh              Alias for hyper-check"
 > @echo "  hyper-predict-bank       D10 link-prediction eval bank — recall@k per family per lane (temporal split + retrospective holdout; report-only)"
 > @echo "  hyper-spectral-check     QA pin — spectral communities vs sector taxonomy stay in the no-signal band on the live store (harvest_promotions S2a; --max-ari 0.15 guard)"
 > @echo "  hyper-star-centrality    OPT-IN s-walk centralities over the standing star families (index/subsidiary/supply; k≥3 portfolios only; star_hyperedge_consumer_wiring S3)"
@@ -750,6 +755,20 @@ hyper-star-centrality: ## OPT-IN s-walk centralities over the standing star fami
 hyper-spectral-check: ## QA pin — spectral communities vs sector taxonomy stay in the no-signal band on the live store (harvest_promotions S2a; exit 1 if structure appears; verdict 2026-11-20: max ARI 0.0418)
 > python3 helpers/graph/hyper_spectral_cluster.py --max-ari 0.15
 > @echo "✓ spectral ARI vs sector within no-signal band (guard ≤0.15; measured max 0.0418 @ order 101, 2026-11-20)"
+
+hyper-check:     ## Check HGX hyper metrics in graph_analytics are fresh vs the incidence store (exit 1 if stale)
+> .venv/bin/python3 helpers/validators/hyper_freshness.py
+
+hyper-fresh: hyper-check  ## Alias for hyper-check
+
+hyper-dating-census: ## Read-only dating census for the prediction-grade hyperedge families (valid_from sources per family; S1 of hyper_edge_dating)
+> .venv/bin/python3 helpers/graph/hyper_dating.py $(if $(V),-v,)
+
+hyper-backfill-dates: ## Backfill valid_from on the prediction-grade hyperedges (dry-run default; APPLY=1 writes; S2 of hyper_edge_dating)
+> .venv/bin/python3 helpers/graph/backfill_hyper_dates.py $(if $(APPLY),--apply,) $(if $(V),-v,)
+
+hyper-core-periphery-check: ## QA pin — core-periphery MLE on fixtures (planted core + upstream parity; --live refits the store)
+> .venv/bin/python3 helpers/validators/hyper_core_periphery_check.py
 
 hyper-predict-bank: ## D10 link-prediction eval bank — recall@k per family per lane, temporal split + retrospective holdout (report-only, no store writes; harvest_promotions S2c)
 > python3 helpers/bench/hyper_predict_bank.py

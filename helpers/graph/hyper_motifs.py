@@ -266,7 +266,7 @@ def _rust_null_lane() -> str:
     return "force"
 
 
-def _rust_null(
+def _rust_null(  # noqa: C901  # one branch per null-variant kind
     edges: list[list[str]],
     *,
     orders: tuple[int, ...],
@@ -424,9 +424,10 @@ def run_family(
     seed: int = 42,
     max_k: int = 60,
     k2_cap: int = 300,
+    min_k: int = 1,
 ) -> dict[str, Any]:
     """Load one family (house guard protocol), census it, null it, judge it."""
-    incidence = load_family(edge_type, max_k=max_k, k2_cap=k2_cap)
+    incidence = load_family(edge_type, max_k=max_k, k2_cap=k2_cap, min_k=min_k)
     edges = [sorted(set(members)) for members in incidence.values()]
     obs = census(edges, orders)
     null = configuration_null(edges, orders=orders, runs=runs, seed=seed)
@@ -477,6 +478,7 @@ def check_family(
     *,
     max_k: int = 60,
     k2_cap: int = 300,
+    min_k: int = 1,
 ) -> dict[str, Any]:
     """Duplicate-shape report for one family (proposal
     overlap_duplicates_and_pair_presence S1): label-collision groups
@@ -484,7 +486,7 @@ def check_family(
     members, placeholder labels. Report-only — the census-statistic
     analogue that flags the title-variant duplicate class the
     2026-11-30 edition fold (#586) eliminated."""
-    incidence = load_family(edge_type, max_k=max_k, k2_cap=k2_cap)
+    incidence = load_family(edge_type, max_k=max_k, k2_cap=k2_cap, min_k=min_k)
     labels = sorted(incidence)
     member_sets = {lbl: set(incidence[lbl]) for lbl in labels}
 
@@ -606,6 +608,12 @@ def _cli(argv: list[str] | None = None) -> int:
         help="duplicate-shape report (collision groups / subset pairs / "
         "placeholder labels) instead of the overlap census",
     )
+    ap.add_argument(
+        "--min-k",
+        type=int,
+        default=1,
+        help="drop hyperedges with fewer than k members (shared set filter; default 1 = keep all)",
+    )
     args = ap.parse_args(argv)
 
     orders = tuple(int(x) for x in args.orders.split(",") if x.strip())
@@ -626,7 +634,10 @@ def _cli(argv: list[str] | None = None) -> int:
 
     if args.check:
         _print_check_report(
-            [check_family(s, max_k=args.max_k, k2_cap=args.k2_cap) for s in sources]
+            [
+                check_family(s, max_k=args.max_k, k2_cap=args.k2_cap, min_k=args.min_k)
+                for s in sources
+            ]
         )
         return 0
 
@@ -638,6 +649,7 @@ def _cli(argv: list[str] | None = None) -> int:
             seed=args.seed,
             max_k=args.max_k,
             k2_cap=args.k2_cap,
+            min_k=args.min_k,
         )
         for s in sources
     ]
@@ -645,7 +657,7 @@ def _cli(argv: list[str] | None = None) -> int:
 
     if args.pairs_out:
         family = sources[0]
-        incidence = load_family(family, max_k=args.max_k, k2_cap=args.k2_cap)
+        incidence = load_family(family, max_k=args.max_k, k2_cap=args.k2_cap, min_k=args.min_k)
         labels = sorted(incidence)  # deterministic pair order
         edges = [sorted(set(incidence[lbl])) for lbl in labels]
         shared = pair_shared_counts(edges)

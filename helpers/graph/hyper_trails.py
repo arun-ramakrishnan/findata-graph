@@ -77,14 +77,16 @@ _USE_MOJO_TRAIL = os.environ.get("MOJO_TRAIL_BFS") == "1"
 # mid-process (an import-time constant froze the first test attempt).
 
 
-def _load_pairs(con=None) -> list[tuple[str, str]] | None:
+def _load_pairs(con=None, *, min_k: int = 1) -> list[tuple[str, str]] | None:
     """DISTINCT (edge_id, entity_name) pairs from ``h_incidence``.
 
     Read-only via the ``duckdb_lock.open_read_only`` funnel; connection
     is owned (opened AND closed) only when opened here. Returns None
     when the star store is absent (degrade, never block). Duplicate
     incidences (an entity repeated inside one hyperedge) collapse here —
-    the arcs guard in the tests pins that.
+    the arcs guard in the tests pins that. ``min_k`` (default 1) is the
+    shared set filter: hyperedges with fewer than k members are dropped
+    (the h_incidence table has no size column, so the size is the pair count).
     """
     owned = con is None
     if owned:
@@ -101,7 +103,13 @@ def _load_pairs(con=None) -> list[tuple[str, str]] | None:
         rows = con.execute(
             "SELECT DISTINCT edge_id, entity_name FROM h_incidence ORDER BY edge_id, entity_name"
         ).fetchall()
-        return [(HUB_PREFIX + str(e), name) for e, name in rows]
+        pairs = [(HUB_PREFIX + str(e), name) for e, name in rows]
+        if min_k <= 1:
+            return pairs
+        sizes: dict[str, int] = {}
+        for hub, _ in pairs:
+            sizes[hub] = sizes.get(hub, 0) + 1
+        return [(hub, name) for hub, name in pairs if sizes[hub] >= min_k]
     finally:
         if owned:
             con.close()
@@ -137,9 +145,9 @@ def bipartite_from_pairs(pairs: list[tuple[str, str]]) -> dict:
     }
 
 
-def build_bipartite(con=None) -> dict | None:
+def build_bipartite(con=None, *, min_k: int = 1) -> dict | None:
     """Bipartite CSR from the live ``h_incidence`` cache (None when absent)."""
-    pairs = _load_pairs(con)
+    pairs = _load_pairs(con, min_k=min_k)
     if pairs is None:
         return None
     return bipartite_from_pairs(pairs)
@@ -638,9 +646,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--seed", type=int, default=7)
     p.add_argument("--json", action="store_true")
+    p.add_argument(
+        "--min-k",
+        type=int,
+        default=1,
+        help="drop hyperedges with fewer than k members (shared set filter; default 1 = keep all)",
+    )
     args = p.parse_args(argv)
 
-    g = build_bipartite()
+    g = build_bipartite(min_k=args.min_k)
     if g is None:
         print("SKIP: h_incidence absent (star store not built) — nothing to trail")
         return 0

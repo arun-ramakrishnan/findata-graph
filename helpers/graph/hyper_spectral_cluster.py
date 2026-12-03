@@ -203,6 +203,12 @@ def _cli(argv=None):
     p.add_argument("--use-emeans", action="store_true")
     p.add_argument("--apply", action="store_true")
     p.add_argument(
+        "--min-k",
+        type=int,
+        default=1,
+        help="drop hyperedges with fewer than k members (shared set filter; default 1 = keep all)",
+    )
+    p.add_argument(
         "--max-ari",
         type=float,
         default=None,
@@ -215,7 +221,10 @@ def _cli(argv=None):
 
     sources = [s.strip() for s in args.sources.split(",") if s.strip()]
     raw = ha.incidence_dict(ha.load_incidence_arrow(sources))
+    raw, n_min_k = ha.set_view(raw, min_k=args.min_k)
     kept = {k: v for k, v in raw.items() if len(v) >= 2}
+    if n_min_k:
+        print(f"--min-k {args.min_k}: dropped {n_min_k} hyperedge(s) below k")
     _require_sklearn()
 
     hg = Hypergraph(edge_list=[tuple(v) for v in kept.values()])

@@ -255,6 +255,12 @@ def _cli(argv: list[str] | None = None) -> int:
         help="persist per-node values to graph_analytics "
         f"({', '.join(METRICS)}); default: report only",
     )
+    p.add_argument(
+        "--min-k",
+        type=int,
+        default=1,
+        help="drop hyperedges with fewer than k members (shared set filter; default 1 = keep all)",
+    )
     args = p.parse_args(argv)
 
     sources = [x.strip() for x in args.sources.split(",") if x.strip()]
@@ -268,6 +274,7 @@ def _cli(argv: list[str] | None = None) -> int:
         return 0
     tbl = ha.load_incidence_arrow(sources)  # S18(b)/S14 exit: single Arrow load
     raw = ha.incidence_dict(tbl)
+    raw, n_min_k = ha.set_view(raw, min_k=args.min_k)
     weights = ha.weights_from_arrow(tbl)
     # same W1 skip for a guard-exhausted store (compute_centralities keeps
     # raising — its contract is pinned; the CLI pre-checks with the same
@@ -283,6 +290,7 @@ def _cli(argv: list[str] | None = None) -> int:
         f"(s={meta['s']}; dropped {meta['dropped_singletons']} singletons, "
         f"{len(meta['dropped_giants'])} giants, "
         f"{meta['excluded_offcomponent']} nodes off the largest component"
+        + (f"; --min-k {args.min_k} dropped {n_min_k} hyperedge(s)" if n_min_k else "")
         + (
             f"; WEIGHTED walk: {meta['weighted_incidences']} weighted incidences"
             if meta["weighted_incidences"]

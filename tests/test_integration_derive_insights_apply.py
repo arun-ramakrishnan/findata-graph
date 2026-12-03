@@ -55,6 +55,10 @@ CREATE TABLE quotes(
     source_ref TEXT NOT NULL,
     properties TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    valid_from TEXT,
+    valid_to TEXT,
+    date_precision TEXT,
+    date_source TEXT,
     UNIQUE(entity, quote_text, as_of_edition)
 );
 CREATE TABLE company_metrics(

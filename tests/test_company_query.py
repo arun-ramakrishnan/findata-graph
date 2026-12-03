@@ -495,6 +495,15 @@ class TestSnapshot:
         assert secs["centrality"] == {"betweenness_centrality": 0.1}
         assert "pagerank" in secs["graph_analytics"]
 
+    def test_core_periphery_section_absent_without_the_metric(self, src):
+        # the fixture's graph_analytics carries no core_periphery row
+        assert cq.snapshot_sections(src, "Acme Bank")["sections"]["core_periphery"] == {}
+
+    def test_shared_hyperedges_section(self, src):
+        # Acme Bank sits in hyperedges 911 (family, k=2) and 913 (k=2) only,
+        # so no k>=3 hyperedge contributes: empty, not an error.
+        assert cq.snapshot_sections(src, "Acme Bank")["sections"]["shared_hyperedges"] == []
+
     def test_listings_two_exchanges(self, src):
         rows = cq.snapshot_sections(src, "Acme Bank")["sections"]["listings"]
         assert {r["exchange"] for r in rows} == {"NSE", "BSE"}

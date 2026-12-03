@@ -67,13 +67,18 @@ def _require_hgx():
     return Hypergraph, laplacian_matrices_all_orders, random_walk_density
 
 
-def load_family(edge_type: str, *, max_k: int = 60, k2_cap: int = 300) -> dict[str, list[str]]:
+def load_family(
+    edge_type: str, *, max_k: int = 60, k2_cap: int = 300, min_k: int = 1
+) -> dict[str, list[str]]:
     """One family's deduped, guard-filtered incidence (re-probe protocol).
 
     Dedupe by sorted member tuple (the HGX member-tuple contract), drop
     singletons (0/0 degeneracy), cap k>=2 edges per the probe protocol.
+    ``min_k`` (default 1) is the shared set filter (``ha.set_view``) applied
+    before the guard: 3 keeps only genuine sets, 1 is today's behaviour.
     """
     raw = ha.incidence_dict(ha.load_incidence_arrow([edge_type]))
+    raw, _ = ha.set_view(raw, min_k=min_k)
     dedup: dict[str, list[str]] = {}
     seen: set[tuple] = set()
     for lbl, members in raw.items():
@@ -232,13 +237,19 @@ def main(argv: list[str] | None = None) -> int:
         "--spectra", action="store_true", help="per-order algebraic connectivity (eigsh; slower)"
     )
     ap.add_argument("--steps", type=int, default=100, help="RW density steps")
+    ap.add_argument(
+        "--min-k",
+        type=int,
+        default=1,
+        help="drop hyperedges with fewer than k members (shared set filter; default 1 = keep all)",
+    )
     args = ap.parse_args(argv)
 
     families = [s for s in args.sources.split(",") if s]
     rc = 0
     for fam in families:
         try:
-            kept = load_family(fam, max_k=args.max_k, k2_cap=args.k2_cap)
+            kept = load_family(fam, max_k=args.max_k, k2_cap=args.k2_cap, min_k=args.min_k)
         except ValueError as exc:
             print(f"# {fam}: {exc}", file=sys.stderr)
             continue

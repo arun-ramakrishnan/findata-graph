@@ -77,13 +77,18 @@ DEFAULT_DB_PATH = _REPO_ROOT / "memory" / "research.db"
 # 17 adds ppr_results — the seed-keyed PPR results store
 # (scipy_personalized_pagerank §C, ppr_results_table; canonical-only —
 # no DuckDB cache bump);
+# 18 adds quotes.valid_from/valid_to/date_precision/date_source — the
+# quote's edition date (printed masthead issue date of its Chatter note;
+# canonical-only; the DuckDB cache carries the same columns via the
+# research.duckdb→graph.duckdb path, which is gated on the cache's own
+# _SCHEMA_VERSION);
 # new edge types are data, not schema.
 # helpers/graph/query.py::_SCHEMA_VERSION versions a DIFFERENT surface — the
 # disposable DuckDB cache layout — and bumps on cache-only changes as well
 # (note vectors, lane tables). A SQLite schema change implies a cache bump,
 # not the reverse: do NOT keep the two in sync.
-EXPECTED_USER_VERSION = 17
-EXPECTED_SCHEMA_VERSION = "17"
+EXPECTED_USER_VERSION = 18
+EXPECTED_SCHEMA_VERSION = "18"
 
 
 def utc_now() -> str:

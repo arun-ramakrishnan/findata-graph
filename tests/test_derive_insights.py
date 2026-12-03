@@ -55,6 +55,10 @@ def _schema_sql():
         source_ref TEXT NOT NULL,
         properties TEXT NOT NULL DEFAULT '{}',
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        valid_from TEXT,
+        valid_to TEXT,
+        date_precision TEXT,
+        date_source TEXT,
         UNIQUE(entity, quote_text, as_of_edition)
     );
     CREATE TABLE company_metrics(
@@ -2256,6 +2260,71 @@ class TestAsOfEditionStems:
         assert got == "Threads in the Data"  # unchanged behavior
         conn.close()
 
+
+class TestQuoteDating:
+    """v18: each quote inherits its edition note's printed masthead date."""
+
+    def _vault(self, tmp_path):
+        note = tmp_path / "findata" / "The_Chatter" / "Threads_in_the_Data.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("# Threads in the Data\n\nZERODHA MAR 27,2026\n\nbody\n", encoding="utf-8")
+        return tmp_path / "findata"
+
+    def _index(self):
+        from helpers.core.edition_index import norm_key
+
+        return {norm_key("Threads in the Data"): Path("findata/The_Chatter/Threads_in_the_Data.md")}
+
+    def _quote(self, edition="Threads in the Data", **kw):
+        return di.Quote(
+            entity="Marico",
+            quote_text="Parachute delivered 10% volume growth this quarter.",
+            as_of_edition=edition,
+            source_ref="derive:quotes:Threads_in_the_Data:12",
+            **kw,
+        )
+
+    def test_printed_date_stamped_on_every_quote_of_the_edition(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        self._vault(tmp_path)
+        conn = _connect(tmp_path)
+        di.apply_quotes([self._quote()], conn=conn, dry_run=False, index=self._index())
+        row = conn.execute(
+            "SELECT valid_from, valid_to, date_precision, date_source FROM quotes"
+        ).fetchone()
+        assert tuple(row) == ("2026-03-27", None, "day", "printed_issue_date")
+        conn.close()
+
+    def test_undated_edition_stays_undated(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        note = tmp_path / "findata" / "The_Chatter" / "Threads_in_the_Data.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("# Threads in the Data\n\nno date\n", encoding="utf-8")
+        conn = _connect(tmp_path)
+        di.apply_quotes([self._quote()], conn=conn, dry_run=False, index=self._index())
+        row = conn.execute("SELECT valid_from, date_precision, date_source FROM quotes").fetchone()
+        assert tuple(row) == (None, None, None)  # never guessed
+        conn.close()
+
+    def test_explicit_quote_date_wins(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        self._vault(tmp_path)
+        conn = _connect(tmp_path)
+        q = self._quote(valid_from="2026-01-05", date_precision="day", date_source="explicit")
+        di.apply_quotes([q], conn=conn, dry_run=False, index=self._index())
+        row = conn.execute("SELECT valid_from, date_source FROM quotes").fetchone()
+        assert tuple(row) == ("2026-01-05", "explicit")
+        conn.close()
+
+    def test_dating_is_idempotent(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        self._vault(tmp_path)
+        conn = _connect(tmp_path)
+        di.apply_quotes([self._quote()], conn=conn, dry_run=False, index=self._index())
+        res = di.apply_quotes([self._quote()], conn=conn, dry_run=False, index=self._index())
+        assert (res.inserted, res.kept, res.deleted) == (0, 1, 0)  # no churn on the second pass
+        conn.close()
+
     def test_metrics_stem_too(self, tmp_path):
         conn = _connect(tmp_path)
         m = di.Metric(
@@ -2938,6 +3007,7 @@ class TestApplyQuotesDedup:
             "CREATE TABLE quotes (id INTEGER PRIMARY KEY, entity TEXT, quote_text TEXT,"
             " paraphrase TEXT, speaker_name TEXT, speaker_title TEXT, as_of_edition TEXT,"
             " source_ref TEXT, properties TEXT, created_at TEXT,"
+            " valid_from TEXT, valid_to TEXT, date_precision TEXT, date_source TEXT,"
             " UNIQUE(entity, quote_text, as_of_edition));"
         )
         c.commit()

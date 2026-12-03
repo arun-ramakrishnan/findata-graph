@@ -262,10 +262,24 @@ CREATE TABLE IF NOT EXISTS quotes (
     source_ref    TEXT NOT NULL,        -- "derive:quotes:<newsletter_stem>:<line>"
     properties    TEXT NOT NULL DEFAULT '{}',
     created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    valid_from    DATE,                 -- the edition's printed issue date (v18); NULL = note prints none
+    valid_to      DATE,                 -- reserved: a quote has no observed end
+    date_precision TEXT,                -- day|month|year (mirrors events.date_precision)
+    date_source   TEXT,                 -- printed_issue_date|git_add_date|...
     UNIQUE(entity, quote_text, as_of_edition),
     CHECK (json_valid(properties))
 );
 """
+
+# v18 column additions (ALTER for stores built before them; IF NOT EXISTS
+# makes re-runs a no-op). SQLite has no ADD COLUMN IF NOT EXISTS, so the
+# migration applier checks table_info first (migrate()'s ALTER guard).
+QUOTES_DATE_COLUMNS = (
+    ("valid_from", "DATE"),
+    ("valid_to", "DATE"),
+    ("date_precision", "TEXT"),
+    ("date_source", "TEXT"),
+)
 
 QUOTES_INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_quotes_entity_edition ON quotes(entity, as_of_edition);",
@@ -458,6 +472,12 @@ def migrate(verbose: bool = True) -> dict:  # noqa: C901
         conn.execute(QUOTES_DDL)
         for idx in QUOTES_INDEXES:
             conn.execute(idx)
+        # 2c-date. quotes date columns (v18, quote_edition_dating): ALTER-based
+        #     like every live-table extension; idempotent via column check.
+        q_cols = {r[1] for r in conn.execute("PRAGMA table_info(quotes)")}
+        for col, decl in QUOTES_DATE_COLUMNS:
+            if col not in q_cols:
+                conn.execute(f"ALTER TABLE quotes ADD COLUMN {col} {decl}")  # noqa: S608 -- fixed identifier names
         conn.execute(COMPANY_METRICS_DDL)
         for idx in COMPANY_METRICS_INDEXES:
             conn.execute(idx)

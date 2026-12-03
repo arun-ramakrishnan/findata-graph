@@ -55,7 +55,11 @@ CREATE TABLE quotes (
     speaker_title TEXT,
     as_of_edition TEXT,
     source_ref TEXT,
-    properties TEXT
+    properties TEXT,
+    valid_from TEXT,
+    valid_to TEXT,
+    date_precision TEXT,
+    date_source TEXT
 );
 CREATE TABLE company_metrics (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

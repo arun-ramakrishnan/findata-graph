@@ -292,6 +292,12 @@ def _cli(argv: list[str] | None = None) -> int:  # noqa: C901
         help="persist per-company memberships to graph_analytics "
         f"(metric {METRIC}); default is a read-only report",
     )
+    p.add_argument(
+        "--min-k",
+        type=int,
+        default=1,
+        help="drop hyperedges with fewer than k members (shared set filter; default 1 = keep all)",
+    )
     args = p.parse_args(argv)
 
     sources = [s.strip() for s in args.sources.split(",") if s.strip()]
@@ -305,6 +311,7 @@ def _cli(argv: list[str] | None = None) -> int:  # noqa: C901
         )
         return 0
     raw = ha.incidence_dict(ha.load_incidence_arrow(sources))  # S18(b) exit: Arrow load
+    raw, n_min_k = ha.set_view(raw, min_k=args.min_k)
     kept, giants, singletons = _exclude_degenerate(raw, allow_giant=args.allow_giant)
     n_members = sum(len(v) for v in kept.values())
     print(
@@ -313,6 +320,8 @@ def _cli(argv: list[str] | None = None) -> int:  # noqa: C901
         f"{len({m for v in kept.values() for m in v})} entities; "
         f"sources: {', '.join(sources)})"
     )
+    if n_min_k:
+        print(f"  --min-k {args.min_k}: dropped {n_min_k} hyperedge(s) below k")
     if giants:
         print(
             f"WARNING: excluded {len(giants)} giant hyperedge(s) >25% of nodes "

@@ -424,6 +424,16 @@ def test_advisory_gate_includes_search_freshness_checks():
     assert "note-search-check" in labels
 
 
+def test_advisory_gate_includes_hyper_pins():
+    # hyper_cli_gate_adoption S2/S3 (2026-12-03): the hyper freshness pin and
+    # the two hyper QA pins start in the advisory gate (the csr-fresh path).
+    # Removing them silently un-wires the hyper programme from gate runs.
+    labels = [s.label for s in rgr.GATES["advisory"].steps]
+    assert "hyper-fresh-check" in labels
+    assert "hyper-spectral-check" in labels
+    assert "hyper-core-periphery-check" in labels
+
+
 def test_advisory_live_invariants_is_exclusive():
     # wall_time_reclaim S5 (2026-11-29): the live suite's 4 xdist workers
     # co-running with the short legs on 4 cores inflated its hot tests 3-6x

@@ -179,6 +179,23 @@ def store_rowcount(
         conn.close()
 
 
+def set_view(
+    incidence: dict[str, list[str]], *, min_k: int = 1
+) -> tuple[dict[str, list[str]], int]:
+    """Drop hyperedges with fewer than ``min_k`` members; return kept + dropped.
+
+    The one shared degeneracy filter (polyadic_adoption_assessment A2): the
+    931 size-1/2 hyperedges carry no set semantics and every lane re-implements
+    its own guard. ``min_k=1`` is byte-for-byte today's behaviour (nothing
+    dropped); ``min_k=3`` keeps only genuine sets. The kept dict preserves the
+    input order so callers' output stays deterministic.
+    """
+    if min_k <= 1:
+        return dict(incidence), 0
+    kept = {label: members for label, members in incidence.items() if len(members) >= min_k}
+    return kept, len(incidence) - len(kept)
+
+
 def incidence_dict(tbl: pa.Table) -> dict[str, list[str]]:
     """Arrow long-form -> ``{edge_type:label: [members]}`` in row order.
 

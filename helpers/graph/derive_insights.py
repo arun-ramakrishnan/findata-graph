@@ -134,6 +134,7 @@ from helpers.core.edition_index import (  # noqa: E402
     resolve_edition_string,
     source_note_index,
 )
+from helpers.maintenance.date_edges import parse_issue_date  # noqa: E402
 from helpers.core.frontmatter import (  # noqa: E402
     bump_generated,
     render_frontmatter,
@@ -448,6 +449,12 @@ class Quote:
     as_of_edition: str | None = None
     source_ref: str = QUOTES_PREFIX
     properties: dict = field(default_factory=dict)
+    # v18 dating (quote_edition_dating): filled at the write boundary from
+    # the edition note's printed masthead date; never parsed from the quote.
+    valid_from: str | None = None
+    valid_to: str | None = None
+    date_precision: str | None = None
+    date_source: str | None = None
 
 
 @dataclass
@@ -1914,11 +1921,54 @@ def _edition_stem(edition: str | None, index: dict | None, memo: dict[str, str])
     return stem
 
 
+def _edition_date_fields(
+    edition: str | None,
+    index: dict | None,
+    memo: dict[str, tuple[str | None, str | None, str | None]],
+) -> tuple[str | None, str | None, str | None]:
+    """(valid_from, date_precision, date_source) for an edition title.
+
+    The edition note's PRINTED masthead issue date is the edition's own
+    date (``date_edges.parse_issue_date`` over the full note body). A note
+    that prints no date stays undated (None, None, None): the git add date
+    is NOT a fallback, because 80+ Chatter notes share one backfill commit
+    (2026-08-15) and borrowing it would date a whole corpus wrong.
+    """
+    if edition is None:
+        return None, None, None
+    cached = memo.get(edition)
+    if cached is not None:
+        return cached
+    out: tuple[str | None, str | None, str | None] = (None, None, None)
+    note = resolve_edition_string(edition, index) if index is not None else None
+    if note is not None:
+        try:
+            printed = parse_issue_date(
+                note.read_text(encoding="utf-8", errors="replace"), scan_lines=None
+            )
+        except OSError:
+            printed = None
+        if printed:
+            out = (printed, _precision_of_iso(printed), "printed_issue_date")
+    memo[edition] = out
+    return out
+
+
+def _precision_of_iso(iso: str) -> str:
+    """day|month|year from an ISO date's shape (mirrors events.date_precision)."""
+    if iso[5:10] == "01-01":
+        return "year"
+    if iso[8:10] == "01":
+        return "month"
+    return "day"
+
+
 _INSERT_QUOTE_SQL = """
 INSERT INTO quotes
     (entity, quote_text, paraphrase, speaker_name, speaker_title,
-     as_of_edition, source_ref, properties)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     as_of_edition, source_ref, properties,
+     valid_from, valid_to, date_precision, date_source)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 _INSERT_METRIC_SQL = """
 INSERT INTO company_metrics
@@ -1935,6 +1985,10 @@ _QUOTE_CONTENT_COLS = (
     "as_of_edition",
     "source_ref",
     "properties",
+    "valid_from",
+    "valid_to",
+    "date_precision",
+    "date_source",
 )
 _METRIC_CONTENT_COLS = (
     "entity",
@@ -2005,19 +2059,32 @@ def apply_quotes(
         seen.add(key)
         uniq.append(q)
     quotes = uniq
-    new_rows = [
-        (
-            q.entity,
-            q.quote_text,
-            q.paraphrase,
-            q.speaker_name,
-            q.speaker_title,
-            _edition_stem(q.as_of_edition, index, stem_memo),
-            q.source_ref,
-            json.dumps(q.properties, ensure_ascii=False, sort_keys=True),
+    date_memo: dict[str, tuple[str | None, str | None, str | None]] = {}
+    rows: list[tuple] = []
+    for q in quotes:
+        # v18: the quote inherits its edition note's date unless the caller
+        # already stamped one (an explicit date always wins).
+        if q.valid_from is None:
+            vf, prec, src = _edition_date_fields(q.as_of_edition, index, date_memo)
+        else:
+            vf, prec, src = q.valid_from, q.date_precision, q.date_source
+        rows.append(
+            (
+                q.entity,
+                q.quote_text,
+                q.paraphrase,
+                q.speaker_name,
+                q.speaker_title,
+                _edition_stem(q.as_of_edition, index, stem_memo),
+                q.source_ref,
+                json.dumps(q.properties, ensure_ascii=False, sort_keys=True),
+                vf,
+                q.valid_to,
+                prec,
+                src,
+            )
         )
-        for q in quotes
-    ]
+    new_rows = rows
     try:
         if dry_run:
             return stable_prefix_diff(conn, "quotes", QUOTES_PREFIX, _QUOTE_CONTENT_COLS, new_rows)

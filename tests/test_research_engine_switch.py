@@ -296,7 +296,11 @@ class TestWriterHelperParity:
             s_gen = dbmod.ensure_db_meta(scon)
             d_gen = dbmod.ensure_db_meta(dcon)
             assert s_gen == d_gen == 1
-            assert dbmod.get_user_version(scon) == dbmod.get_user_version(dcon) == 17
+            assert (
+                dbmod.get_user_version(scon)
+                == dbmod.get_user_version(dcon)
+                == dbmod.EXPECTED_USER_VERSION
+            )
             assert dbmod.bump_generation(scon) == dbmod.bump_generation(dcon) == 2
             assert dbmod.get_generation(scon) == dbmod.get_generation(dcon) == 2
         finally:

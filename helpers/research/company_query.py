@@ -2,7 +2,7 @@
 """company_query — read-only composite company analytics over the repo stores.
 
 One query string -> typed target -> entity set that every verb accepts:
-``snapshot`` (one entity, 14 sections), ``group`` (three labeled rosters +
+``snapshot`` (one entity, 16 sections), ``group`` (three labeled rosters +
 bounded relations), ``bulk`` (any resolved set, JSONL/CSV) and ``digest``
 (typed-key digest JSON for the opt-in master_query ``company`` leg).
 
@@ -82,6 +82,8 @@ SECTION_ORDER: tuple[str, ...] = (
     "index_membership",
     "mca_cin",
     "figi",
+    "core_periphery",
+    "shared_hyperedges",
 )
 
 # Identifier shape tests (key 1). Order = attempt order. CIN: U/L + 5 digits
@@ -822,6 +824,76 @@ def section_graph_analytics(src: Sources, name: str) -> dict:
     return {r[0]: _graph_analytics_value(r[1]) for r in rows}
 
 
+def section_core_periphery(src: Sources, name: str) -> dict:
+    """core-periphery rank among companies (hyper_cli_gate_adoption S4).
+
+    ``core_periphery`` is a graded coreness in [0,1]; the section reports the
+    value, the rank among entities carrying the metric, and the payload's
+    ``seed``/``n_iter`` so a reader can reproduce or judge the fit.
+    """
+    if not src.has("research", "graph_analytics"):
+        return {}
+    row = src.fetch(
+        "research",
+        "graph_analytics",
+        "SELECT value FROM {t} WHERE entity_name = ? AND metric = 'core_periphery'",
+        [name],
+    )
+    if not row:
+        return {}
+    payload = _graph_analytics_value(row[0][0])
+    value = payload.get("value") if isinstance(payload, dict) else payload
+    if value is None or not isinstance(value, (int, float, str)):
+        return {}
+    rank = src.fetch(
+        "research",
+        "graph_analytics",
+        "SELECT COUNT(*) FROM {t} WHERE metric = 'core_periphery' "
+        "AND CAST(json_extract_string(value, '$.value') AS DOUBLE) > ?",
+        [float(value)],
+    )
+    total = src.fetch(
+        "research",
+        "graph_analytics",
+        "SELECT COUNT(*) FROM {t} WHERE metric = 'core_periphery'",
+    )
+    out: dict = {"value": value, "rank": (rank[0][0] + 1) if rank else None}
+    if total:
+        out["of"] = total[0][0]
+    if isinstance(payload, dict):
+        for key in ("seed", "n_iter"):
+            if key in payload:
+                out[key] = payload[key]
+    return out
+
+
+def section_shared_hyperedges(src: Sources, name: str, *, top: int = 10) -> list[dict]:
+    """Top co-member companies over k>=3 hyperedges, per family (S4).
+
+    The set-view filter (k>=3) is applied inline: size is the incidence
+    count, so a hyperedge with fewer than 3 members never contributes.
+    """
+    if not (src.has("research", "hyper_edges") and src.has("research", "hyper_incidences")):
+        return []
+    rows = src.fetch(
+        "research",
+        "hyper_edges",
+        "WITH mine AS ("
+        "  SELECT i.edge_id FROM {t2} i WHERE i.entity_name = ?"
+        "), sized AS ("
+        "  SELECT h.edge_id, COUNT(*) AS n FROM {t2} h WHERE h.edge_id IN (SELECT edge_id FROM mine)"
+        "  GROUP BY h.edge_id HAVING COUNT(*) >= 3"
+        ") "
+        "SELECT e.edge_type, i.entity_name, COUNT(*) AS shared "
+        "FROM {t2} i JOIN {t} e ON e.id = i.edge_id "
+        "WHERE i.edge_id IN (SELECT edge_id FROM sized) AND i.entity_name <> ? "
+        "GROUP BY e.edge_type, i.entity_name ORDER BY shared DESC, i.entity_name LIMIT ?",
+        [name, name, top],
+        table2="hyper_incidences",
+    )
+    return [{"family": r[0], "company": r[1], "shared_hyperedges": r[2]} for r in rows]
+
+
 def section_edge_counts(src: Sources, name: str) -> dict:
     if not src.has("research", "graph_edges"):
         return {}
@@ -1076,7 +1148,7 @@ def section_figi(src: Sources, name: str, ticker: str | None, isins: list[str]) 
 
 
 def snapshot_sections(src: Sources, name: str) -> dict:
-    """All 14 sections for one entity (missing tables -> coverage notes)."""
+    """All 16 sections for one entity (missing tables -> coverage notes)."""
     ent = _entity_row(src, name)
     ticker = ent.get("ticker")
     isins = _isins_of(src, name)
@@ -1095,6 +1167,8 @@ def snapshot_sections(src: Sources, name: str) -> dict:
     secs["index_membership"] = section_index_membership(src, name, isins)
     secs["mca_cin"] = section_mca_cin(src, name, ent.get("cin"))
     secs["figi"] = section_figi(src, name, ticker, isins)
+    secs["core_periphery"] = section_core_periphery(src, name)
+    secs["shared_hyperedges"] = section_shared_hyperedges(src, name)
     return {
         "entity": name,
         "sections": secs,
@@ -1795,7 +1869,7 @@ def _build_parser() -> argparse.ArgumentParser:
             help="disambiguate a label that exists at two levels",
         )
 
-    sp = sub.add_parser("snapshot", help="14-section snapshot for one entity")
+    sp = sub.add_parser("snapshot", help="16-section snapshot for one entity")
     add_target_args(sp)
     sp.add_argument("--format", choices=("human", "json"), default="human")
     sp.add_argument("--fields", default=None, help="comma list of sections to include")

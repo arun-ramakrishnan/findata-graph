@@ -92,6 +92,12 @@ def _cli(argv: list[str] | None = None) -> int:
         action="store_true",
         help=f"persist per-node coreness to graph_analytics (metric {METRIC}); default: report only",
     )
+    p.add_argument(
+        "--min-k",
+        type=int,
+        default=1,
+        help="drop hyperedges with fewer than k members (shared set filter; default 1 = keep all)",
+    )
     args = p.parse_args(argv)
 
     sources = [s.strip() for s in args.sources.split(",") if s.strip()]
@@ -104,13 +110,17 @@ def _cli(argv: list[str] | None = None) -> int:
         )
         return 0
     raw = ha.incidence_dict(ha.load_incidence_arrow(sources))
+    raw, n_min_k = ha.set_view(raw, min_k=args.min_k)
     kept, giants, singles = _exclude_degenerate(raw, allow_giant=args.allow_giant)
     if giants:
         print(f"WARNING: excluded {len(giants)} giant hyperedge(s)", file=sys.stderr)
     if not kept:
         print("SKIP: no hyperedges left after the degeneracy guard — nothing to compute")
         return 0
-    print(f"incidence: {len(raw)} hyperedges, {len(kept)} kept, {len(singles)} singletons dropped")
+    print(
+        f"incidence: {len(raw)} hyperedges, {len(kept)} kept, {len(singles)} singletons dropped"
+        + (f", {n_min_k} below --min-k {args.min_k}" if n_min_k else "")
+    )
     t0 = time.perf_counter()
     memberships = fit_core_periphery(
         kept, seed=args.seed, n_iter=args.n_iter, greedy_start=args.greedy_start

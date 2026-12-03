@@ -88,8 +88,15 @@ def write_hif_parquet(
     *,
     db_path: str | Path | None = None,
     network_type: str = "undirected",
+    min_k: int = 1,
 ) -> dict[str, Path]:
-    """Live store → three zstd parquet tables with HIF column names."""
+    """Live store → three zstd parquet tables with HIF column names.
+
+    ``min_k`` (default 1) drops hyperedges with fewer than k members before
+    export; the store is filtered in SQL so edges, incidences and nodes all
+    shrink together (a member only appearing in a dropped edge leaves the
+    node set too).
+    """
     import duckdb
     from helpers.core.duckdb_shared import memory_cap_config
 
@@ -97,34 +104,40 @@ def write_hif_parquet(
     out.mkdir(parents=True, exist_ok=True)
     ph = ", ".join("?" for _ in sources)
     con = duckdb.connect(**memory_cap_config())
+    # Shared set filter (ha.set_view's SQL twin): one keep-set of edge ids,
+    # so edges/incidences/nodes shrink together.
+    keep = (
+        "WITH keep AS ("
+        "SELECT id, edge_type, label FROM src.hyper_edges WHERE edge_type IN (" + ph + ") "
+        "AND id IN (SELECT edge_id FROM src.hyper_incidences GROUP BY edge_id HAVING COUNT(*) >= ?)"
+        ")"
+    )
     try:
         con.execute(_attach_src_sql(db_path))
         nodes = con.sql(
-            "SELECT DISTINCT hi.entity_name AS id, "
+            keep + " SELECT DISTINCT hi.entity_name AS id, "
             "       '{\"entity_type\": \"' || e.entity_type || '\"}' AS attrs "
             "FROM src.hyper_incidences hi "
-            "JOIN src.hyper_edges he ON he.id = hi.edge_id "
+            "JOIN keep k ON k.id = hi.edge_id "
             "LEFT JOIN src.entities e ON e.name = hi.entity_name "
-            f"WHERE he.edge_type IN ({ph}) ORDER BY 1",
-            params=sources,
+            "ORDER BY 1",
+            params=[*sources, min_k],
         ).to_arrow_table()
         edges = con.sql(
-            "SELECT he.edge_type || ':' || he.label AS id, "
+            keep + " SELECT k.edge_type || ':' || k.label AS id, "
             "       json_object('source_ref', he.source_ref, "
             "                   'properties', he.properties, "
             "                   'created_at', he.created_at) AS attrs "
-            "FROM src.hyper_edges he "
-            f"WHERE he.edge_type IN ({ph}) ORDER BY 1",
-            params=sources,
+            "FROM keep k JOIN src.hyper_edges he ON he.id = k.id ORDER BY 1",
+            params=[*sources, min_k],
         ).to_arrow_table()
         incs = con.sql(
-            "SELECT he.edge_type || ':' || he.label AS edge, "
+            keep + " SELECT k.edge_type || ':' || k.label AS edge, "
             "       hi.entity_name AS node, hi.weight AS weight, "
             "       json_object('direction', hi.direction) AS attrs "
             "FROM src.hyper_incidences hi "
-            "JOIN src.hyper_edges he ON he.id = hi.edge_id "
-            f"WHERE he.edge_type IN ({ph}) ORDER BY 1, 2",
-            params=sources,
+            "JOIN keep k ON k.id = hi.edge_id ORDER BY 1, 2",
+            params=[*sources, min_k],
         ).to_arrow_table()
     finally:
         con.close()
@@ -181,20 +194,34 @@ def write_hif_json(out_dir: str | Path, json_path: str | Path) -> Path:
 
 
 def validate_hif_roundtrip(
-    sources: list[str], out_dir: str | Path, *, db_path: str | Path | None = None
+    sources: list[str],
+    out_dir: str | Path,
+    *,
+    db_path: str | Path | None = None,
+    min_k: int = 1,
 ) -> dict[str, int]:
-    """Assert fidelity across store ↔ parquet ↔ JSON skin. Raises on drift."""
+    """Assert fidelity across store ↔ parquet ↔ JSON skin. Raises on drift.
+
+    ``min_k`` must match the export's filter or the count comparisons drift
+    by design (the parquet holds the filtered store).
+    """
     import duckdb
     from helpers.core.duckdb_shared import memory_cap_config
 
     tbls = read_hif_parquet(out_dir)
     ph = ", ".join("?" for _ in sources)
     con = duckdb.connect(**memory_cap_config())
+    src_edges = (
+        "src.hyper_edges he WHERE he.edge_type IN (" + ph + ") "
+        "AND he.id IN (SELECT edge_id FROM src.hyper_incidences "
+        "GROUP BY edge_id HAVING COUNT(*) >= ?)"
+    )
+    params = [*sources, min_k]
     try:
         con.execute(_attach_src_sql(db_path))
 
         def _store_count(q: str) -> int:
-            row = con.execute(q, sources).fetchone()
+            row = con.execute(q, params).fetchone()
             if row is None:
                 raise ValueError(f"count query returned no row: {q[:60]}")
             return int(row[0])
@@ -202,11 +229,11 @@ def validate_hif_roundtrip(
         store_edges, store_incs, store_nodes = (
             _store_count(q)
             for q in (
-                f"SELECT COUNT(*) FROM src.hyper_edges he WHERE he.edge_type IN ({ph})",
-                "SELECT COUNT(*) FROM src.hyper_incidences hi JOIN src.hyper_edges he "
-                f"ON he.id = hi.edge_id WHERE he.edge_type IN ({ph})",
-                "SELECT COUNT(DISTINCT hi.entity_name) FROM src.hyper_incidences hi "
-                f"JOIN src.hyper_edges he ON he.id = hi.edge_id WHERE he.edge_type IN ({ph})",
+                f"SELECT COUNT(*) FROM {src_edges}",
+                "SELECT COUNT(*) FROM src.hyper_incidences hi JOIN "
+                f"{src_edges} ON he.id = hi.edge_id",
+                "SELECT COUNT(DISTINCT hi.entity_name) FROM src.hyper_incidences hi JOIN "
+                f"{src_edges} ON he.id = hi.edge_id",
             )
         )
     finally:
@@ -257,7 +284,7 @@ def _cli(argv: list[str] | None = None) -> int:
     _timer = RunTimer("hyper_hif", mode="validate" if args.validate else "export")
     sources = [s.strip() for s in args.sources.split(",") if s.strip()]
     _p0 = datetime.now()
-    paths = write_hif_parquet(sources, args.out_dir, db_path=args.db_path)
+    paths = write_hif_parquet(sources, args.out_dir, db_path=args.db_path, min_k=args.min_k)
     _timer.record_phase("export", _p0, datetime.now(), extra=f"sources={len(sources)}")
     for fn, pth in paths.items():
         print(f"wrote {pth} ({pq.read_metadata(pth).num_rows} rows, zstd)")
@@ -266,7 +293,9 @@ def _cli(argv: list[str] | None = None) -> int:
         print(f"wrote JSON skin {jp} (transient — do not store)")
     if args.validate:
         _v0 = datetime.now()
-        stats = validate_hif_roundtrip(sources, args.out_dir, db_path=args.db_path)
+        stats = validate_hif_roundtrip(
+            sources, args.out_dir, db_path=args.db_path, min_k=args.min_k
+        )
         _timer.record_phase("validate", _v0, datetime.now())
         print(f"validate OK: {stats}")
     return _timer.finish(0, f"sources={','.join(sources)}")

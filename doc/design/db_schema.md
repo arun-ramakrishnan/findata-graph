@@ -239,6 +239,16 @@ than by rewriting these rows (see that section).
 | `agent_id` / `source_tier` | TEXT | row provenance (S1), converged from `source_ref` prefixes |
 | `properties` | TEXT | JSON, json_valid CHECK |
 | `created_at` | DATETIME | |
+| `valid_from` | DATE | v18: the edition note's PRINTED masthead issue date (first page). A note that prints no date stays NULL — the git add date is never borrowed (80+ Chatter notes share one backfill commit) |
+| `valid_to` | DATE | v18: reserved (open interval); NULL today |
+| `date_precision` | TEXT | v18: `day` / `month` / `year` of `valid_from` |
+| `date_source` | TEXT | v18: `printed_issue_date` (or `explicit` when a caller stamps one) |
+
+Dating is written by `helpers/graph/derive_insights.py::apply_quotes`
+(via `_edition_date_fields`, printed date only) for new rows and
+backfilled once by `helpers/maintenance/backfill_quote_dates.py`
+(dry-run default; `--apply` ALTER-adds the columns, stamps only undated
+rows, and updates the `db_meta.schema_version` mirror to v18).
 
 **UNIQUE(entity, quote_text, as_of_edition)**. Indexes: `(entity,
 as_of_edition)` (timeline query), speaker.

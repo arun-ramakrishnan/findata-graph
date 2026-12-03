@@ -488,6 +488,17 @@ GATES: dict[str, Gate] = {
             Step("swap-fk-integrity", (_PY, "helpers/misc/swap_fk_gate.py")),
             Step("convo-fresh-check", (_MAKE, "convo-fresh")),
             Step("csr-fresh-check", (_MAKE, "csr-check")),
+            # hyper-fresh (hyper_cli_gate_adoption S2): the six HGX hyper
+            # metrics in graph_analytics must match the incidence population;
+            # advisory first, promote to qa after two clean gate arcs (the
+            # csr-fresh path). Remediation: make recompute-hyper.
+            Step("hyper-fresh-check", (_MAKE, "hyper-check")),
+            # hyper QA pins (hyper_cli_gate_adoption S3): the spectral
+            # no-signal guard (existing target, already returns a verdict) and
+            # the core-periphery fixture pin (fast path only; --live is never
+            # in the gate).
+            Step("hyper-spectral-check", (_MAKE, "hyper-spectral-check")),
+            Step("hyper-core-periphery-check", (_MAKE, "hyper-core-periphery-check")),
             Step("lint-audit", (_RUFF, "check", "--select", "S,UP,C901", ".")),
             # Security + compliance legs (2026-10-21 gate-arc expansion).
             # secret-scan is incremental (state under .git/secret-scan/) so

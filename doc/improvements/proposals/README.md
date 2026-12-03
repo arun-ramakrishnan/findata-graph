@@ -43,9 +43,25 @@ entry number and stale DONE pointers):
   k≥3 `--min-k` filter, `hyper-fresh` + hyper QA pins as gate steps,
   `company_query` core-periphery section, freshness pin; grew out of
   `doc/local/evaluations/polyadic_adoption_assessment.md`)
-
+- [`hyper_sql_macros`](hyper_sql_macros.md) (data/, filed 2026-12-03 —
+  certified SQL macros for the hyper layer: `co_members`, `shared_hyperedges`,
+  `hyperedge_profile`, `metric_lookup`; term catalog + teeth; read separately
+  from the gate programme)
 ## Archived proposals
 
+- *(archived 2026-12-03)* — `hyper_edge_dating`
+  (graph/, filed + executed 2026-12-03, completed.md #599 — valid_from
+  backfill for the prediction-grade hyperedge families: edition from the
+  printed masthead date, event from `event_date`/`as_of_edition`, jv from the
+  incidence member pair, merger/demerger from the corporate record; 192 edges
+  / 1853 incidences applied after an ACCEPT eval gate, 198 dated edges live;
+  grew out of S6 of `hyper_cli_gate_adoption`)
+- *(archived 2026-12-03)* — `quote_edition_dating`
+  (database/, filed + executed 2026-12-03, completed.md #600 — schema v18
+  `quotes.valid_from/valid_to/date_precision/date_source` from each Chatter
+  edition's printed masthead date; 7,556 of 9,228 rows dated, 1,672 left
+  honestly undated; backfill tool + `derive_insights` writer; follows
+  `hyper_edge_dating`)
 - *(archived 2026-12-03)* — `hyper_core_periphery_port`
   (graph/, filed + executed 2026-12-03, completed.md #598 — repo-native
   port of the HGX core-periphery MLE with an O(1) switch delta, ≈20–23×

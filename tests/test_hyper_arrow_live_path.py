@@ -89,3 +89,25 @@ def test_live_matches_snapshot_on_the_default_snapshot_when_present():
     ref = ha.load_incidence_arrow(["edition"], source="snapshot")
     assert live.num_rows > 0
     assert live.drop(["weight"]).equals(ref.drop(["weight"]))
+
+
+def test_set_view_is_a_noop_at_k1():
+    inc = {"sector:A": ["a", "b"], "theme:B": ["c"], "supply:C": ["d", "e", "f"]}
+    kept, dropped = ha.set_view(inc, min_k=1)
+    assert kept == inc
+    assert dropped == 0
+
+
+def test_set_view_drops_small_hyperedges_and_preserves_order():
+    inc = {"sector:A": ["a", "b"], "theme:B": ["c"], "supply:C": ["d", "e", "f"]}
+    kept, dropped = ha.set_view(inc, min_k=3)
+    assert kept == {"supply:C": ["d", "e", "f"]}
+    assert dropped == 2
+    assert list(kept) == ["supply:C"]
+
+
+def test_set_view_k2_keeps_dyads_but_not_singletons():
+    inc = {"sector:A": ["a", "b"], "theme:B": ["c"]}
+    kept, dropped = ha.set_view(inc, min_k=2)
+    assert kept == {"sector:A": ["a", "b"]}
+    assert dropped == 1
