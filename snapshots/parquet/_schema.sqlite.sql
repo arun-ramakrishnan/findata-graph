@@ -101,7 +101,7 @@ CREATE TABLE quotes (
     as_of_edition TEXT,                 -- edition_title the quote appeared in
     source_ref    TEXT NOT NULL,        -- "derive:quotes:<newsletter_stem>:<line>"
     properties    TEXT NOT NULL DEFAULT '{}',
-    created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, agent_id TEXT REFERENCES provenance_agents(agent_id) ON UPDATE CASCADE ON DELETE SET NULL, source_tier TEXT CHECK (source_tier IN ('manual','migration','derive','regulator','external')),
+    created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, agent_id TEXT REFERENCES provenance_agents(agent_id) ON UPDATE CASCADE ON DELETE SET NULL, source_tier TEXT CHECK (source_tier IN ('manual','migration','derive','regulator','external')), valid_from DATE, valid_to DATE, date_precision TEXT, date_source TEXT,
     UNIQUE(entity, quote_text, as_of_edition),
     CHECK (json_valid(properties))
 );
