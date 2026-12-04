@@ -55,9 +55,9 @@ def _seed(conn: sqlite3.Connection) -> None:
         ("Alpha Ltd", "IT_Services", "exposed_to", "{}"),
         ("Beta Ltd", "IT_Services", "exposed_to", "{}"),
         ("Gamma Ltd", "Cement", "exposed_to", "{}"),
-        # country star: listed_in
-        ("Alpha Ltd", "India", "listed_in", "{}"),
-        ("Delta Ltd", "India", "listed_in", "{}"),
+        # country star: home_country
+        ("Alpha Ltd", "India", "home_country", "{}"),
+        ("Delta Ltd", "India", "home_country", "{}"),
         # index star: listed_on_index (the S2 hgx_over_dyads lane)
         ("Alpha Ltd", "NIFTY50", "listed_on_index", "{}"),
         ("Beta Ltd", "NIFTY50", "listed_on_index", "{}"),

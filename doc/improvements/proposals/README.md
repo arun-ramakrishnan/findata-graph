@@ -44,6 +44,13 @@ entry number and stale DONE pointers):
   `company_query` core-periphery section, freshness pin; grew out of
   `doc/local/evaluations/polyadic_adoption_assessment.md`)
 
+
+  (data/, filed 2026-12-04 — NSE-preferred tickers on authored notes with
+  ISIN backfill, `listed_in` coverage for the stub universe, empty-ticker
+  and duplicate-ticker hygiene, stubs for absent NSE listings, index
+  membership refresh, untickered-note verification; grew out of the
+  2026-12-04 company/ticker/exchange sweep)
+
 ## Archived proposals
 
 - *(archived 2026-12-04)* — `coverage_ledger_helper_fingerprint`

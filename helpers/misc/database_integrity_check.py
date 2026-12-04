@@ -92,7 +92,8 @@ _KNOWN_EDGE_TYPES: tuple[str, ...] = (
     "cited_in",  # okf_activation P: OKF provenance (company/sector -> edition)
     "semantic_peer",  # E3: embedding cosine neighbours (Relations 2.0)
     "invested_in",  # E5: institution -> company holders (Relations 2.0)
-    "listed_in",  # Country layer C1: company -> country (ticker-derived home market)
+    "home_country",  # Country layer C1: company -> country (ticker-derived home market)
+    "listed_in",  # Listing venue (C1 rework): company -> exchange (ticker-derived)
     "listed_on_index",  # Index-membership fill: company -> index (NSE constituent-derived)
     "rated_by",  # Country layer I2: company -> rating agency (company)
     "regulated_by",  # Country layer I2: company -> institution (RBI/SEBI)
@@ -2655,7 +2656,7 @@ class DatabaseIntegrityChecker:
             .execute(
                 "SELECT COUNT(*) FROM entities WHERE entity_type IN "
                 "('company','sector','super_sector','sub_sector','theme','edition',"
-                "'institution','country','index','person')"
+                "'institution','country','exchange','index','person')"
             )
             .fetchone()[0]
         )
@@ -2735,7 +2736,8 @@ class DatabaseIntegrityChecker:
     ) -> bool:
         """Fileless-but-valid classes (rationale: exemption comment in check_integrity)."""
         return bool(
-            entity_type in ("sub_sector", "theme", "institution", "country", "index", "person")
+            entity_type
+            in ("sub_sector", "theme", "institution", "country", "exchange", "index", "person")
             or (entity_type == "company" and ticker)
             or name in rel_homed
             or (entity_type == "company" and sector_homed is not None and name in sector_homed)
@@ -2834,9 +2836,9 @@ class DatabaseIntegrityChecker:
             # are likewise legitimately fileless — they have no backing note
             # (membership is via the exposed_to edge, not a markdown file). So
             # they share the sub_sector exemption.
-            # Country layer C1: country entities are bare structural rows
-            # (listed_in endpoints, derived from exchange tickers) — the
-            # same fileless class.
+            # Country layer C1: country + exchange entities are bare structural
+            # rows (home_country / listed_in endpoints, derived from exchange
+            # tickers) — the same fileless class.
             # Index-membership fill: index entities are constituent-set nodes
             # (listed_on_index endpoints, derived from the NSE sidecar) — the
             # same fileless class.

@@ -101,7 +101,7 @@ def conn(tmp_path) -> sqlite3.Connection:
             # incidence store since the 2026-10-19 retirement (seeded below).
             ("Alpha", "EV_Transition", "exposed_to", "{}"),
             ("Beta", "EV_Transition", "exposed_to", "{}"),
-            ("Gamma", "India", "listed_in", "{}"),
+            ("Gamma", "India", "home_country", "{}"),
             # symmetric source: same_group with a properties.group key
             ("Alpha", "Beta", "same_group", json.dumps({"group": "M Group"})),
         ],
@@ -782,7 +782,7 @@ class TestLongestChains:
                 ("B", "C", "invested_in"),
                 ("A", "Sec", "part_of"),
                 ("C", "Sec", "part_of"),
-                ("D", "US", "listed_in"),
+                ("D", "US", "home_country"),
             ],  # D isolated in the activity view
         )
         c.commit()
@@ -804,7 +804,7 @@ class TestLongestChains:
         assert "competes_with" in text and "invested_in" in text
         assert "#1 chain" in text and "chain composition" in text
         # ACTIVITY view shatters more (D and US become isolates once
-        # listed_in is excluded; ALL keeps them as a 2-node component).
+        # home_country is excluded; ALL keeps them as a 2-node component).
         all_line = next(ln for ln in lines if ln.startswith("  ALL edges"))
         act_line = next(ln for ln in lines if ln.startswith("  ACTIVITY edges"))
         m_all = re.search(r"(\d+) components", all_line)

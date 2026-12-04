@@ -2784,7 +2784,7 @@
       "name": "ANSA McAL",
       "reason": "no_ticker",
       "sector": "FMCG",
-      "ticker": ""
+      "ticker": null
     },
     {
       "geography_tag": null,
@@ -9252,7 +9252,7 @@
       "name": "Al Habtoor Group",
       "reason": "no_ticker",
       "sector": "International",
-      "ticker": ""
+      "ticker": null
     },
     {
       "geography_tag": null,
@@ -11271,13 +11271,6 @@
       "ticker": null
     },
     {
-      "geography_tag": "geography/usa",
-      "name": "Anthropic",
-      "reason": "no_ticker",
-      "sector": "Technology",
-      "ticker": ""
-    },
-    {
       "geography_tag": null,
       "name": "Antique Granito",
       "reason": "no_ticker",
@@ -11611,6 +11604,13 @@
       "name": "Apollo Health and Lifestyle",
       "reason": "no_ticker",
       "sector": null,
+      "ticker": null
+    },
+    {
+      "geography_tag": "geography/india",
+      "name": "Apollo HealthCo",
+      "reason": "no_ticker",
+      "sector": "Hospitals",
       "ticker": null
     },
     {
@@ -14068,6 +14068,13 @@
       "name": "Aster DM Super-specialty Hospitals (Yeswanthpur)",
       "reason": "no_ticker",
       "sector": null,
+      "ticker": null
+    },
+    {
+      "geography_tag": null,
+      "name": "Aster GCC",
+      "reason": "no_ticker",
+      "sector": "Hospitals",
       "ticker": null
     },
     {
@@ -16950,13 +16957,6 @@
     {
       "geography_tag": null,
       "name": "BLS Consular Service Ireland",
-      "reason": "no_ticker",
-      "sector": null,
-      "ticker": null
-    },
-    {
-      "geography_tag": null,
-      "name": "BLS E Services",
       "reason": "no_ticker",
       "sector": null,
       "ticker": null
@@ -22563,13 +22563,6 @@
     },
     {
       "geography_tag": null,
-      "name": "Brookfield Infrastructure Partners L.P",
-      "reason": "unmapped_suffix",
-      "sector": null,
-      "ticker": "BIP.UN.TO"
-    },
-    {
-      "geography_tag": null,
       "name": "Brookprop Property Management Services",
       "reason": "no_ticker",
       "sector": null,
@@ -23004,13 +22997,6 @@
     },
     {
       "geography_tag": null,
-      "name": "CCL Industries Inc",
-      "reason": "unmapped_suffix",
-      "sector": "FMCG",
-      "ticker": "CCL.B.TO"
-    },
-    {
-      "geography_tag": null,
       "name": "CCL Products (India)",
       "reason": "no_ticker",
       "sector": null,
@@ -23302,13 +23288,6 @@
       "reason": "no_ticker",
       "sector": null,
       "ticker": null
-    },
-    {
-      "geography_tag": null,
-      "name": "CGI Inc",
-      "reason": "unmapped_suffix",
-      "sector": null,
-      "ticker": "GIB.A.TO"
     },
     {
       "geography_tag": null,
@@ -24236,13 +24215,6 @@
     },
     {
       "geography_tag": null,
-      "name": "Canadian Tire Corporation",
-      "reason": "unmapped_suffix",
-      "sector": null,
-      "ticker": "CTC.A.TO"
-    },
-    {
-      "geography_tag": null,
       "name": "Canali India",
       "reason": "no_ticker",
       "sector": null,
@@ -24758,13 +24730,6 @@
       "reason": "no_ticker",
       "sector": null,
       "ticker": null
-    },
-    {
-      "geography_tag": null,
-      "name": "Carlsberg",
-      "reason": "unmapped_suffix",
-      "sector": "FMCG",
-      "ticker": "CARL-B.CO"
     },
     {
       "geography_tag": null,
@@ -26962,7 +26927,7 @@
       "name": "Clix Capital",
       "reason": "no_ticker",
       "sector": "Financial_Services",
-      "ticker": ""
+      "ticker": null
     },
     {
       "geography_tag": null,
@@ -29931,13 +29896,6 @@
       "reason": "no_ticker",
       "sector": null,
       "ticker": null
-    },
-    {
-      "geography_tag": null,
-      "name": "DBS Group",
-      "reason": "unmapped_suffix",
-      "sector": "Banking",
-      "ticker": "D05.SI"
     },
     {
       "geography_tag": null,
@@ -33812,13 +33770,6 @@
     },
     {
       "geography_tag": null,
-      "name": "EAAA India Alternatives",
-      "reason": "no_ticker",
-      "sector": null,
-      "ticker": null
-    },
-    {
-      "geography_tag": null,
       "name": "EAAA Pte",
       "reason": "no_ticker",
       "sector": null,
@@ -35983,13 +35934,6 @@
     {
       "geography_tag": null,
       "name": "Enlighted, Inc., USA",
-      "reason": "no_ticker",
-      "sector": null,
-      "ticker": null
-    },
-    {
-      "geography_tag": null,
-      "name": "Ennature Bio Pharma",
       "reason": "no_ticker",
       "sector": null,
       "ticker": null
@@ -42243,7 +42187,7 @@
       "name": "General Atomics Aeronautical Systems",
       "reason": "no_ticker",
       "sector": "Defense",
-      "ticker": ""
+      "ticker": null
     },
     {
       "geography_tag": null,
@@ -44714,7 +44658,7 @@
       "name": "Google",
       "reason": "no_ticker",
       "sector": "Technology",
-      "ticker": ""
+      "ticker": null
     },
     {
       "geography_tag": null,
@@ -45316,13 +45260,6 @@
       "name": "Greenfuel Energy Solutions",
       "reason": "no_ticker",
       "sector": null,
-      "ticker": null
-    },
-    {
-      "geography_tag": "geography/india",
-      "name": "Greenleaf Envirotech",
-      "reason": "no_ticker",
-      "sector": "Engineering_Capital_Goods",
       "ticker": null
     },
     {
@@ -48694,6 +48631,20 @@
     },
     {
       "geography_tag": null,
+      "name": "Haymaker Acquisition Corp V Redeemable warrants, each whole warrant exercisable for one Class A ordinary share at an exercise price of $11.50",
+      "reason": "unmapped_suffix",
+      "sector": null,
+      "ticker": "HYAC.W"
+    },
+    {
+      "geography_tag": null,
+      "name": "Haymaker Acquisition Corp V Units, each consisting of one Class A ordinary share and one-third of one redeemable warrant",
+      "reason": "unmapped_suffix",
+      "sector": null,
+      "ticker": "HYAC.U"
+    },
+    {
+      "geography_tag": null,
       "name": "Haystack Analytics",
       "reason": "no_ticker",
       "sector": null,
@@ -48963,13 +48914,6 @@
       "name": "Hero InvestCorp",
       "reason": "no_ticker",
       "sector": null,
-      "ticker": null
-    },
-    {
-      "geography_tag": null,
-      "name": "Hero Motors",
-      "reason": "no_ticker",
-      "sector": "Automotive",
       "ticker": null
     },
     {
@@ -51990,13 +51934,6 @@
       "ticker": null
     },
     {
-      "geography_tag": "geography/south_korea",
-      "name": "Hyosung",
-      "reason": "no_ticker",
-      "sector": "Engineering_Capital_Goods",
-      "ticker": ""
-    },
-    {
       "geography_tag": null,
       "name": "HyperVault AI Data Center",
       "reason": "no_ticker",
@@ -52769,13 +52706,6 @@
     {
       "geography_tag": null,
       "name": "IGL Genesis Technology",
-      "reason": "no_ticker",
-      "sector": null,
-      "ticker": null
-    },
-    {
-      "geography_tag": null,
-      "name": "IGL Spirits",
       "reason": "no_ticker",
       "sector": null,
       "ticker": null
@@ -54931,13 +54861,6 @@
     },
     {
       "geography_tag": null,
-      "name": "Indorama",
-      "reason": "no_ticker",
-      "sector": "Chemicals",
-      "ticker": ""
-    },
-    {
-      "geography_tag": null,
       "name": "Indore MMLP",
       "reason": "no_ticker",
       "sector": null,
@@ -55782,13 +55705,6 @@
       "reason": "no_ticker",
       "sector": null,
       "ticker": null
-    },
-    {
-      "geography_tag": null,
-      "name": "Inovance Technology",
-      "reason": "unmapped_suffix",
-      "sector": "Automotive",
-      "ticker": "300124.SZ"
     },
     {
       "geography_tag": null,
@@ -60679,13 +60595,6 @@
     {
       "geography_tag": null,
       "name": "Jio Payments Bank",
-      "reason": "no_ticker",
-      "sector": null,
-      "ticker": null
-    },
-    {
-      "geography_tag": null,
-      "name": "Jio Platforms",
       "reason": "no_ticker",
       "sector": null,
       "ticker": null
@@ -67303,7 +67212,7 @@
       "name": "Larsen & Toubro Infotech",
       "reason": "no_ticker",
       "sector": "Technology",
-      "ticker": ""
+      "ticker": null
     },
     {
       "geography_tag": null,
@@ -70338,13 +70247,6 @@
     },
     {
       "geography_tag": null,
-      "name": "MHP",
-      "reason": "no_ticker",
-      "sector": "Engineering_Capital_Goods",
-      "ticker": ""
-    },
-    {
-      "geography_tag": null,
       "name": "MHR HOLDINGS (MAURITIUS)",
       "reason": "no_ticker",
       "sector": null,
@@ -71108,13 +71010,6 @@
     },
     {
       "geography_tag": null,
-      "name": "MUFG",
-      "reason": "no_ticker",
-      "sector": "Banking",
-      "ticker": ""
-    },
-    {
-      "geography_tag": null,
       "name": "MUMBAI MANTRA MEDIA",
       "reason": "no_ticker",
       "sector": null,
@@ -71613,13 +71508,6 @@
     {
       "geography_tag": null,
       "name": "Mahanadi Coalfield",
-      "reason": "no_ticker",
-      "sector": null,
-      "ticker": null
-    },
-    {
-      "geography_tag": null,
-      "name": "Mahanadi Coalfields",
       "reason": "no_ticker",
       "sector": null,
       "ticker": null
@@ -73207,13 +73095,6 @@
       "ticker": null
     },
     {
-      "geography_tag": "geography/usa",
-      "name": "Mastercard",
-      "reason": "no_ticker",
-      "sector": "Fintech_Payments",
-      "ticker": ""
-    },
-    {
       "geography_tag": null,
       "name": "Mathura Wastewater Management",
       "reason": "no_ticker",
@@ -74485,7 +74366,7 @@
       "name": "Mindtree",
       "reason": "no_ticker",
       "sector": "Technology",
-      "ticker": ""
+      "ticker": null
     },
     {
       "geography_tag": null,
@@ -80435,7 +80316,7 @@
       "name": "New York Life",
       "reason": "no_ticker",
       "sector": "Insurance",
-      "ticker": ""
+      "ticker": null
     },
     {
       "geography_tag": null,
@@ -81307,6 +81188,13 @@
     },
     {
       "geography_tag": null,
+      "name": "NorthStar Earth & Space Enterprises, Inc. Warrants",
+      "reason": "unmapped_suffix",
+      "sector": null,
+      "ticker": "NSTR.W"
+    },
+    {
+      "geography_tag": null,
       "name": "Northern Coalfields",
       "reason": "no_ticker",
       "sector": null,
@@ -81846,6 +81734,13 @@
     },
     {
       "geography_tag": null,
+      "name": "Nth Cycle Holdings, Inc. Class 1 redeemable warrants, each exercisable for one Class A ordinary share at an exercise price of $11.50",
+      "reason": "unmapped_suffix",
+      "sector": null,
+      "ticker": "NTH.W"
+    },
+    {
+      "geography_tag": null,
       "name": "Nucleus Formulation",
       "reason": "no_ticker",
       "sector": null,
@@ -82067,6 +81962,13 @@
       "reason": "no_ticker",
       "sector": null,
       "ticker": null
+    },
+    {
+      "geography_tag": null,
+      "name": "Nuveen Municipal High Income Opportunity Fund Rights (expiring December 2, 2026) Rights",
+      "reason": "unmapped_suffix",
+      "sector": null,
+      "ticker": "NMZ.R"
     },
     {
       "geography_tag": null,
@@ -89651,6 +89553,13 @@
     },
     {
       "geography_tag": null,
+      "name": "Pinnacle Acquisition Corporation Rights, each right entitling the holder to receive one-eighth (1/8) of one Class A ordinary share",
+      "reason": "unmapped_suffix",
+      "sector": null,
+      "ticker": "PNAQ.R"
+    },
+    {
+      "geography_tag": null,
       "name": "Pinnacle Chile SpA",
       "reason": "no_ticker",
       "sector": null,
@@ -89955,7 +89864,7 @@
       "name": "Pizza Hut",
       "reason": "no_ticker",
       "sector": "FMCG",
-      "ticker": ""
+      "ticker": null
     },
     {
       "geography_tag": null,
@@ -93081,6 +92990,13 @@
     },
     {
       "geography_tag": null,
+      "name": "Quantum Space, Inc. Warrants, each whole warrant exercisable for one share of Class A-1 Common Stock at an exercise price of $11.50 per share",
+      "reason": "unmapped_suffix",
+      "sector": null,
+      "ticker": "QSPC.W"
+    },
+    {
+      "geography_tag": null,
       "name": "Qubit Investments Pte",
       "reason": "no_ticker",
       "sector": null,
@@ -95475,13 +95391,6 @@
     },
     {
       "geography_tag": null,
-      "name": "Randstad",
-      "reason": "unmapped_suffix",
-      "sector": "Technology",
-      "ticker": "RAND.AS"
-    },
-    {
-      "geography_tag": null,
       "name": "Ranipur Chunar Power Transmission",
       "reason": "no_ticker",
       "sector": null,
@@ -97728,13 +97637,6 @@
       "ticker": null
     },
     {
-      "geography_tag": "geography/india",
-      "name": "Rentomojo",
-      "reason": "no_ticker",
-      "sector": "Retail",
-      "ticker": null
-    },
-    {
       "geography_tag": null,
       "name": "Renudevi Gopal Agarwal",
       "reason": "no_ticker",
@@ -98657,13 +98559,6 @@
       "reason": "no_ticker",
       "sector": null,
       "ticker": null
-    },
-    {
-      "geography_tag": null,
-      "name": "Rogers Communications Inc",
-      "reason": "unmapped_suffix",
-      "sector": null,
-      "ticker": "RCI.B.TO"
     },
     {
       "geography_tag": null,
@@ -101481,6 +101376,13 @@
     },
     {
       "geography_tag": null,
+      "name": "SQM Group",
+      "reason": "no_ticker",
+      "sector": "Mining",
+      "ticker": null
+    },
+    {
+      "geography_tag": null,
       "name": "SR WR Power Transmission",
       "reason": "no_ticker",
       "sector": null,
@@ -102983,13 +102885,6 @@
       "reason": "no_ticker",
       "sector": null,
       "ticker": null
-    },
-    {
-      "geography_tag": null,
-      "name": "Sankyu Corporation",
-      "reason": "no_ticker",
-      "sector": "Logistics",
-      "ticker": ""
     },
     {
       "geography_tag": null,
@@ -109048,6 +108943,13 @@
     },
     {
       "geography_tag": null,
+      "name": "Skydance Corporation Warrants to Purchase Class B Common Stock",
+      "reason": "unmapped_suffix",
+      "sector": null,
+      "ticker": "SKYD.W"
+    },
+    {
+      "geography_tag": null,
       "name": "Skydeck Properties And Developers",
       "reason": "no_ticker",
       "sector": null,
@@ -110168,6 +110070,20 @@
     },
     {
       "geography_tag": null,
+      "name": "Southport Acquisition Corp. II Redeemable warrants, each whole warrant exercisable for one Class A ordinary share at an exercise price of $11.50",
+      "reason": "unmapped_suffix",
+      "sector": null,
+      "ticker": "PORT.W"
+    },
+    {
+      "geography_tag": null,
+      "name": "Southport Acquisition Corp. II Units, each consisting of one Class A ordinary share and one-third of one redeemable warrant",
+      "reason": "unmapped_suffix",
+      "sector": null,
+      "ticker": "PORT.U"
+    },
+    {
+      "geography_tag": null,
       "name": "Soutik Sarkar",
       "reason": "no_ticker",
       "sector": null,
@@ -110788,13 +110704,6 @@
       "reason": "no_ticker",
       "sector": null,
       "ticker": null
-    },
-    {
-      "geography_tag": null,
-      "name": "Stanley Electric",
-      "reason": "unmapped_suffix",
-      "sector": "Automotive",
-      "ticker": "STANLY.BK"
     },
     {
       "geography_tag": null,
@@ -113202,6 +113111,13 @@
       "name": "Sungai Lestari Investment Pte",
       "reason": "no_ticker",
       "sector": null,
+      "ticker": null
+    },
+    {
+      "geography_tag": null,
+      "name": "Sunil Bharti Mittal",
+      "reason": "no_ticker",
+      "sector": "Diversified",
       "ticker": null
     },
     {
@@ -120444,13 +120360,6 @@
     },
     {
       "geography_tag": null,
-      "name": "Teck Resources",
-      "reason": "unmapped_suffix",
-      "sector": null,
-      "ticker": "TECK.B.TO"
-    },
-    {
-      "geography_tag": null,
       "name": "Tecno Mobile",
       "reason": "no_ticker",
       "sector": null,
@@ -121060,13 +120969,6 @@
     },
     {
       "geography_tag": null,
-      "name": "Thai Union Frozen Products",
-      "reason": "unmapped_suffix",
-      "sector": "Consumer",
-      "ticker": "TU.BK"
-    },
-    {
-      "geography_tag": null,
       "name": "Thai Union Group Public Company",
       "reason": "no_ticker",
       "sector": null,
@@ -121368,21 +121270,7 @@
     },
     {
       "geography_tag": null,
-      "name": "The Industrial & Prudential Investment Co",
-      "reason": "no_ticker",
-      "sector": null,
-      "ticker": null
-    },
-    {
-      "geography_tag": null,
       "name": "The Kolhapur Steel",
-      "reason": "no_ticker",
-      "sector": null,
-      "ticker": null
-    },
-    {
-      "geography_tag": null,
-      "name": "The Lakshmi Mills Company",
       "reason": "no_ticker",
       "sector": null,
       "ticker": null
@@ -122405,13 +122293,6 @@
     {
       "geography_tag": null,
       "name": "Tolexo Online",
-      "reason": "no_ticker",
-      "sector": null,
-      "ticker": null
-    },
-    {
-      "geography_tag": null,
-      "name": "Tonbo Imaging India",
       "reason": "no_ticker",
       "sector": null,
       "ticker": null
@@ -123895,13 +123776,6 @@
     },
     {
       "geography_tag": null,
-      "name": "Triveni Power Transmission",
-      "reason": "no_ticker",
-      "sector": null,
-      "ticker": null
-    },
-    {
-      "geography_tag": null,
       "name": "Triveni Sports",
       "reason": "no_ticker",
       "sector": null,
@@ -124263,13 +124137,6 @@
       "reason": "no_ticker",
       "sector": null,
       "ticker": null
-    },
-    {
-      "geography_tag": null,
-      "name": "UBS",
-      "reason": "unmapped_suffix",
-      "sector": "Capital_Markets",
-      "ticker": "UBSG.SW"
     },
     {
       "geography_tag": null,
@@ -128568,13 +128435,6 @@
       "reason": "no_ticker",
       "sector": null,
       "ticker": null
-    },
-    {
-      "geography_tag": null,
-      "name": "Vingroup JSC",
-      "reason": "unmapped_suffix",
-      "sector": "Diversified",
-      "ticker": "VIC.VN"
     },
     {
       "geography_tag": null,
@@ -133988,7 +133848,7 @@
       "ticker": null
     }
   ],
-  "count": 19141,
-  "generated": "2026-11-20 03:13:59",
+  "count": 19121,
+  "generated": "2026-12-04 14:35:59",
   "parked": 0
 }

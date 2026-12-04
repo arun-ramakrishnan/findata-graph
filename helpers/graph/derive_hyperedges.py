@@ -29,7 +29,7 @@ read (S5):
   hyper edge_type   upstream source     grouping key
   ================  ==================  =======================================
   theme             exposed_to          target (the theme)
-  country           listed_in           target (the country)
+  country           home_country        target (the country)
   group             same_group          properties -> '$.group' (both endpoints
                                         are members — symmetric dyads)
   edition           co_mentioned_in     properties -> '$.edition' (both
@@ -112,7 +112,7 @@ _STAR_SOURCES: list[tuple[str, str, int | None]] = [
     # deleting it from this list is what makes the store the source of
     # truth rather than a copy of one.
     ("theme", "exposed_to", None),
-    ("country", "listed_in", None),
+    ("country", "home_country", None),
     # hgx_over_dyads S2 (2026-10-30): index membership joins the star lane —
     # 6,615 dyads → 57 hyperedges (116× compression), genuinely
     # one-directional (company → index) so the symmetric regroup was
@@ -321,7 +321,6 @@ COMPANY_SUB_SECTORS: dict[str, list[str]] = {
         "Le Travenues Technology",
         "TBO Tek",
         "Yatra Online",
-        "Easy Trip Planners",
     ],
     "Private_Sector": [
         "AU Small Finance Bank",

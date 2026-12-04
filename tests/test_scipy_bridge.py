@@ -1010,9 +1010,9 @@ def test_ppr_all_ppr_top50_tmpstore(tmp_path, monkeypatch):
     names = [f"s{i:02d}" for i in range(25)]
     rows = [(names[i], names[i + 1], "cited_in") for i in range(24)]
     rows += [(names[i + 1], names[i], "cited_in") for i in range(24)]
-    # 4 tagged seeds (LIMIT 50 keeps them all) with their listed_in edges.
+    # 4 tagged seeds (LIMIT 50 keeps them all) with their home_country edges.
     for n in names[:4]:
-        rows.append((n, "india", "listed_in"))
+        rows.append((n, "india", "home_country"))
         scon.execute("INSERT INTO entity_tags VALUES (?, 'market_cap/large_cap')", (n,))
     scon.executemany("INSERT INTO graph_edges VALUES (?, ?, ?)", rows)
     scon.commit()

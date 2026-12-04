@@ -17708,3 +17708,22 @@ The security coverage ledger fingerprints each route handler's source; a helper 
 H1: `route_inventory` records `helpers` (headers module-level function names each handler calls directly, AST `Call` walk against top-level `app.py` defs) and `helpers_fingerprint` (sha256 over concatenated helper sources); the handler `fingerprint` is unchanged so existing rows don't go stale from the extension itself. H2: a recorded helper change now flags its rows with the helper named — warning, error under `--strict` — and rows without the keys warn `HELPER CLOSURE UNRECORDED` until seeded; `plan` reports both; a body-only change is labelled `(source)`. H3: operator go to `seed` the real ledger — all 180 rows baselined (156 app rows carry `helpers`; the 4 non-route `get_graph_connection()` singleton rows and 24 non-app rows untouched by design). Post-seed `check`: rc 0, 39/39 routes, 0 stale / 0 orphaned.
 
 Gates: 72 tests green; `static_checks` exit 0; verdicts unchanged (seed writes helper metadata only). Proposal `archive/security/coverage_ledger_helper_fingerprint.md`.
+
+## 604. Normalise the company ticker and exchange layer — NSE-preferred note tickers, listed_in coverage, identifier hygiene, absent listing stubs
+
+**Date:** filed + executed 2026-12-04 · **Area:** `helpers/maintenance/ticker_normalise.py`, `helpers/maintenance/exchange_sync.py`, `helpers/graph/derive_countries.py`, `helpers/maintenance/fold_identifiers.py`, `memory/data/price_history_weekly.parquet`, note corpus.
+
+The exchange layer was currency-valid but consumer-stale: note tickers preferred `.BO` even when the company lists on NSE, `listed_in` pointed companies at countries, pseudo-ISINs (`NSE:<SYMBOL>`) polluted the identifier registry, and absent NSE listings never got stub entities.
+
+- **S1**: 92 note-backed `.BO → .NS` moves (+6 note-entity converge) via `plan_s1` (ISIN-first routing, symbol fallback with name check, conflict guard). Every moved entity gained its NSE ISIN row. Residual 43 `.BO` proven BSE-only against both NSE masters (see S8 note).
+- **S2**: `listed_in` = company → exchange (22 exchange entities), old company→country edges retyped `home_country`; 9,560 + 10,139 edges; eval gate ACCEPT v22; `derive_countries` reworked.
+- **S3**: `ticker: ''` = 0 (12 nulled, 7 filled, 9 verified unlisted).
+- **S4**: 16 duplicate-identity folds (Forbes, 3 exchange-seeded twins, Anthropic, MUFG, Sankyu, HEG Graphite, LTM/LTIMindtree + Larsen & Toubro Infotech, Arcil/Brooks/Hitachi Energy/Mold Tek, TSF Group→TSF Investments) with notes merged and refs repointed; duplicate tickers = 0.
+- **S5**: 13 fills + 5 repoints (incl. HEG→HEGRAPHITE, CMRSL, TECHLABS, ABSMARINE, SACHEEROME), junk `SML Mahindra Limited-RE` deleted; absent-listings stub seeds live.
+- **S6**: index_sync refresh + derive_indices → 6,645 `listed_on_index` edges (+23, 0 removed), diff archived (s6_before/after).
+- **S7**: 119 names web-verified (7 fills incl. Arcil/PHOK/Brooks/Hitachi Energy India/Mold Tek Packaging/Piramal Enterprises/SQM; ~110 verified-unlisted recorded); Kelvin verified unlisted; TSF resolved via fold.
+- **S8**: BSE rows re-segmented (`segment` = asset class; 7,636 rows), fold guard added; `gone` 7,862 → 226 genuine missing main-equity rows.
+- **NSE SME master wired**: `exchange_sync.fetch_nse()` fetches `/emerge/corporates/content/SME_EQUITY_L.csv` and folds SM/ST as sme; lane refuses to fold without SME rows. Live re-apply: applied 3,223, new 60, gone 35, stubs seeded 58.
+- **Price sidecar** relabeled for 97 moved tickers (533 collision rows collapsed; 0 duplicate dates).
+
+Gates: eval gate ACCEPT v22; `make maint` 10/10 (three quack-stop windows); `make snapshot-check` 0 mismatches; `database_integrity_check` rc 0 (100% validation); `verify_notes` rc 0; `frontmatter_schema` 0 fatal/0 advisory; `make static-checks` rc 0; targeted suites 30 + 12 + 317 passed. Proposal `archive/data/company_ticker_exchange_normalisation.md`.

@@ -97,7 +97,7 @@ ALLOWED_CATEGORIES = (
 # yfinance holders pass (E5), and indices are constituent-set nodes derived
 # from the sidecar (index-membership fill). An empty file_path on these
 # types is by design, so they are skipped without a warning.
-FILELESS_ENTITY_TYPES = ("sub_sector", "theme", "institution", "country", "index")
+FILELESS_ENTITY_TYPES = ("sub_sector", "theme", "institution", "country", "exchange", "index")
 
 # Reverse map: lowercase sector slug (as it appears in `sector/*` tags) -> the
 # canonical PascalCase form stored in entities.sector_classification. Tags are

@@ -92,7 +92,7 @@ help:           ## Show available targets (alphabetical; entries generated from 
 > @echo "  derive-cited-in          Derive cited_in (note -> edition) edges from OKF sources[] frontmatter (okf_activation P)"
 > @echo "  derive-cited-in-rebuild  derive-cited-in + graph-rebuild — the paired run cited_in requires (writes entities+edges, then rebuilds the DuckDB cache to match)"
 > @echo "  derive-co-mentions       Stage newsletter co-mention edition sets (S5: dyads retired; feeds the edition hyperedge family) + cosupply prereg score"
-> @echo "  derive-countries          Derive listed_in (company -> country) edges from exchange tickers (country layer C1)"
+> @echo "  derive-countries          Derive home_country (company -> country) + listed_in (company -> exchange) edges from tickers"
 > @echo "  derive-event-participants Materialise the event_participants n-ary store (person_ontology_spine S4): dry-run default, APPLY=1 writes"
 > @echo "  derive-events            Promote relation edges + extract guidance/management events into the events timeline table"
 > @echo "  derive-hyperedges        Regroup membership dyads into hyper_edges/hyper_incidences (star incidence store)"
@@ -284,8 +284,8 @@ integration:    ## Run end-to-end cross-component pipeline tests (parse_newslett
 > @echo "✓ Integration tests passed (appended to outputs/integration_report.md)"
 
 
-refresh-exchanges:  ## D19: sync exchange masters + detect new listings (lanes as args; APPLY=1 to write)
-> .venv/bin/python3 helpers/maintenance/exchange_sync.py $(filter-out $@,$(filter-out APPLY=1,$(MAKECMDGOALS))) $(if $(APPLY),--apply)
+refresh-exchanges:  ## D19: sync exchange masters + detect new listings (LANES="nse bse ..." subset, default all; APPLY=1 to write; FORCE=1 refetch past freshness; JOBS=N fetch workers, default 4)
+> .venv/bin/python3 helpers/maintenance/exchange_sync.py $(LANES) $(if $(APPLY),--apply) $(if $(FORCE),--force) $(if $(JOBS),--jobs $(JOBS))
 
 refresh-indices:  ## NSE index constituents -> sources.duckdb (Wave 1 broad-based + sectoral; APPLY=1 to write)
 > .venv/bin/python3 helpers/maintenance/index_sync.py $(if $(APPLY),--apply)
@@ -306,6 +306,11 @@ refresh-chain:  ## D20 phase 3 parallel — fetch lanes in parallel, apply seque
 # phase A — parallel fetches; ONE shell for all lanes + wait (each recipe
 # line = its own shell: per-line '&' orphans the lanes and makes 'wait'
 # vacuous, letting phase B race phase A for the sources.duckdb lock)
+# NOTE 2026-12-04: exchange_sync's own LANES now overlap too — the process
+# runs one fetch worker per lane and hands each lane to its in-process
+# writer thread the moment it lands (per-lane scratch files are the
+# hand-off). Phase A stays fetch-only for the chain: the other five tools
+# open sources.duckdb here and DuckDB file mode allows one writer process.
 > @rc=0; \
 > .venv/bin/python3 helpers/maintenance/related_party_sync.py --download --ratings-download --no-load & p1=$$!; \
 > .venv/bin/python3 helpers/maintenance/shareholding_sync.py --rss --bse-rss --fetch-only & p2=$$!; \
@@ -323,6 +328,13 @@ refresh-chain:  ## D20 phase 3 parallel — fetch lanes in parallel, apply seque
 > .venv/bin/python3 helpers/maintenance/enrich_from_yfinance.py --apply-only $(if $(APPLY),--apply)
 > .venv/bin/python3 helpers/maintenance/mca_cin_resolve.py ingest-web --no-revalidate $(if $(APPLY),--apply)
 > .venv/bin/python3 helpers/maintenance/ingest_nse_xbrl.py --new --apply-only $(if $(APPLY),--apply)
+# listing layers off the fresh tickers + index sidecar (ticker/exchange
+# normalisation S2/S6, 2026-12-04): both lanes were manual-only, so every
+# stub-seeding refresh widened the home_country / listed_in gap and left
+# listed_on_index on a stale vintage. APPLY runs only — dry-run parity.
+> $(if $(APPLY),python3 helpers/graph/derive_countries.py --apply; \
+python3 helpers/maintenance/index_sync.py --apply; \
+python3 helpers/graph/derive_indices.py --apply,)
 > $(if $(APPLY),.venv/bin/python3 helpers/maintenance/snapshot_db.py,@echo "dry-run: snapshot export skipped (APPLY=1 writes)")
 
 snapshot:       ## Refresh the versioned DB snapshot (+ HIF rider)
@@ -794,9 +806,9 @@ derive-themes: ## Derive exposed_to (company -> theme) edges from company-note p
 > python3 helpers/graph/derive_themes.py --apply
 > @echo "✓ theme entities + exposed_to edges refreshed"
 
-derive-countries: ## Derive listed_in (company -> country) edges from exchange tickers (country layer C1)
+derive-countries: ## Derive home_country (company -> country) + listed_in (company -> exchange) edges from exchange tickers (country layer C1)
 > python3 helpers/graph/derive_countries.py --apply
-> @echo "✓ country entities + listed_in edges refreshed (no-ticker -> findata/Misc/country_worklist.json)"
+> @echo "✓ country + exchange entities, home_country + listed_in edges refreshed (no-ticker -> findata/Misc/country_worklist.json)"
 
 derive-events: ## Promote relation edges + extract guidance/management events into the events timeline table
 > python3 helpers/graph/derive_events.py --apply

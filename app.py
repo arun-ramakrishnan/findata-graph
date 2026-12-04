@@ -3308,9 +3308,13 @@ _EDGE_SEMANTICS: dict[str, dict[str, object]] = {
         "symmetric": False,
         "semantics": "Institution → company (reported holder stake)",
     },
-    "listed_in": {
+    "home_country": {
         "symmetric": False,
         "semantics": "Company → country (ticker-derived home market)",
+    },
+    "listed_in": {
+        "symmetric": False,
+        "semantics": "Company → exchange (ticker-derived listing venue)",
     },
     "rated_by": {
         "symmetric": False,

@@ -223,9 +223,11 @@ def _with_generation_cache(fn):
 # longer declared — pattern queries are plain SQL JOINs over the e_* tables.
 # The bump forces every existing .duckdb cache cold so no stale fin_graph /
 # __duckpgq_internal catalog entries survive.
-_SCHEMA_VERSION = "17"  # 17: persistent centrality cache — v_centrality_* tables
+_SCHEMA_VERSION = "18"  # 18: country layer C1 rework — e_home_country (company -> country)
+# 17: persistent centrality cache — v_centrality_* tables
 # 16: index-membership fill — v_index / e_listed_on_index
 # 15: h_edge/h_incidence materialised (D4)
+# + e_listed_in (company -> exchange) + v_exchange
 # 14: + v_country / e_listed_in (country layer C1 — company -> country,
 # derived from exchange tickers; out-of-registry like exposed_to because
 # the endpoint kinds are mixed).
@@ -1228,6 +1230,7 @@ _EXTRA_MATERIALIZED = (
     "e_belongs_to",
     "e_exposed_to",
     "e_cited_in",
+    "e_home_country",
     "e_listed_in",
     "e_listed_on_index",
     "e_all_und",
@@ -1359,7 +1362,7 @@ def _compute_input_fingerprints(  # noqa: C901  # fingerprints: per-input-kind b
         FROM fin.entities
         WHERE entity_type IN ('company', 'sector', 'super_sector', 'sub_sector',
                               'theme', 'edition', 'institution', 'country',
-                              'index', 'person')
+                              'exchange', 'index', 'person')
         """
     ).fetchone()
     assert ent is not None  # noqa: S101  # ty narrowing; COUNT aggregate always returns one row
@@ -2085,7 +2088,7 @@ def _materialise_v_nodes(con: duckdb.DuckDBPyConnection) -> None:
         ) mc ON mc.entity_name = e.name
         WHERE e.entity_type IN ('company', 'sector', 'super_sector',
                                 'sub_sector', 'theme', 'edition',
-                                'institution', 'country', 'index',
+                                'institution', 'country', 'exchange', 'index',
                                 'person')
         """
     )
@@ -2121,10 +2124,13 @@ def _materialise_v_nodes(con: duckdb.DuckDBPyConnection) -> None:
     con.execute(
         "CREATE TABLE v_institution AS SELECT id, name FROM v_node WHERE kind='institution'"
     )
-    # Country layer C1: country projection — endpoint of listed_in
+    # Country layer C1: country projection — endpoint of home_country
     # (company -> country, ticker-derived). Out-of-registry like
     # v_theme/v_edition for the same mixed-endpoint reason.
     con.execute("CREATE TABLE v_country AS SELECT id, name FROM v_node WHERE kind='country'")
+    # Listing venue (C1 rework 2026-12-04): endpoint of listed_in
+    # (company -> exchange, ticker-derived).
+    con.execute("CREATE TABLE v_exchange AS SELECT id, name FROM v_node WHERE kind='exchange'")
     # Index-membership fill S3: index projection — endpoint of
     # listed_on_index (company -> index, NSE constituent-derived).
     # Out-of-registry like v_country for the same mixed-endpoint reason.
@@ -2869,17 +2875,30 @@ _MIXED_EDGE_TABLES: dict[str, dict[str, str]] = {
           AND dst_kind = 'edition'
         """,
     },
+    "home_country": {
+        "table": "e_home_country",
+        "ctas": """
+        CREATE TABLE e_home_country AS
+        SELECT src_id AS company_id,
+               dst_id AS country_id,
+               weight, properties, source_ref, valid_from, valid_to
+        FROM _edge_resolved
+        WHERE edge_type = 'home_country'
+          AND src_kind = 'company'
+          AND dst_kind = 'country'
+        """,
+    },
     "listed_in": {
         "table": "e_listed_in",
         "ctas": """
         CREATE TABLE e_listed_in AS
         SELECT src_id AS company_id,
-               dst_id AS country_id,
+               dst_id AS exchange_id,
                weight, properties, source_ref, valid_from, valid_to
         FROM _edge_resolved
         WHERE edge_type = 'listed_in'
           AND src_kind = 'company'
-          AND dst_kind = 'country'
+          AND dst_kind = 'exchange'
         """,
     },
     "listed_on_index": {
@@ -3221,7 +3240,8 @@ def _materialise_edges(con: duckdb.DuckDBPyConnection) -> None:
         _materialise_edge_table(con, etype, spec)
 
     # Mixed-endpoint tables (Bundle M4 belongs_to, D4 exposed_to,
-    # okf_activation P cited_in, Country layer C1 listed_in, Index-membership
+    # okf_activation P cited_in, Country layer C1 home_country + listed_in
+    # (company -> exchange), Index-membership
     # fill S3 listed_on_index): each can't go through the generic registry
     # loop because that loop is structurally binary — mixed kind-pairs get
     # dedicated CTAS, kept verbatim in _MIXED_EDGE_TABLES. Created
@@ -5427,7 +5447,7 @@ def country_companies(
     country: str,
     market_cap: str | None = None,
 ) -> list[dict] | None:
-    """Companies listed in one country (the ``listed_in`` edge).
+    """Companies whose home market is one country (the ``home_country`` edge).
 
     ``country`` resolves case-insensitively against ``v_country.name``
     ('india', 'usa', ...). Optional ``market_cap`` narrows to one bucket
@@ -5440,9 +5460,41 @@ def country_companies(
     if row is None:
         return None
     sql = """SELECT v.id, v."name", v.sector_classification, v.market_cap, v.ticker
-             FROM e_listed_in e
+             FROM e_home_country e
              JOIN v_company v ON v.id = e.company_id
              WHERE e.country_id = ?"""
+    params: list = [row[0]]
+    if market_cap:
+        sql += " AND v.market_cap = ?"
+        params.append(market_cap)
+    sql += ' ORDER BY v."name"'
+    return [
+        dict(zip(["id", "company", "sector", "market_cap", "ticker"], r))
+        for r in con.execute(sql, params).fetchall()
+    ]
+
+
+def companies_on_exchange(
+    con: duckdb.DuckDBPyConnection,
+    exchange: str,
+    market_cap: str | None = None,
+) -> list[dict] | None:
+    """Companies listed on one exchange (the ``listed_in`` edge).
+
+    ``exchange`` resolves case-insensitively against ``v_exchange.name``
+    ('National Stock Exchange', 'Tokyo Stock Exchange', ...). Optional
+    ``market_cap`` narrows to one bucket. Returns ``None`` when the
+    exchange doesn't exist (404 parity for the API layer), else a list of
+    company dicts ordered by name."""
+    row = con.execute(
+        'SELECT id FROM v_exchange WHERE lower("name") = lower(?)', [exchange]
+    ).fetchone()
+    if row is None:
+        return None
+    sql = """SELECT v.id, v."name", v.sector_classification, v.market_cap, v.ticker
+             FROM e_listed_in e
+             JOIN v_company v ON v.id = e.company_id
+             WHERE e.exchange_id = ?"""
     params: list = [row[0]]
     if market_cap:
         sql += " AND v.market_cap = ?"
@@ -5459,7 +5511,7 @@ def country_exposure_bundle(con: duckdb.DuckDBPyConnection) -> dict:
     SQL, Python gets result sets only).
 
     - ``countries``: per-country listing totals with the market-cap bucket
-      histogram (the v14 country layer over ``e_listed_in`` x ``v_company``).
+      histogram (the v14 country layer over ``e_home_country`` x ``v_company``).
     - ``matrix``: country x sector counts (``sector_classification``)."""
     summary = con.execute(
         """
@@ -5469,7 +5521,7 @@ def country_exposure_bundle(con: duckdb.DuckDBPyConnection) -> dict:
                SUM(CASE WHEN v.market_cap = 'small_cap' THEN 1 ELSE 0 END) AS small_cap,
                SUM(CASE WHEN v.market_cap = 'micro_cap' THEN 1 ELSE 0 END) AS micro_cap,
                SUM(CASE WHEN v.market_cap IS NULL THEN 1 ELSE 0 END) AS unbucketed
-        FROM e_listed_in e
+        FROM e_home_country e
         JOIN v_country c ON c.id = e.country_id
         JOIN v_company v ON v.id = e.company_id
         GROUP BY 1 ORDER BY companies DESC, country
@@ -5478,7 +5530,7 @@ def country_exposure_bundle(con: duckdb.DuckDBPyConnection) -> dict:
     matrix = con.execute(
         """
         SELECT c."name" AS country, v.sector_classification AS sector, COUNT(*) AS n
-        FROM e_listed_in e
+        FROM e_home_country e
         JOIN v_country c ON c.id = e.country_id
         JOIN v_company v ON v.id = e.company_id
         WHERE v.sector_classification IS NOT NULL

@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
 """Tests for helpers/graph/derive_countries.py (country layer C1).
 
-Two layers, mirroring test_derive_themes:
-  * classify_ticker / derive_rows are pure over ticker strings + a
-    seeded DB — these pin the CONSERVATION contract: unmapped dotted
-    suffixes and no-ticker companies are never guessed (worklist), and
-    the audited ADR/OTC overrides never land in the usa bucket.
-  * create_country_entities / apply_edges hit a temp SQLite DB — these
-    pin idempotency (INSERT OR IGNORE) and the country-entity contract.
+Two edge layers off one signal (S2 rework 2026-12-04):
+  * ``home_country``  company -> country  (the home market)
+  * ``listed_in``     company -> exchange (the listing venue)
+
+Mirroring test_derive_themes:
+  * classify_ticker / classify_venue / derive_rows are pure over ticker
+    strings + a seeded DB — these pin the CONSERVATION contract: unmapped
+    dotted suffixes and no-ticker companies are never guessed (worklist),
+    the audited ADR/OTC overrides never land in the usa bucket, and a
+    plain symbol never gets a venue edge.
+  * create_*_entities / apply_edges / retype_legacy_country_edges hit a
+    temp SQLite DB — these pin idempotency (INSERT OR IGNORE), the
+    country/exchange entity contract and the one-shot retype of the
+    pre-rework company -> country ``listed_in`` rows.
 """
 
 from __future__ import annotations
@@ -74,6 +81,36 @@ class TestClassifyTicker:
     def test_unmapped_dotted_suffix_is_never_guessed(self):
         assert dc.classify_ticker("FOO.ZZ") == (None, "unmapped_suffix")
 
+    def test_every_mapped_suffix_names_one_venue(self):
+        """The two maps share a key set: a home market always has a venue."""
+        assert set(dc.TICKER_SUFFIX_TO_EXCHANGE) == set(dc.TICKER_SUFFIX_TO_COUNTRY)
+
+
+class TestClassifyVenue:
+    def test_suffix_routes_to_the_exchange(self):
+        assert dc.classify_venue("TCS.NS") == ("National Stock Exchange", "suffix:.NS")
+        assert dc.classify_venue("BEL.BO") == ("Bombay Stock Exchange", "suffix:.BO")
+        assert dc.classify_venue("6758.T") == ("Tokyo Stock Exchange", "suffix:.T")
+        assert dc.classify_venue("005930.KS") == ("Korea Exchange", "suffix:.KS")
+        assert dc.classify_venue("060230.KQ") == ("KOSDAQ", "suffix:.KQ")
+        assert dc.classify_venue("RY.TO") == ("Toronto Stock Exchange", "suffix:.TO")
+
+    def test_plain_ticker_has_no_venue(self):
+        """A plain symbol trades in the US, but the symbol does not say
+        which venue — never guessed."""
+        assert dc.classify_venue("WMT") == (None, "plain_ticker")
+
+    def test_no_ticker_and_unmapped(self):
+        assert dc.classify_venue(None) == (None, "no_ticker")
+        assert dc.classify_venue("") == (None, "no_ticker")
+        assert dc.classify_venue("FOO.ZZ") == (None, "unmapped_suffix")
+
+    def test_venues_are_never_the_operating_companies(self):
+        """NSE / BSE / Euronext are listed operators (companies); the
+        venue rows are named after the exchanges."""
+        assert not dc.EXCHANGE_VOCABULARY & {"NSE", "BSE", "Euronext"}
+        assert len(dc.EXCHANGE_VOCABULARY) == len(set(dc.TICKER_SUFFIX_TO_EXCHANGE.values()))
+
     def test_no_ticker(self):
         assert dc.classify_ticker(None) == (None, "no_ticker")
         assert dc.classify_ticker("") == (None, "no_ticker")
@@ -96,13 +133,19 @@ class TestDeriveRows:
                     ("Unlisted PSU Co", None),
                 ],
             )
-            edges, worklist, counts = dc.derive_rows(conn)
+            home, venue, worklist, counts = dc.derive_rows(conn)
             assert counts == {"india": 1, "usa": 1, "uk": 1}
-            assert len(edges) == 3
-            targets = {e[0]: e[1] for e in edges}
+            assert len(home) == 3
+            targets = {e[0]: e[1] for e in home}
             assert targets["Tata Consultancy Services"] == "india"
             assert targets["Walmart"] == "usa"
             assert targets["Diageo plc"] == "uk"  # override, not usa
+            # venue layer: the suffixed ticker only (plain symbols have none)
+            assert [(e[0], e[1]) for e in venue] == [
+                ("Tata Consultancy Services", "National Stock Exchange")
+            ]
+            assert venue[0][2] == {"ticker": "TCS.NS", "via": "suffix:.NS"}
+            assert venue[0][3] == dc.SOURCE_REF
             # The no-ticker company is worklisted, never guessed.
             assert [w["name"] for w in worklist] == ["Unlisted PSU Co"]
             assert worklist[0]["reason"] == "no_ticker"
@@ -118,7 +161,7 @@ class TestDeriveRows:
                 "VALUES ('Unlisted PSU Co', 'geography/india')"
             )
             conn.commit()
-            _, worklist, _ = dc.derive_rows(conn)
+            _, _, worklist, _ = dc.derive_rows(conn)
             assert worklist[0]["geography_tag"] == "geography/india"
         finally:
             conn.close()
@@ -127,9 +170,10 @@ class TestDeriveRows:
         conn = _conn()
         try:
             _seed(conn, [("Walmart", "WMT")])
-            edges, _, _ = dc.derive_rows(conn)
-            assert edges[0][2] == {"ticker": "WMT", "via": "plain:default"}
-            assert edges[0][3] == dc.SOURCE_REF
+            home, venue, _, _ = dc.derive_rows(conn)
+            assert home[0][2] == {"ticker": "WMT", "via": "plain:default"}
+            assert home[0][3] == dc.HOME_SOURCE_REF
+            assert venue == []  # no venue edge for a plain symbol
         finally:
             conn.close()
 
@@ -152,6 +196,50 @@ class TestApplyAndIdempotency:
         finally:
             conn.close()
 
+    def test_create_exchange_entities_idempotent(self):
+        conn = _conn()
+        try:
+            venues = ["National Stock Exchange", "Tokyo Stock Exchange"]
+            assert dc.create_exchange_entities(conn, venues, apply=True) == 2
+            assert dc.create_exchange_entities(conn, venues, apply=True) == 0
+            assert dc.create_exchange_entities(conn, venues, apply=False) == 2  # dry-run count
+            rows = conn.execute(
+                "SELECT name, entity_type, file_path FROM entities"
+                " WHERE entity_type='exchange' ORDER BY name"
+            ).fetchall()
+            assert rows == [
+                ("National Stock Exchange", "exchange", None),
+                ("Tokyo Stock Exchange", "exchange", None),
+            ]
+        finally:
+            conn.close()
+
+    def test_retype_moves_only_the_legacy_country_rows(self):
+        conn = _conn()
+        try:
+            conn.executemany(
+                "INSERT INTO graph_edges (source, target, edge_type, source_ref) VALUES (?, ?, ?, ?)",
+                [
+                    ("TCS", "india", "listed_in", dc.LEGACY_SOURCE_REF),  # pre-rework
+                    ("WMT", "usa", "listed_in", dc.LEGACY_SOURCE_REF),  # pre-rework
+                    ("TCS", "National Stock Exchange", "listed_in", dc.SOURCE_REF),  # venue
+                ],
+            )
+            conn.commit()
+            assert dc.retype_legacy_country_edges(conn, apply=False) == 2  # dry-run count
+            assert dc.retype_legacy_country_edges(conn, apply=True) == 2
+            assert dc.retype_legacy_country_edges(conn, apply=True) == 0  # idempotent
+            rows = conn.execute(
+                "SELECT source, target, edge_type FROM graph_edges ORDER BY edge_type, source"
+            ).fetchall()
+            assert rows == [
+                ("TCS", "india", "home_country"),
+                ("WMT", "usa", "home_country"),
+                ("TCS", "National Stock Exchange", "listed_in"),
+            ]
+        finally:
+            conn.close()
+
     def test_apply_edges_then_rerun_inserts_no_duplicates(self):
         conn = _conn()
         try:
@@ -161,19 +249,19 @@ class TestApplyAndIdempotency:
                     "TCS",
                     "india",
                     {"ticker": "TCS.NS", "via": "suffix:.NS"},
-                    dc.SOURCE_REF,
+                    dc.HOME_SOURCE_REF,
                 )
             ]
             n1 = dc.apply_typed_edges(
-                edges, edge_type="listed_in", symmetric=0, conn=conn, dry_run=False
+                edges, edge_type=dc.HOME_EDGE_TYPE, symmetric=0, conn=conn, dry_run=False
             )
             assert n1 == 1
             n2 = dc.apply_typed_edges(
-                edges, edge_type="listed_in", symmetric=0, conn=conn, dry_run=False
+                edges, edge_type=dc.HOME_EDGE_TYPE, symmetric=0, conn=conn, dry_run=False
             )
             assert n2 == 0
             count = conn.execute(
-                "SELECT COUNT(*) FROM graph_edges WHERE edge_type='listed_in'"
+                "SELECT COUNT(*) FROM graph_edges WHERE edge_type='home_country'"
             ).fetchone()[0]
             assert count == 1
         finally:
@@ -184,11 +272,11 @@ class TestApplyAndIdempotency:
         try:
             edges = [("TCS", "india", {}, "test")]
             n = dc.apply_typed_edges(
-                edges, edge_type="listed_in", symmetric=0, conn=conn, dry_run=True
+                edges, edge_type=dc.HOME_EDGE_TYPE, symmetric=0, conn=conn, dry_run=True
             )
             assert n == 1
             count = conn.execute(
-                "SELECT COUNT(*) FROM graph_edges WHERE edge_type='listed_in'"
+                "SELECT COUNT(*) FROM graph_edges WHERE edge_type='home_country'"
             ).fetchone()[0]
             assert count == 0
         finally:

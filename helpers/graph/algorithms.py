@@ -1768,7 +1768,7 @@ def _cli(argv: list[str] | None = None) -> int:  # noqa: C901
         # 258 India-listed large_cap candidates; cap 50 (alpha order today;
         # a curated top-50 list is the follow-up).
         # PPR projection is include-only relational (PPR_INCLUDE_EDGE_TYPES):
-        # listed_in routed mass through the country hub, then
+        # home_country routed mass through the country hub, then
         # co_mentioned_in volume let IT majors hoover every seed's mass.
         # Seeds with no relational edges are skipped loudly below.
         con = connect(read_only=True, row_factory=None)
@@ -1778,7 +1778,7 @@ def _cli(argv: list[str] | None = None) -> int:  # noqa: C901
                 for r in con.execute(
                     "SELECT DISTINCT t.entity_name FROM entity_tags t "
                     "JOIN graph_edges e ON e.source = t.entity_name "
-                    "AND e.edge_type = 'listed_in' AND e.target = 'india' "
+                    "AND e.edge_type = 'home_country' AND e.target = 'india' "
                     "WHERE t.tag = 'market_cap/large_cap' "
                     "ORDER BY t.entity_name LIMIT 50"
                 ).fetchall()

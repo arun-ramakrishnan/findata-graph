@@ -113,7 +113,8 @@ counts below are the 2026-09-14 snapshot except the retired pair:
 | `cited_in` | company/sector → edition (OKF provenance; okf_activation P) | 0 | 1913 |
 | `co_mentioned_in` | company ↔ company (newsletter co-mention, derived) | 1 | 1329 |
 | ~~`part_of` / `has_company`~~ | company ↔ sector — **RETIRED as stored rows 2026-10-19**; canonical in the sector hyperedges and projected on read into `e_belongs`/`e_has` | – | 0 (projected: 1208 each) |
-| `listed_in` | company → country (geography lane, derived) | 0 | 930 |
+| `home_country` | company → country (geography lane, derived from ticker suffix; renamed from `listed_in` 2026-12-04) | 0 | 10490 |
+| `listed_in` | company → exchange (listing venue, `entity_type='exchange'`, derived from ticker suffix; S2 2026-12-04) | 0 | 10139 |
 | `invested_in` | investor (institution/company) → company | 0 | 715 |
 | `exposed_to` | company → theme (cross-sector) | 0 | 359 |
 | `belongs_to` | sector → super_sector / sub_sector → sector (hierarchy) | 0 | 142 |
@@ -162,7 +163,7 @@ with the dyads). `belongs_to`/`exposed_to` are
 materialised via dedicated CTASs outside `EDGE_REGISTRY` (mixed endpoint
 kinds). `listed_on_index` was never built (`index_membership` column dropped
 2026-07-28; re-ingest from YAML if ever wanted) — distinct from the live
-`listed_in` company→country lane above.
+`home_country` company→country lane above (named `listed_in` until 2026-12-04).
 
 Constraints: orphan edges impossible (FK); no self-loops (CHECK); no
 duplicate directed edges (UNIQUE); provenance NOT NULL; WAL handles

@@ -95,6 +95,7 @@ _CHAINS_EXCLUDE = (
     "has_company",
     "belongs_to",
     "cited_in",
+    "home_country",
     "listed_in",
     "exposed_to",
 )
@@ -1169,7 +1170,7 @@ def _print_country_census() -> None:
             _rows = _dcon.execute(
                 """
                 SELECT c."name", COUNT(*)
-                FROM e_listed_in e
+                FROM e_home_country e
                 JOIN v_country c ON c.id = e.country_id
                 GROUP BY 1 ORDER BY 2 DESC
                 """
@@ -1177,7 +1178,7 @@ def _print_country_census() -> None:
             _row = _dcon.execute(
                 """
                 SELECT COUNT(*)
-                FROM e_listed_in e
+                FROM e_home_country e
                 JOIN v_company v ON v.id = e.company_id
                 WHERE v.market_cap IS NULL
                 """

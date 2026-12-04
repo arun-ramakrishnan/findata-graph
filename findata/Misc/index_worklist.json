@@ -1,12 +1,28 @@
 {
   "constituents": [
     {
-      "company_name": "ABS Marine Services Ltd.",
-      "index": "NIFTY SME EMERGE",
-      "industry": "Services",
-      "isin": "INE0QRV01016",
+      "company_name": "HEG Ltd.",
+      "index": "NIFTY 500",
+      "industry": "Capital Goods",
+      "isin": "INE0Y9J01020",
       "reason": "no_entity",
-      "symbol": "ABSMARINE"
+      "symbol": "HEGRAPHITE"
+    },
+    {
+      "company_name": "HEG Ltd.",
+      "index": "NIFTY 500",
+      "industry": "Capital Goods",
+      "isin": "INE0Y9J01020",
+      "reason": "no_entity",
+      "symbol": "HEGRAPHITE"
+    },
+    {
+      "company_name": "HEG Ltd.",
+      "index": "NIFTY 500",
+      "industry": "Capital Goods",
+      "isin": "INE0Y9J01020",
+      "reason": "no_entity",
+      "symbol": "HEGRAPHITE"
     },
     {
       "company_name": "Aeron Composite Ltd.",
@@ -57,14 +73,6 @@
       "symbol": "CLAYCRAFT"
     },
     {
-      "company_name": "Cyber Media Research & Services Ltd.",
-      "index": "NIFTY SME EMERGE",
-      "industry": "Media Entertainment & Publication",
-      "isin": "INE075Z01011",
-      "reason": "no_entity",
-      "symbol": "CMRSL"
-    },
-    {
       "company_name": "Cash Ur Drive Marketing Ltd.",
       "index": "NIFTY SME EMERGE",
       "industry": "Media Entertainment & Publication",
@@ -103,14 +111,6 @@
       "isin": "INE1W0N01014",
       "reason": "no_entity",
       "symbol": "GENXAI"
-    },
-    {
-      "company_name": "Greenleaf Envirotech Ltd.",
-      "index": "NIFTY SME EMERGE",
-      "industry": "Utilities",
-      "isin": "INE0PLX01017",
-      "reason": "no_entity",
-      "symbol": "GREENLEAF"
     },
     {
       "company_name": "Happy Steels Ltd.",
@@ -185,14 +185,6 @@
       "symbol": "RULKA"
     },
     {
-      "company_name": "Sacheerome Ltd.",
-      "index": "NIFTY SME EMERGE",
-      "industry": "Chemicals",
-      "isin": "INE1ARD01016",
-      "reason": "no_entity",
-      "symbol": "SACHEEROME"
-    },
-    {
       "company_name": "Shreedhar Spinners Ltd.",
       "index": "NIFTY SME EMERGE",
       "industry": "Textiles",
@@ -241,14 +233,6 @@
       "symbol": "TEAMTECH"
     },
     {
-      "company_name": "Trident Techlabs Ltd.",
-      "index": "NIFTY SME EMERGE",
-      "industry": "Information Technology",
-      "isin": "INE0QD201012",
-      "reason": "no_entity",
-      "symbol": "TECHLABS"
-    },
-    {
       "company_name": "Teja Engineering Industries Ltd.",
       "index": "NIFTY SME EMERGE",
       "industry": "Oil Gas & Consumable Fuels",
@@ -273,40 +257,56 @@
       "symbol": "VMOBILE"
     },
     {
-      "company_name": "Ennature Bio Pharma Ltd.",
+      "company_name": "HEG Ltd.",
       "index": "NIFTY TOTAL MARKET",
-      "industry": "Healthcare",
-      "isin": "INE2WCT01016",
+      "industry": "Capital Goods",
+      "isin": "INE0Y9J01020",
       "reason": "no_entity",
-      "symbol": "ENNATURE"
+      "symbol": "HEGRAPHITE"
     },
     {
-      "company_name": "BLS E-Services Ltd.",
+      "company_name": "G.M. Breweries Ltd.",
       "index": "Nifty 1000",
-      "industry": "Information Technology",
-      "isin": "INE0NLT01028",
+      "industry": "Fast Moving Consumer Goods",
+      "isin": "INE075D01018",
       "reason": "no_entity",
-      "symbol": "BLSE"
+      "symbol": "GMBREW"
     },
     {
-      "company_name": "Ennature Bio Pharma Ltd.",
-      "index": "Nifty Microcap 250",
-      "industry": "Healthcare",
-      "isin": "INE2WCT01016",
+      "company_name": "HEG Ltd.",
+      "index": "Nifty MidSmallcap 400",
+      "industry": "Capital Goods",
+      "isin": "INE0Y9J01020",
       "reason": "no_entity",
-      "symbol": "ENNATURE"
+      "symbol": "HEGRAPHITE"
     },
     {
-      "company_name": "Ennature Bio Pharma Ltd.",
+      "company_name": "HEG Ltd.",
+      "index": "Nifty MidSmallcap 400",
+      "industry": "Capital Goods",
+      "isin": "INE0Y9J01020",
+      "reason": "no_entity",
+      "symbol": "HEGRAPHITE"
+    },
+    {
+      "company_name": "HEG Ltd.",
+      "index": "Nifty Smallcap 250",
+      "industry": "Capital Goods",
+      "isin": "INE0Y9J01020",
+      "reason": "no_entity",
+      "symbol": "HEGRAPHITE"
+    },
+    {
+      "company_name": "HEG Ltd.",
       "index": "Nifty Smallcap 500",
-      "industry": "Healthcare",
-      "isin": "INE2WCT01016",
+      "industry": "Capital Goods",
+      "isin": "INE0Y9J01020",
       "reason": "no_entity",
-      "symbol": "ENNATURE"
+      "symbol": "HEGRAPHITE"
     }
   ],
   "count": 38,
-  "generated": "2026-11-14 05:55:22",
+  "generated": "2026-12-04 14:04:44",
   "unmapped_industries": {
     "Media, Entertainment & Publication": [
       "Aqylon Nexus",
@@ -321,6 +321,7 @@
       "Zee Entertainment Enterprises"
     ],
     "Services": [
+      "ABS Marine Services",
       "ANI Integrated Services",
       "Adani Ports and SEZ",
       "Amiable Logistics (India)",
@@ -382,7 +383,6 @@
       "Marc Technocrats",
       "Marinetrans India",
       "Moving Media Entertainment",
-      "Oneclick Logistics India",
       "Phoenix Overseas",
       "Plada Infotech Services",
       "Positron Energy",
@@ -406,7 +406,6 @@
       "Shipping Corporation of India",
       "Shree OSFM E-Mobility",
       "Shreeji Shipping Global",
-      "Spectrum Talent Management",
       "Supreme Facility Management",
       "TVS Supply Chain Solutions",
       "Tejas Cargo India",
@@ -424,6 +423,7 @@
       "Effwa Infra & Research",
       "Enviro Infra Engineers",
       "Felix Industries",
+      "Greenleaf Envirotech",
       "Hi-Green Carbon",
       "Ion Exchange",
       "Namo eWaste Management",

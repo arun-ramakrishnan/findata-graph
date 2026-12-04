@@ -58,6 +58,7 @@ vocabulary.) Endpoint conventions and per-type semantics:
 - cited_in
 - semantic_peer
 - invested_in
+- home_country
 - listed_in
 - listed_on_index
 - rated_by
@@ -66,6 +67,16 @@ vocabulary.) Endpoint conventions and per-type semantics:
 - penalized_by
 
 <!-- /roster -->
+
+**`home_country` / `listed_in` split (2026-12-04, ticker/exchange
+normalisation S2).** `listed_in` was company → country with a listing
+name; it is now company → exchange (`entity_type='exchange'`, full venue
+name — "National Stock Exchange", "Nasdaq"…), and the country layer moved
+to `home_country`. Both are ticker-suffix derived
+(`helpers/core/countries.py`, producer `helpers/graph/derive_countries.py`,
+in `make maint` + the refresh-chain tail); the 930 legacy country rows
+were retyped in place. Venue hubs are excluded from chains/PPR ranking
+alongside `listed_on_index`.
 
 **Retired (2026-10-19): `part_of`/`has_company`.** The §8-R3 gate
 (entry 234; hyperedge absorption) is CLOSED — measured 2026-10-18, all

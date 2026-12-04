@@ -100,7 +100,7 @@ PPR_ALPHA_DEFAULT = 0.85
 # ~0.005 sprinkle on all India-listed rows), which is hub noise, not walk
 # proximity. Baseline default unchanged: closeness/harmonic/katz/eigenvector
 # lanes and their graph_analytics contract keep parity.
-PPR_EXCLUDE_EDGE_TYPES = ("listed_on_index", "listed_in")
+PPR_EXCLUDE_EDGE_TYPES = ("listed_on_index", "home_country", "listed_in")
 # Second noise pass (operator: "sure lets try it", 2026-11-06): flip PPR to
 # an include-only relational projection. co_mentioned_in is newsletter
 # mention VOLUME (9,638 edges) — IT majors hoovered seed mass regardless of

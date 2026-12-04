@@ -991,7 +991,7 @@ DEFAULT_PREDICTION_EDGE_TYPES = [
 # non-membership edge type, i.e. competition, news/research co-occurrence,
 # and the ownership/supply/ratings mass the data lanes landed (2026-09-22:
 # subsidiary_of 11.3k, same_group 9.8k, supplier_to 15.5k, invested_in 755,
-# rated_by 216). Membership stars (listed_on_index, listed_in, part_of,
+# rated_by 216). Membership stars (listed_on_index, home_country, part_of,
 # has_company, belongs_to) are excluded by design: PageRank over them
 # measures index membership, not economic centrality.
 ECONOMIC_EDGE_TYPES = [

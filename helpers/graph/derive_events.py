@@ -263,7 +263,16 @@ _SPAN_STOPWORDS = frozenset(
 # Resolved-but-wrong participants: country/structural entities (india,
 # china, germany...) are real entities but never JV partners.
 _PARTICIPANT_DENYLIST_TYPES = frozenset(
-    {"country", "structural", "edition", "sector", "sub_sector", "theme", "super_sector"}
+    {
+        "country",
+        "structural",
+        "edition",
+        "exchange",
+        "sector",
+        "sub_sector",
+        "theme",
+        "super_sector",
+    }
 )
 # Proper-span candidates inside consortium windows: capitalised word runs
 # (≤5 tokens, may include &/’), filtered by the resolver — anything that

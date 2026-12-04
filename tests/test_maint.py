@@ -151,7 +151,7 @@ class TestPlan:
         # hyper-core-periphery joined 2026-12-03 (hyper_core_periphery_port
         # S2): the repo-native core-periphery MLE lane, after the HGX
         # centralities and before the tail snapshot.
-        assert len(maint.TIER2_STEPS) == 21
+        assert len(maint.TIER2_STEPS) == 23
 
     def test_tier2_steps_order(self):
         # Post-ingest re-derivation: the sector --check gates first
@@ -180,6 +180,8 @@ class TestPlan:
             "sector-hierarchy --check (gate: taxonomy + super-sector notes fresh)",
             "company-embeddings --maint (cached refresh of company_embeddings)",
             "rebuild-doc-search (refresh doc/ FTS+embeddings sidecar index)",
+            "derive-countries (home_country + listed_in edges from exchange tickers)",
+            "derive-indices (index entities + listed_on_index edges from the sidecar)",
             "graph-rebuild (re-stamp after company_embeddings bump)",
             "stamp-centrality (re-stamp v_centrality_* after the rebuild)",
             "recompute-graph (refresh analytics in graph_analytics)",

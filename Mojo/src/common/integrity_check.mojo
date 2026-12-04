@@ -391,6 +391,7 @@ def main() raises:
                 or etype == "theme"
                 or etype == "institution"
                 or etype == "country"
+                or etype == "exchange"
                 or etype == "index"
                 or etype == "person"
                 or (etype == "company" and has_ticker)
@@ -526,7 +527,7 @@ def main() raises:
         "'exposed_to',"  # D4: cross-sector theme membership
         "'cited_in',"  # OKF provenance
         "'semantic_peer','invested_in',"  # Relations 2.0: E3 / E5
-        "'listed_in',"  # Country C1: company -> country
+        "'home_country','listed_in',"  # Country C1 home market + listing venue
         "'listed_on_index',"  # index-membership fill
         "'rated_by','regulated_by','approved_by','penalized_by'"  # Country I2
     )
@@ -1559,7 +1560,7 @@ def main() raises:
                 # contract, and it is 10.
                 "SELECT COUNT(*) FROM entities WHERE entity_type IN "
                 "('company','sector','super_sector','sub_sector','theme',"
-                "'edition','institution','country','index','person')"
+                "'edition','institution','country','exchange','index','person')"
             ).fetchone()[0]
         )
         var dn = String("None")

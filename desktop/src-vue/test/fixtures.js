@@ -86,7 +86,7 @@ export const FIXTURES = {
         1089
       ],
       [
-        "listed_in",
+        "home_country",
         930
       ],
       [
@@ -924,7 +924,7 @@ export const FIXTURES = {
         "weight": 1.0
       },
       {
-        "edge_type": "listed_in",
+        "edge_type": "home_country",
         "source": "CEAT",
         "target": "india",
         "properties": {
@@ -2418,7 +2418,7 @@ export const FIXTURES = {
         "count": 1089
       },
       {
-        "edge_type": "listed_in",
+        "edge_type": "home_country",
         "count": 930
       },
       {

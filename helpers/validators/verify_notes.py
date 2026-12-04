@@ -97,7 +97,7 @@ _KNOWN_TAG_VALUES = {
     "entity_type": frozenset({"company", "sector", "super_sector", "sub_sector", "theme"}),
     "sector": frozenset(s.lower() for s in CANONICAL_SECTORS),
     "market_cap": frozenset({"large_cap", "mid_cap", "small_cap", "micro_cap", "null"}),
-    # Country layer C2: the vocabulary is the ticker-derived listed_in
+    # Country layer C2: the vocabulary is the ticker-derived home_country
     # target set (helpers/core/countries.py). "global" stays for SECTOR
     # notes, whose geography tags describe coverage (31 india / 15 global
     # sector rows, zero slop — measured 2026-09-09); company notes

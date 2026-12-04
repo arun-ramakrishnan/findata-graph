@@ -96,7 +96,13 @@ _STRICT_OWNERSHIP_REL = frozenset(
 
 # Undirected families: (semantic name -> edge types).
 UNDIRECTED_FAMILIES: dict[str, tuple[str, ...]] = {
-    "affiliation": ("same_group", "listed_on_index", "listed_in", "belongs_to"),
+    "affiliation": (
+        "same_group",
+        "listed_on_index",
+        "home_country",
+        "listed_in",
+        "belongs_to",
+    ),
     "competition": ("competes_with",),
     "joint": ("jv_with",),
     "attention": ("co_mentioned_in", "cited_in"),

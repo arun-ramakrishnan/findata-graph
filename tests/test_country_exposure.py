@@ -33,8 +33,8 @@ def mini(tmp_path: Path):
         "(11, 'Beta', 'Auto', 'small_cap', 'BETA.NS'),"
         "(12, 'Gamma', 'Pharma', NULL, 'GMMA')"
     )
-    con.execute("CREATE TABLE e_listed_in(company_id BIGINT, country_id BIGINT)")
-    con.execute("INSERT INTO e_listed_in VALUES (10, 1), (11, 1), (12, 2)")
+    con.execute("CREATE TABLE e_home_country(company_id BIGINT, country_id BIGINT)")
+    con.execute("INSERT INTO e_home_country VALUES (10, 1), (11, 1), (12, 2)")
     yield con
     con.close()
 

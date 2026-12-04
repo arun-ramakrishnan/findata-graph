@@ -567,6 +567,19 @@ TIER2_STEPS: list[tuple[str, list[str]]] = [
     # backs standalone `make recompute-graph`, which should keep failing
     # loudly with the named remedy. Same paired-rebuild idiom as
     # graph-rebuild-h below (D4), for the same reason.
+    # listing layers (ticker/exchange normalisation S2/S6, 2026-12-04): both
+    # producers were manual-only, so every stub-seeding refresh widened the
+    # home_country / listed_in gap and left listed_on_index on a stale
+    # vintage. They read entities.ticker / the constituents sidecar only, so
+    # they run BEFORE the graph cache rebuild that projects their edges.
+    (
+        "derive-countries (home_country + listed_in edges from exchange tickers)",
+        [sys.executable, "helpers/graph/derive_countries.py", "--apply"],
+    ),
+    (
+        "derive-indices (index entities + listed_on_index edges from the sidecar)",
+        [sys.executable, "helpers/graph/derive_indices.py", "--apply"],
+    ),
     (
         "graph-rebuild (re-stamp after company_embeddings bump)",
         [sys.executable, "helpers/graph/query.py", "rebuild"],
@@ -632,7 +645,7 @@ TIER2_STEPS: list[tuple[str, list[str]]] = [
         [sys.executable, "helpers/graph/derive_events.py", "--corpus", "--apply"],
     ),
     # hypergraph incidence backfill (hypergraph_incidence_hyx, 2026-09-13):
-    # regroups the membership dyads (exposed_to/listed_in/same_group —
+    # regroups the membership dyads (exposed_to/home_country/same_group —
     # sector is CANONICAL since the part_of/has_company retirement,
     # 2026-10-19, and is not derived; edition joined them via the S5
     # co_mentioned_in retirement — the family unions the

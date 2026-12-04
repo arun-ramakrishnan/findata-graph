@@ -236,12 +236,16 @@ def test_full_graph_smoke_pr_louvain_leiden_timing():
     rows = B.load_projection()
     # S7: bounds, not pins — the projection grows with the corpus
     # (19,261 edges / 1,648 endpoints at proposal time, 2026-09-12;
-    # 57,632 / 22,054 after the VIGIL corporate intake, 2026-09-23).
-    assert 19_000 <= len(rows) <= 100_000, f"unexpected edge count {len(rows)}"
+    # 57,632 / 22,054 after the VIGIL corporate intake, 2026-09-23;
+    # 106,686 after the home_country + listed_in split added ~20.6k
+    # ticker-derived affiliation edges, 2026-12-04 — which also pulled the
+    # ~5.2k formerly isolated tickered stubs into the projection: 31,145
+    # vertices).
+    assert 19_000 <= len(rows) <= 130_000, f"unexpected edge count {len(rows)}"
     t0 = time.perf_counter()
     g, _ = B.build_graph(rows)
     t_build = time.perf_counter() - t0
-    assert 1_600 <= g.vcount() <= 26_000, f"unexpected node count {g.vcount()}"
+    assert 1_600 <= g.vcount() <= 40_000, f"unexpected node count {g.vcount()}"
 
     t0 = time.perf_counter()
     pr = B.weighted_pagerank(g)

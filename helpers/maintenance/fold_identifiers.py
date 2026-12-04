@@ -270,9 +270,14 @@ def load_exchange_listings(path: Path = SOURCES_DB) -> list[tuple[str, str, str]
         ).fetchall()
     finally:
         con.close()
+    # A pseudo-ID ('NSE:<SYMBOL>', the 2026-09-15 D16 backfill's placeholder
+    # for a listing whose ISIN the master did not carry) is not an ISIN: 1,359
+    # of them were registered as `isin` rows before this filter
+    # (2026-12-04, company_ticker_exchange_normalisation S9).
     return [
         (str(exchange).upper(), str(symbol).upper(), str(isin).upper())
         for exchange, symbol, isin in rows
+        if _is_isin(str(isin))
     ]
 
 

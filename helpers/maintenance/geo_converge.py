@@ -4,7 +4,7 @@
 Country layer C2 (doc/improvements/archive/graph/country_layer_institution_lanes.md).
 Three geography carriers disagreed (measured 2026-09-09: 971 india tag rows
 vs 95 geography: keys vs 850 India-exchange tickers); C1 made
-entities.ticker the authority via listed_in edges, and this editor
+entities.ticker the authority via home_country edges, and this editor
 converges the note layer onto the same answer:
 
   * ticker-backed company note -> geography: <country> key (added or

@@ -1,0 +1,9 @@
+# Entity-name merge plan (ticker_normalise S4 — 2026-12-04)
+# clusters: 1 | source: duplicate-identity folds that block S1/S3
+# survivor rule: the note-backed row wins; the variant is an exchange-seeded stub
+# applied by helpers/maintenance/ticker_normalise.py --slices S4 --apply
+# machine form: _name_merge_plan_ticker_norm.jsonl (verbatim names; regenerate together)
+
+== TSF Investments  (key: tsf investments; refs {'company_embeddings.company_name': 1, 'entities.name': 1, 'entity_tags.entity_name': 3, 'event_participants.participant': 2, 'events.entity': 2, 'events.counterparty': 1, 'events.counterparty_entity': 1, 'graph_analytics.entity_name': 21, 'graph_analytics_contract.entity_name': 3, 'graph_edges.source': 4, 'graph_edges.target': 11, 'hidden_connections.a': 1, 'hidden_connections.b': 1, 'hyper_incidences.entity_name': 3, 'ppr_results.entity': 3, 'ultimate_parent.company': 1, 'ultimate_parent.ultimate_parent': 3})
+   TSF Group  -> fold
+

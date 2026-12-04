@@ -124,6 +124,8 @@ def test_load_exchange_listings_skips_non_equity(tmp_path):
             ("INE000B00001", "Beta ETF", "other", "NSE", "BETAETF"),
             ("INE000C00001", "Gamma Debt", "debt", "BSE", "GAMMA"),
             ("INE000D00001", "Delta", None, "BSE", "DELTA"),
+            ("NSE:EPSILON", "Epsilon", "equity", "NSE", "EPSILON"),  # D16 pseudo-ID
+            ("BSE:800544", "GS19MAR2050", "equity", "BSE", "800544"),  # D16 pseudo-ID
         ],
     )
     con.close()

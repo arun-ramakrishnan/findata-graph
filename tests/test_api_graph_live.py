@@ -361,7 +361,7 @@ class TestGraphEndpointsLive:
 @pytest.mark.live
 class TestCountryEndpointsLive:
     """snapshot_trust_country_exposure S4: /api/graph/country + /exposure
-    over the #219 country layer (v14: v_country 21, e_listed_in 930)."""
+    over the #219 country layer (v14: v_country, e_home_country)."""
 
     def test_country_india_lists_companies(self, live_client):
         r = live_client.get("/api/graph/country/india")

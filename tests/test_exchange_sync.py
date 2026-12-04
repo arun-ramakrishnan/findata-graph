@@ -1,12 +1,15 @@
 """Tests for helpers/maintenance/exchange_sync.py (D19)."""
 
+import argparse
 import io
 import json
 import sqlite3
+import sys
 import zipfile
 
 import duckdb
 import openpyxl
+import pytest
 
 from helpers.maintenance import exchange_sync as xs
 
@@ -66,6 +69,74 @@ def test_fold_new_and_idempotent():
     assert new2 == []  # idempotent
     n, stamp = con.execute("select count(*), max(fetched_at) from exchange_listings").fetchone()
     assert n == 1 and str(stamp) == "2026-09-16"
+
+
+def test_fold_refreshes_existing_row_metadata():
+    # S9 (2026-12-04): an insert-only fold carried the D16 backfill's
+    # pseudo-ISINs ('NSE:<SYMBOL>') forever — a later fetch must refresh them.
+    con = make_con()
+    con.execute(
+        "insert into exchange_listings values ('NSE:AZN', 'Astra Zeneca', null, 'equity',"
+        " 'LSE', 'ftse100', 'AZN', '2026-09-15')"
+    )
+    rows = [
+        {
+            "exchange": "LSE",
+            "symbol": "AZN",
+            "isin": "GB0009895292",
+            "name": "AstraZeneca",
+            "industry": "pharma",
+            "segment": "ftse100",
+            "asset_type": "equity",
+        }
+    ]
+    new, gone = xs.fold(con, rows, "2026-12-04", apply=True)
+    assert new == [] and gone == []
+    isin, name, ind, stamp = con.execute(
+        "select isin, name, industry, fetched_at from exchange_listings"
+    ).fetchone()
+    assert (isin, name, ind) == ("GB0009895292", "AstraZeneca", "pharma")
+    assert str(stamp) == "2026-12-04"
+
+
+def test_fold_blank_master_values_do_not_clobber():
+    con = make_con()
+    con.execute(
+        "insert into exchange_listings values ('GB0009895292', 'AstraZeneca', 'pharma',"
+        " 'equity', 'LSE', 'ftse100', 'AZN', '2026-09-15')"
+    )
+    rows = [{"exchange": "LSE", "symbol": "AZN", "segment": "ftse100", "asset_type": "equity"}]
+    xs.fold(con, rows, "2026-12-04", apply=True)
+    isin, name, ind = con.execute("select isin, name, industry from exchange_listings").fetchone()
+    assert (isin, name, ind) == ("GB0009895292", "AstraZeneca", "pharma")
+
+
+def test_fold_guard_ignores_other_asset_types():
+    # S8: the equity master must neither flag debt rows sharing the segment
+    # `gone` nor insert a duplicate beside a stored row of another asset class
+    # (2026-12-04: the first guard draft doubled BSE 750942 other/equity).
+    con = make_con()
+    con.execute(
+        "insert into exchange_listings values (null, '7.95% GOI 2032', null, 'debt',"
+        " 'BSE', 'main', '800123', '2026-09-15')"
+    )
+    con.execute(
+        "insert into exchange_listings values ('INE680A20011', 'Old Co', null, 'other',"
+        " 'BSE', 'main', '750942', '2026-09-15')"
+    )
+    rows = [
+        {"exchange": "BSE", "symbol": "RELIANCE", "segment": "main", "asset_type": "equity"},
+        {
+            "exchange": "BSE",
+            "symbol": "750942",
+            "name": "New Co",
+            "segment": "main",
+            "asset_type": "equity",
+        },
+    ]
+    new, gone = xs.fold(con, rows, "2026-12-04", apply=True)
+    assert [r["symbol"] for r in new] == ["RELIANCE"] and gone == []
+    assert con.execute("select count(*) from exchange_listings").fetchone()[0] == 3
 
 
 def test_fold_flags_gone_symbols():
@@ -453,3 +524,230 @@ def test_fetch_jpx_pinned_monthly_master(monkeypatch):
     assert out[1]["segment"] == "Growth Market"
     assert "jpx" in xs.LANES
     assert xs.LANE_EXCHANGES["jpx"] == ["TSE"]
+
+
+# ---------------------------------------------------------------- parallel
+# Lanes fetch in parallel; each stages its rows to a scratch file and hands
+# the lane to ONE writer thread, which folds it the moment it arrives.
+
+
+def _parallel_harness(monkeypatch, tmp_path, lanes, fold_impl=None):
+    """Point exchange_sync at a scratch dir + an in-memory store, replace the
+    lane table, and spy on ``_connect`` (store opens) and ``fold``."""
+    import threading
+    import time
+
+    calls: dict[str, list] = {"connect": [], "fold": []}
+    con = make_con()
+    lock = threading.Lock()
+
+    def connect():
+        with lock:
+            calls["connect"].append((threading.current_thread().name, time.monotonic()))
+        return con
+
+    def fold(c, rows, run_date, apply):
+        with lock:
+            calls["fold"].append((threading.current_thread().name, time.monotonic()))
+        if fold_impl is not None:
+            return fold_impl(c, rows, run_date, apply)
+        return list(rows), []
+
+    monkeypatch.setattr(xs, "FETCH_SCRATCH", tmp_path / "scratch")
+    monkeypatch.setattr(xs, "LANES", lanes)
+    monkeypatch.setattr(xs, "_connect", connect)
+    monkeypatch.setattr(xs, "fold", fold)
+    monkeypatch.setattr(xs, "write_worklist", lambda *a: None)
+    return calls
+
+
+def _row(exchange: str, symbol: str) -> dict:
+    return {
+        "exchange": exchange,
+        "symbol": symbol,
+        "name": f"{symbol} Co",
+        "segment": "",
+        "asset_type": "equity",
+    }
+
+
+def test_lanes_fetch_concurrently_and_apply_per_lane(monkeypatch, tmp_path):
+    """Two lanes that each wait for the other (a barrier) can only finish if
+    the fetches overlap; the fast lane is folded BEFORE the slow one lands."""
+    import threading
+
+    barrier = threading.Barrier(2, timeout=10)
+    folded_when_slow_fetched: list[str] = []
+
+    def slow():
+        barrier.wait()
+        threading.Event().wait(0.4)  # slow lane is still fetching…
+        folded_when_slow_fetched.append("slow-fetch-done")
+        return [_row("SSE", "600000")]
+
+    def fast():
+        barrier.wait()
+        return [_row("NSE", "FAST")]
+
+    calls = _parallel_harness(
+        monkeypatch,
+        tmp_path,
+        {"slow": slow, "fast": fast},
+        fold_impl=lambda c, rows, d, a: (
+            folded_when_slow_fetched.append(f"fold:{rows[0]['exchange']}"),
+            (list(rows), []),
+        )[1],
+    )
+    monkeypatch.setattr(sys, "argv", ["exchange_sync", "slow", "fast", "--force"])
+    assert xs.main() == 0
+    # fetches overlapped (neither blocked on the other) and order is per lane
+    assert folded_when_slow_fetched == ["fold:NSE", "slow-fetch-done", "fold:SSE"]
+    assert [c[0] for c in calls["connect"]] == ["writer", "writer"]  # one store owner
+    assert (tmp_path / "scratch" / "slow.json").is_file()
+    assert (tmp_path / "scratch" / "fast.json").is_file()
+
+
+def test_fetch_only_never_opens_the_store(monkeypatch, tmp_path):
+    calls = _parallel_harness(
+        monkeypatch, tmp_path, {"a": lambda: [_row("X", "A")], "b": lambda: [_row("Y", "B")]}
+    )
+    monkeypatch.setattr(sys, "argv", ["exchange_sync", "a", "b", "--force", "--fetch-only"])
+    assert xs.main() == 0
+    assert calls["connect"] == [] and calls["fold"] == []
+    staged = sorted(p.name for p in (tmp_path / "scratch").glob("*.json"))
+    assert staged == ["a.json", "b.json"]
+
+
+def test_apply_only_folds_staged_scratch_without_fetching(monkeypatch, tmp_path):
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    (scratch / "a.json").write_text(json.dumps([_row("X", "A")]))
+    fetched: list[str] = []
+    calls = _parallel_harness(monkeypatch, tmp_path, {"a": lambda: fetched.append("a") or []})
+    monkeypatch.setattr(sys, "argv", ["exchange_sync", "a", "--apply-only"])
+    assert xs.main() == 0
+    assert fetched == [] and len(calls["fold"]) == 1
+    assert calls["connect"][0][0] == "MainThread"  # apply-only runs inline
+
+
+def test_fetch_worker_bug_does_not_block_other_lanes_apply(monkeypatch, tmp_path):
+    def boom():
+        raise ValueError("parser bug")
+
+    calls = _parallel_harness(
+        monkeypatch, tmp_path, {"bad": boom, "good": lambda: [_row("X", "G")]}
+    )
+    monkeypatch.setattr(sys, "argv", ["exchange_sync", "bad", "good", "--force"])
+    with pytest.raises(ValueError, match="parser bug"):
+        xs.main()
+    assert len(calls["fold"]) == 1  # the healthy lane was still applied
+
+
+def test_failed_empty_fetch_keeps_previous_scratch(monkeypatch, tmp_path):
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    (scratch / "sse.json").write_text(json.dumps([_row("SSE", "OLD")]))
+
+    def down():
+        raise OSError("timed out")
+
+    # LANES must be pinned BEFORE _fetch_lane — otherwise the REAL sse lane
+    # runs (200 pages at 2s pacing = a multi-minute live network fetch).
+    monkeypatch.setattr(xs, "LANES", {"sse": down})
+    monkeypatch.setattr(xs, "FETCH_SCRATCH", scratch)
+    assert xs._fetch_lane("sse", argparse.Namespace(tmx_file=[], krx_file=None)) == (
+        [_row("SSE", "OLD")],
+        True,
+    )
+    xs._stage_lane("sse", [], True)
+    assert json.loads((scratch / "sse.json").read_text()) == [_row("SSE", "OLD")]
+
+
+def test_stage_lane_writes_atomically_and_in_every_mode(monkeypatch, tmp_path):
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()  # main() does FETCH_SCRATCH.mkdir; unit tests do their own
+    monkeypatch.setattr(xs, "FETCH_SCRATCH", scratch)
+    xs._stage_lane("nse", [_row("NSE", "X")], failed=False)
+    assert json.loads((scratch / "nse.json").read_text()) == [_row("NSE", "X")]
+    assert not list(scratch.glob("*.tmp"))  # tmp + rename leaves no partial file
+
+
+def test_seed_stubs_skips_instrument_series(tmp_path):
+    # S5 (2026-12-04): a rights entitlement on the equity master is not a
+    # company — seeding it minted "SML Mahindra Limited-RE".
+    assert xs.is_instrument_series("SMLMAH-RE") is True
+    assert xs.is_instrument_series("EMBASSY-RR") is True
+    assert xs.is_instrument_series("KLBRENG-B") is False
+    assert xs.is_instrument_series("RELIANCE") is False
+    con = make_con()
+    con.execute(
+        "create table entities (name varchar primary key, ticker varchar, normalized_name"
+        " varchar, entity_type varchar)"
+    )
+    rows = [
+        {
+            "exchange": "NSE",
+            "symbol": "SMLMAH-RE",
+            "name": "SML Mahindra Limited-RE",
+            "segment": "main",
+            "asset_type": "equity",
+        },
+        {
+            "exchange": "NSE",
+            "symbol": "ACME",
+            "name": "Acme Limited",
+            "segment": "main",
+            "asset_type": "equity",
+        },
+    ]
+    made = xs.seed_stubs(rows, apply=True, con=con)
+    assert made == [("Acme", "ACME")]
+
+
+def test_fetch_nse_loads_main_and_sme_masters(monkeypatch):
+    """The SME list lives at /emerge/corporates/content/ (the legacy
+    path serves a header stub); both files must fold. A failed/empty SME
+    fetch must refuse the whole lane (silent skip would mark stored sme
+    rows ``gone``)."""
+    MAIN = (
+        "SYMBOL,NAME OF COMPANY, SERIES, DATE OF LISTING, PAID UP VALUE, MARKET LOT, ISIN NUMBER, FACE VALUE\n"
+        "TCS,Tata Consultancy Services Limited,EQ,25-Aug-04,10,1,INE467B01029,1\n"
+        "RELIANCE,Reliance Industries Limited,EQ,05-Dec-95,10,1,INE002A01018,10\n"
+    )
+    SME = (
+        "SYMBOL,NAME_OF_COMPANY,SERIES,DATE_OF_LISTING,PAID_UP_VALUE,ISIN_NUMBER,FACE_VALUE,\n"
+        "CMRSL,Cyber Media Research & Services Limited,SM,10-Oct-22,10,INE075Z01011,10,\n"
+        "GREENLEAF,Greenleaf Envirotech Limited,SM,09-Oct-25,10,INE0PLX01017,10,\n"
+        "WATRANA,Watrana Rentals Limited,ST,27-Nov-26,10,INE11NS01011,10,\n"
+    )
+
+    def fake_get(url, referer=None, binary=False, timeout=60, impersonate=None):
+        if url.endswith("/content/equities/EQUITY_L.csv"):
+            return MAIN.encode()
+        if url.endswith("/emerge/corporates/content/SME_EQUITY_L.csv"):
+            return SME.encode()
+        raise AssertionError(f"unexpected url: {url}")
+
+    monkeypatch.setattr(xs, "_get", fake_get)
+    rows = xs.fetch_nse()
+    assert [r["symbol"] for r in rows] == ["TCS", "RELIANCE", "CMRSL", "GREENLEAF", "WATRANA"]
+    segs = {r["segment"] for r in rows}
+    assert segs == {"main", "sme"}
+    assert rows[2]["isin"] == "INE075Z01011"
+    assert rows[3]["ticker"] == "GREENLEAF.NS"
+
+
+def test_fetch_nse_refuses_lane_on_empty_sme_master(monkeypatch):
+    def fake_get(url, referer=None, binary=False, timeout=60, impersonate=None):
+        if url.endswith("/content/equities/EQUITY_L.csv"):
+            return (
+                "SYMBOL,NAME OF COMPANY, SERIES, DATE OF LISTING, PAID UP VALUE, MARKET LOT, ISIN NUMBER, FACE VALUE\n"
+                "TCS,Tata Consultancy Services Limited,EQ,25-Aug-04,10,1,INE467B01029,1\n"
+            ).encode()
+        if url.endswith("/emerge/corporates/content/SME_EQUITY_L.csv"):
+            return b"SYMBOL,NAME_OF_COMPANY,SERIES,DATE_OF_LISTING,PAID_UP_VALUE,ISIN_NUMBER,FACE_VALUE,\n"
+        raise AssertionError("unexpected url")
+
+    monkeypatch.setattr(xs, "_get", fake_get)
+    with pytest.raises(RuntimeError, match="no sme rows"):
+        xs.fetch_nse()

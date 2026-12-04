@@ -1,12 +1,21 @@
 #!/usr/bin/env python3
 """Exchange listing sync + IPO intake lane (D19, hyper_lane_wiring.md).
 
-One idempotent command per lane: fetch the exchange master, fold rows
-into ``sources.duckdb::exchange_listings`` (deduped on exchange/symbol/
-segment), diff new symbols against the store (the IPO detector), seed
-stubs for confirmed rows, and write a review worklist. Renames and
-delistings (symbols that vanished from the master) are flagged, never
-acted on automatically.
+One command over all lanes, parallel by default (2026-12-04): each lane runs
+on its own fetch worker, stages its master rows to a scratch file under
+``FETCH_SCRATCH/<lane>.json`` (written in EVERY mode, so a stall, kill or
+later ``--apply-only`` never costs a re-fetch), and hands the lane to ONE
+in-process writer thread — the only ``sources.duckdb`` opener — which folds
+each lane the moment it arrives (operator design m01836: "designated thread
+to do db write and all data fetch can pass file path to it with data"). A
+slow lane (sse pages at 2s with retries) therefore never holds another
+lane's store write; ``--jobs 1`` serializes the fetch workers. The default is
+4 workers; ``--jobs 0`` widens that to one worker per lane. A failed
+fetch falls back to the lane's previous scratch rows (STALE-FALLBACK,
+review-only). Fold dedupes on exchange/symbol/segment, diffs new symbols
+against the store (the IPO detector), flags vanished symbols (renames and
+delistings — review, never automatic), seeds stubs for confirmed rows, and
+writes a review worklist.
 
 Lanes (stability register in doc/design/data_sources.md):
 - hkex/szse/sse/twse/wiki: stable endpoints, scriptable
@@ -28,13 +37,16 @@ import os
 import re
 import sqlite3
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
 import zipfile
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
+from queue import Queue
 from typing import Literal, overload
 
 REPO = Path(__file__).resolve().parents[2]
@@ -560,36 +572,60 @@ def ingest_krx(path: Path) -> list[Row]:
 
 
 def fetch_nse() -> list[Row]:
-    """NSE EQUITY_L.csv master: SYMBOL/NAME/SERIES/ISIN. Series EQ/BE/BZ
-    -> main, SM/YM/ST -> sme. Names keep their Ltd/Limited form (store
-    convention)."""
+    """NSE masters: EQUITY_L.csv (mainboard) + the SME list.
+
+    Main board: ``content/equities/EQUITY_L.csv`` (SYMBOL/NAME/SERIES/
+    ISIN); series EQ/BE/BZ -> main. SME: ``/emerge/corporates/content/
+    SME_EQUITY_L.csv`` (the plain ``content/equities/SME_EQUITY_L.csv``
+    path only serves a header stub); series SM/ST -> sme. Names keep
+    their Ltd/Limited form (store convention). The SME fetch is not
+    optional: skipping it would silently mark every stored sme row
+    ``gone`` on the next fold, so the lane refuses to fold without it.
+    """
     import csv as _csv
     import io
 
+    def _parse(text: str) -> list[Row]:
+        out: list[Row] = []
+        for _r in _csv.DictReader(io.StringIO(text)):
+            r = {k.strip(): v for k, v in _r.items()}  # header has stray spaces
+            sym = (r.get("SYMBOL") or "").strip()
+            nm = (r.get("NAME OF COMPANY") or r.get("NAME_OF_COMPANY") or "").strip()
+            series = (r.get("SERIES") or "").strip().upper()
+            isin = (r.get("ISIN NUMBER") or r.get("ISIN_NUMBER") or "").strip()
+            if not sym or not nm or not isin.startswith("IN"):
+                continue
+            seg = "sme" if series in ("SM", "YM", "ST", "SX") else "main"
+            out.append(
+                {
+                    "exchange": "NSE",
+                    "symbol": sym,
+                    "name": nm,
+                    "isin": isin,
+                    "segment": seg,
+                    "asset_type": "equity",
+                    "ticker": sym + ".NS",
+                }
+            )
+        return out
+
     b = _get("https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv", binary=True)
     text = b.decode("utf-8-sig", "replace") if isinstance(b, bytes) else b
-    out: list[Row] = []
-    for _r in _csv.DictReader(io.StringIO(text)):
-        r = {k.strip(): v for k, v in _r.items()}  # header has stray spaces
-        sym = (r.get("SYMBOL") or "").strip()
-        nm = (r.get("NAME OF COMPANY") or "").strip()
-        series = (r.get("SERIES") or "").strip().upper()
-        isin = (r.get("ISIN NUMBER") or "").strip()
-        if not sym or not nm or not isin.startswith("IN"):
-            continue
-        seg = "sme" if series in ("SM", "YM", "ST", "SX") else "main"
-        out.append(
-            {
-                "exchange": "NSE",
-                "symbol": sym,
-                "name": nm,
-                "isin": isin,
-                "segment": seg,
-                "asset_type": "equity",
-                "ticker": sym + ".NS",
-            }
+    out = _parse(text)
+    try:
+        sb = _get(
+            "https://nsearchives.nseindia.com/emerge/corporates/content/SME_EQUITY_L.csv",
+            binary=True,
         )
-    return out
+    except Exception as exc:  # noqa: BLE001 - surface the lane failure
+        raise RuntimeError("NSE SME master unavailable — refusing to fold NSE without sme rows") from exc
+    stext = sb.decode("utf-8-sig", "replace") if isinstance(sb, bytes) else sb
+    sme = [r for r in _parse(stext) if r["segment"] == "sme"]
+    if not sme:
+        raise RuntimeError(
+            "NSE SME master returned no sme rows — refusing to fold NSE without sme rows"
+        )
+    return out + sme
 
 
 def fetch_bse() -> list[Row]:
@@ -808,15 +844,29 @@ def _fold_one(
 ) -> tuple[list[Row], list[Row]]:
     exch = rows[0]["exchange"]
     segs = sorted({r["segment"] for r in rows})
+    seg_sql = " and segment in (" + ",".join("?" * len(segs)) + ")"
+    # The dedupe key space is EVERY stored row of the fetched segments — a
+    # fetched symbol never inserts a second row beside a stored one.
     store = con.execute(
-        "select symbol, segment from exchange_listings where exchange = ?"  # noqa: S608  # placeholders only — constant SQL + ? segments
-        " and segment in (" + ",".join("?" * len(segs)) + ")",
+        "select symbol, segment from exchange_listings where exchange = ?" + seg_sql,  # noqa: S608  # placeholders only — constant SQL + ? segments
         [exch, *segs],
     ).fetchall()
     store_keys = {(exch, s, g) for s, g in store}
     fetched = {(r["exchange"], r["symbol"], r["segment"]) for r in rows}
     new_rows = [r for r in rows if (r["exchange"], r["symbol"], r["segment"]) not in store_keys]
-    gone = sorted(store_keys - fetched)
+    # Fold guard (S8): only rows of the fetched asset classes can go `gone` —
+    # the equity master must not flag the D16 debt/G-sec backfill rows that
+    # still share segment `main` (7,862 spurious `gone` on 2026-12-04).
+    atypes = sorted({r.get("asset_type") or "equity" for r in rows})
+    typed_sql = (  # noqa: S608  # placeholders only — constant SQL + ? segments / asset types
+        "select symbol, segment from exchange_listings where exchange = ?"
+        + seg_sql
+        + " and (asset_type in ("
+        + ",".join("?" * len(atypes))
+        + ") or asset_type is null)"
+    )
+    typed = con.execute(typed_sql, [exch, *segs, *atypes]).fetchall()
+    gone = sorted({(exch, s, g) for s, g in typed} - fetched)
     if apply and new_rows:
         # One transaction for the batch (write_txn): steady-state runs fold
         # a handful of rows, but a full re-fold replays the ~52k-row table —
@@ -852,7 +902,56 @@ def _fold_one(
                 " unnest(?::varchar[]), unnest(?::date[])",
                 cols,
             )
+    # Existing keys are REFRESHED, never left at first-seen metadata: the
+    # 2026-09-15 D16 backfill stamped ~1.8k NSE rows with pseudo-ISINs
+    # ('NSE:<SYMBOL>') and an insert-only fold carried them (and every rename)
+    # forever (2026-12-04, company_ticker_exchange_normalisation S9). A
+    # null/blank master value never clobbers a stored one.
+    if apply and len(rows) > len(new_rows):
+        all_cols = list(
+            zip(
+                *(
+                    (
+                        r["symbol"],
+                        r["segment"],
+                        r.get("isin") or "",
+                        r.get("name") or "",
+                        r.get("industry") or "",
+                    )
+                    for r in rows
+                ),
+                strict=True,
+            )
+        )
+        changed = con.execute(
+            "update exchange_listings set"
+            " isin = coalesce(nullif(v.isin, ''), exchange_listings.isin),"
+            " name = coalesce(nullif(v.name, ''), exchange_listings.name),"
+            " industry = coalesce(nullif(v.industry, ''), exchange_listings.industry),"
+            " fetched_at = ?::date"
+            " from (select unnest(?::varchar[]) symbol, unnest(?::varchar[]) segment,"
+            " unnest(?::varchar[]) isin, unnest(?::varchar[]) name,"
+            " unnest(?::varchar[]) industry) v"
+            " where exchange_listings.exchange = ? and exchange_listings.segment = v.segment"
+            " and exchange_listings.symbol = v.symbol",
+            [run_date, *all_cols, exch],
+        ).fetchone()
+        print(f"[{exch}] refreshed={changed[0] if changed else 'n/a'} existing rows", flush=True)
     return new_rows, [{"exchange": e, "symbol": s, "segment": g} for e, s, g in gone]
+
+
+#: NSE/BSE symbol series that name an INSTRUMENT carried on an equity master,
+#: not a company: rights entitlements (-RE), partly-paid / warrants rows
+#: (-WQ, -PP), InvIT / REIT units (-IV, -RR). Seeding them minted
+#: "SML Mahindra Limited-RE" as a company (2026-12-04,
+#: company_ticker_exchange_normalisation S5).
+INSTRUMENT_SERIES = frozenset({"RE", "WQ", "PP", "IV", "RR"})
+
+
+def is_instrument_series(symbol: str) -> bool:
+    """True for ``<SYMBOL>-<series>`` rows whose series is an instrument."""
+    head, sep, tail = symbol.rpartition("-")
+    return bool(head) and sep and tail.upper() in INSTRUMENT_SERIES
 
 
 def seed_stubs(
@@ -869,7 +968,7 @@ def seed_stubs(
     con = con or connect(REPO / "memory" / "research.db")
     cur = con.cursor()
     for r in new_rows:
-        if r.get("asset_type", "equity") != "equity":
+        if r.get("asset_type", "equity") != "equity" or is_instrument_series(r["symbol"]):
             continue
         nm = clean_name(r.get("name") or "")
         if not nm or len(nm) < 3:
@@ -952,6 +1051,98 @@ def write_worklist(new_rows: list[Row], gone: list[Row], seeded: list[tuple[str,
         w.writerows(fresh + kept)
 
 
+def _scratch_path(lane: str) -> Path:
+    return FETCH_SCRATCH / f"{lane}.json"
+
+
+def _fetch_lane(lane: str, args: argparse.Namespace) -> tuple[list[Row], bool]:
+    """Fetch one lane's master. Returns ``(rows, failed)``; on failure the
+    lane's previous scratch file is the stale fallback (review-only rows)."""
+    try:
+        if lane == "tmx":
+            rows = ingest_tmx(args.tmx_file) if args.tmx_file else []
+        elif lane == "krx":
+            rows = ingest_krx(args.krx_file) if args.krx_file else []
+        else:
+            rows = LANES[lane]()
+    except OSError as e:
+        print(f"[{lane}] FETCH-FAILED: {str(e)[:80]}", flush=True)
+        rows = []
+        scratch = _scratch_path(lane)
+        if scratch.exists():
+            try:
+                rows = json.loads(scratch.read_text())
+                print(f"[{lane}] STALE-FALLBACK: {len(rows)} rows from {scratch}", flush=True)
+            except OSError, ValueError:
+                rows = []
+        return rows, True
+    return rows, False
+
+
+def _stage_lane(lane: str, rows: list[Row], failed: bool) -> None:
+    """Hand-off artifact: the lane's rows land in its scratch file (tmp +
+    rename, so the writer never reads a half-written file). Every mode
+    stages, so a later stall, kill or ``--apply-only`` never re-fetches. A
+    failed fetch that found nothing never clobbers a good scratch with ``[]``."""
+    if failed and not rows:
+        return
+    scratch = _scratch_path(lane)
+    tmp = scratch.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(rows))
+    os.replace(tmp, scratch)
+    print(f"[{lane}] fetched={len(rows)} rows -> {scratch}", flush=True)
+
+
+def _fetch_worker(lane: str, args: argparse.Namespace, inbox: Queue) -> None:
+    """Fetch -> stage -> hand the lane to the writer thread. Never opens the
+    store. An unexpected exception travels to the writer as itself, so one
+    lane's bug still lets every other lane apply."""
+    try:
+        rows, failed = _fetch_lane(lane, args)
+        _stage_lane(lane, rows, failed)
+    except Exception as e:  # noqa: BLE001  # forwarded, re-raised on the main thread
+        inbox.put(e)
+        return
+    inbox.put(lane)
+
+
+def _apply_staged(lane: str, run_date: str, apply: bool, sink: dict[str, list[Row]]) -> None:
+    """WRITER THREAD ONLY: read the lane's scratch file and fold it into
+    ``sources.duckdb``. ``sink`` accumulates (new, gone) for the stub seeding
+    and worklist that run once, after every lane is in."""
+    scratch = _scratch_path(lane)
+    rows = jsonio.loads(scratch.read_text()) if scratch.is_file() else []
+    try:
+        con = _connect()
+        try:
+            new, gone = fold(con, rows, run_date, apply)
+        finally:
+            con.close()
+    except OSError as e:  # store failures never block other lanes
+        print(f"[{lane}] FAILED: {str(e)[:80]}", flush=True)
+        sink["gone"].append(
+            {"exchange": lane, "symbol": "", "segment": "", "status": "lane-failed"}
+        )
+        return
+    sink["new"] += new
+    sink["gone"] += gone
+    print(f"[{lane}] applied={len(rows)} new={len(new)} gone={len(gone)}", flush=True)
+
+
+def _writer(inbox: Queue, expected: int, run_date: str, apply: bool) -> dict[str, list[Row]]:
+    """The designated writer: consumes ``expected`` hand-offs (a lane name,
+    or an exception from a fetch worker) and applies each the moment it
+    arrives. Returns the (new, gone, errors) sink."""
+    sink: dict[str, list[Row]] = {"new": [], "gone": [], "errors": []}
+    for _ in range(expected):
+        item = inbox.get()
+        if isinstance(item, BaseException):
+            sink["errors"].append(item)
+            continue
+        _apply_staged(str(item), run_date, apply, sink)
+    return sink
+
+
 def main() -> int:  # noqa: C901  # arg-dispatch main (flag-per-lane CLI; exit codes: 0 ok, 2 usage)
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
@@ -995,6 +1186,13 @@ def main() -> int:  # noqa: C901  # arg-dispatch main (flag-per-lane CLI; exit c
         action="store_true",
         help="refetch even when a lane is fresh (bypass incremental default)",
     )
+    ap.add_argument(
+        "--jobs",
+        type=int,
+        default=4,
+        help="fetch workers (default: 4); each lane is folded into the store as "
+        "soon as ITS fetch finishes (0 = one worker per lane, 1 = sequential fetch)",
+    )
     args = ap.parse_args()
 
     if args.fetch_only and args.apply_only:
@@ -1005,92 +1203,67 @@ def main() -> int:  # noqa: C901  # arg-dispatch main (flag-per-lane CLI; exit c
 
     lanes = args.lanes or sorted(LANES)
     run_date = time.strftime("%Y-%m-%d")
-
-    # --------------------------------------------------------------- #
-    # Fetch phase — network-bound, no store writes                    #
-    # --------------------------------------------------------------- #
-    staged_by_lane: dict[str, list[Row]] = {}
-
-    if not args.apply_only:
-        for lane in lanes:
-            if lane not in ("tmx", "krx") and not args.force:
-                max_age = (
-                    args.max_age_days
-                    if args.max_age_days is not None
-                    else LANE_MAX_AGE_DAYS.get(lane, DEFAULT_MAX_AGE_DAYS)
-                )
-                con = _connect()
-                try:
-                    fresh = lane_fresh(con, lane, max_age)
-                finally:
-                    con.close()
-                if fresh:
-                    print(
-                        f"[{lane}] skipped (fetched within {max_age}d — incremental default, --force refetches)",
-                        flush=True,
-                    )
-                    continue
-            try:
-                if lane == "tmx":
-                    rows = ingest_tmx(args.tmx_file) if args.tmx_file else []
-                elif lane == "krx":
-                    rows = ingest_krx(args.krx_file) if args.krx_file else []
-                else:
-                    rows = LANES[lane]()
-            except OSError as e:
-                print(f"[{lane}] FETCH-FAILED: {str(e)[:80]}", flush=True)
-                rows = []
-                scratch = FETCH_SCRATCH / f"{lane}.json"
-                if scratch.exists():
-                    try:
-                        rows = json.loads(scratch.read_text())
-                        print(
-                            f"[{lane}] STALE-FALLBACK: {len(rows)} rows from {scratch}",
-                            flush=True,
-                        )
-                    except OSError, ValueError:
-                        rows = []
-            staged_by_lane[lane] = rows
-            if args.fetch_only:
-                scratch = FETCH_SCRATCH / f"{lane}.json"
-                scratch.write_text(json.dumps(rows))
-                print(f"[{lane}] staged={len(rows)} rows -> {scratch}", flush=True)
-
-    if args.fetch_only:
-        print(f"[FETCH-ONLY] staged {len(staged_by_lane)} lanes -> {FETCH_SCRATCH}")
-        return 0
-
-    # --------------------------------------------------------------- #
-    # Apply phase — store writes (sources.duckdb)                     #
-    # --------------------------------------------------------------- #
-    all_new: list[Row] = []
-    all_gone: list[Row] = []
+    sink: dict[str, list[Row]] = {"new": [], "gone": [], "errors": []}
     seeded: list[tuple[str, str]] = []
 
-    for lane in lanes:
-        if args.apply_only:
-            scratch = FETCH_SCRATCH / f"{lane}.json"
-            if scratch.is_file():
-                rows = jsonio.loads(scratch.read_text())
-            else:
-                rows = []
-        else:
-            rows = staged_by_lane.get(lane, [])
+    # --------------------------------------------------------------- #
+    # Apply-only: no fetch, the writer drains the staged lanes        #
+    # --------------------------------------------------------------- #
+    if args.apply_only:
+        for lane in lanes:
+            _apply_staged(lane, run_date, args.apply, sink)
+        all_new, all_gone = sink["new"], sink["gone"]
+    else:
+        # ------------------------------------------------------------ #
+        # Fetch phase — one worker per lane, none touches the store     #
+        # ------------------------------------------------------------ #
+        if not args.force:
+            probe = [ln for ln in lanes if ln not in ("tmx", "krx")]
+            fresh_lanes: set[str] = set()
+            if probe:
+                con = _connect()
+                try:
+                    for lane in probe:
+                        max_age = (
+                            args.max_age_days
+                            if args.max_age_days is not None
+                            else LANE_MAX_AGE_DAYS.get(lane, DEFAULT_MAX_AGE_DAYS)
+                        )
+                        if lane_fresh(con, lane, max_age):
+                            fresh_lanes.add(lane)
+                            print(
+                                f"[{lane}] skipped (fetched within {max_age}d — incremental default, --force refetches)",
+                                flush=True,
+                            )
+                finally:
+                    con.close()
+            lanes = [ln for ln in lanes if ln not in fresh_lanes]
 
-        con = _connect()
-        try:
-            new, gone = fold(con, rows, run_date, args.apply)
-        except OSError as e:  # endpoint/store failures never block other lanes
-            print(f"[{lane}] FAILED: {str(e)[:80]}")
-            con.close()
-            all_gone.append(
-                {"exchange": lane, "symbol": "", "segment": "", "status": "lane-failed"}
-            )
-            continue
-        con.close()
-        all_new += new
-        all_gone += gone
-        print(f"[{lane}] applied={len(rows)} new={len(new)} gone={len(gone)}")
+        inbox: Queue = Queue()
+        n_staged = len(lanes)
+        # The writer starts first and applies each lane the moment its
+        # scratch file lands — a slow lane never holds another lane's write.
+        holder: dict[str, dict[str, list[Row]]] = {}
+
+        def run_writer() -> None:
+            holder["sink"] = _writer(inbox, n_staged, run_date, args.apply)
+
+        writer = None if args.fetch_only else threading.Thread(target=run_writer, name="writer")
+        if writer:
+            writer.start()
+        workers = args.jobs if args.jobs > 0 else max(n_staged, 1)
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="lane") as ex:
+            for lane in lanes:
+                ex.submit(_fetch_worker, lane, args, inbox)
+        if writer:
+            writer.join()
+            sink = holder["sink"]
+        if args.fetch_only:
+            print(f"[FETCH-ONLY] staged {n_staged} lanes -> {FETCH_SCRATCH}")
+            return 0
+        if sink["errors"]:
+            raise sink["errors"][0]
+        all_new, all_gone = sink["new"], sink["gone"]
 
     if args.apply and not args.no_seed:
         seeded = seed_stubs(all_new, apply=True)

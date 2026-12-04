@@ -94,6 +94,7 @@ KNOWN_EDGE_TYPES = [
     "exposed_to",
     "invested_in",
     "jv_with",
+    "home_country",
     "listed_in",
     "rated_by",
     "regulated_by",
