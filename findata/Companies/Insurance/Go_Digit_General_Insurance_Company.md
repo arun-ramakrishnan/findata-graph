@@ -1,7 +1,7 @@
 ---
 title: Go Digit General Insurance Company
 type: company
-ticker: GODIGIT.BO
+ticker: GODIGIT.NS
 geography: india
 tags:
 - entity_type/company
@@ -16,7 +16,7 @@ industry: Insurance - Property & Casualty
 market_cap: mid_cap
 permalink: /companies/insurance/go_digit_general_insurance_company
 created: '2026-07-26'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

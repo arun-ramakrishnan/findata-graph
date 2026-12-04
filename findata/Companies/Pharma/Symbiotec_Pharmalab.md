@@ -12,9 +12,9 @@ normalized_name: Symbiotec_Pharmalab
 sector: Pharma
 market_cap: small_cap
 geography: india
-ticker: 544889.BO
+ticker: SYMBIOTEC.NS
 created: '2026-09-25'
-last_modified: '2026-09-25'
+last_modified: '2026-12-04'
 permalink: /companies/pharma/symbiotec_pharmalab
 sources:
 - id: Maruti_Hy-Tech_Symbiotec

@@ -1,9 +1,8 @@
 ---
 title: Mastercard
 type: company
-ticker: null
+ticker: MA
 sector: Fintech_Payments
-listed: false
 market_cap: large_cap
 geography: usa
 business_model: b2b
@@ -18,7 +17,7 @@ tags:
 - business_model/b2b
 - risk_investment/medium_risk
 created: '2026-08-11'
-last_modified: '2026-08-11'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

@@ -1,7 +1,7 @@
 ---
 title: Transformers and Rectifiers (India)
 type: company
-ticker: TARIL.BO
+ticker: TARIL.NS
 sector: EMS_Manufacturing
 industry: Electrical Equipment & Parts
 market_cap: small_cap
@@ -17,7 +17,7 @@ tags:
 - business_model/b2b
 - risk_investment/high_growth
 created: '2026-01-14'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

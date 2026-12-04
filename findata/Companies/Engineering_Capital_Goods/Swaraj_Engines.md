@@ -1,7 +1,7 @@
 ---
 title: Swaraj Engines
 type: company
-ticker: SWARAJENG.BO
+ticker: SWARAJENG.NS
 sector: Engineering_Capital_Goods
 industry: Auto Parts
 market_cap: mid_cap
@@ -16,7 +16,7 @@ tags:
 - business_model/b2b
 - risk_investment/dividend
 created: '2025-11-16'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

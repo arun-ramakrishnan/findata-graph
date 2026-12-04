@@ -1,7 +1,7 @@
 ---
 title: Carraro India
 type: company
-ticker: CARRARO.BO
+ticker: CARRARO.NS
 sector: Automotive
 industry: Auto Parts
 market_cap: small_cap
@@ -17,7 +17,7 @@ tags:
 - business_model/b2b
 - risk_investment/medium_risk
 created: '2025-01-24'
-last_modified: '2026-06-24'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

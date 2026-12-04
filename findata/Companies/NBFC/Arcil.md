@@ -1,8 +1,7 @@
 ---
 title: Arcil
 type: company
-ticker: null
-listed: false
+ticker: ARCIL.NS
 tags:
 - entity_type/company
 - sector/nbfc
@@ -11,7 +10,7 @@ sector: NBFC
 market_cap: null
 permalink: /companies/nbfc/arcil
 created: '2026-09-17'
-last_modified: '2026-09-17'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

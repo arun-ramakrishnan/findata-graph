@@ -1,7 +1,7 @@
 ---
 title: Khazanchi Jewellers
 type: company
-ticker: KHAZANCHI.BO
+ticker: KHAZANCHI.NS
 geography: india
 tags:
 - entity_type/company
@@ -14,7 +14,7 @@ industry: Luxury Goods
 market_cap: small_cap
 permalink: /companies/consumer/khazanchi_jewellers
 created: '2026-08-28'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 sources:
 - id: Borosil_Orchid_Welspun
   resource: /findata/The_Chatter/Borosil_Orchid_Welspun.md

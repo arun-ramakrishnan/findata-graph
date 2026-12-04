@@ -1,7 +1,7 @@
 ---
 title: Godavari Biorefineries
 type: company
-ticker: GODAVARIB.BO
+ticker: GODAVARIB.NS
 sector: Chemicals
 industry: Chemicals
 market_cap: small_cap
@@ -16,7 +16,7 @@ tags:
 - business_model/b2b
 - risk_investment/medium_risk
 created: '2026-06-23'
-last_modified: '2026-06-23'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

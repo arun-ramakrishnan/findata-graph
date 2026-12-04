@@ -1,8 +1,7 @@
 ---
 title: Hero Motors
 type: company
-ticker: null
-listed: false
+ticker: HEROMOTORS.NS
 tags:
 - entity_type/company
 - sector/automotive
@@ -11,7 +10,7 @@ sector: Automotive
 market_cap: null
 permalink: /companies/automotive/hero_motors
 created: '2026-09-25'
-last_modified: '2026-09-25'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:51Z'

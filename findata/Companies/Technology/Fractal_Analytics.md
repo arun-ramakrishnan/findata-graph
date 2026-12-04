@@ -1,7 +1,7 @@
 ---
 title: Fractal Analytics
 type: company
-ticker: FRACTAL.BO
+ticker: FRACTAL.NS
 sector: Technology
 industry: Software - Infrastructure
 market_cap: small_cap
@@ -17,7 +17,7 @@ tags:
 - business_model/b2b
 - risk_investment/high_growth
 created: '2026-06-24'
-last_modified: '2026-06-24'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

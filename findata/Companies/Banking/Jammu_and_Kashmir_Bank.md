@@ -1,7 +1,7 @@
 ---
 title: Jammu_&_Kashmir_Bank
 type: company
-ticker: J&KBANK.BO
+ticker: J&KBANK.NS
 sector: Banking
 industry: Banks - Regional
 subsector: Private_Sector
@@ -17,7 +17,7 @@ tags:
 - risk_investment/financial_stability
 - sector/banking
 created: '2025-11-16'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

@@ -1,7 +1,7 @@
 ---
 title: Prostarm Info Systems
 type: company
-ticker: PROSTARM.BO
+ticker: PROSTARM.NS
 sector: EMS_Manufacturing
 industry: Electrical Equipment & Parts
 market_cap: micro_cap
@@ -18,7 +18,7 @@ tags:
 - risk_investment/growth
 - financial_tags/profitable
 created: '2026-06-17'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

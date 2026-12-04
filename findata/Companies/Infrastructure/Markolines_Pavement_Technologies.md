@@ -1,7 +1,7 @@
 ---
 title: Markolines Pavement Technologies
 type: company
-ticker: MARKOLINES.BO
+ticker: MARKOLINES.NS
 sector: Infrastructure
 industry: Infrastructure Operations
 market_cap: micro_cap
@@ -16,7 +16,7 @@ tags:
 - business_model/b2b
 - risk_investment/growth
 created: '2025-11-26'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

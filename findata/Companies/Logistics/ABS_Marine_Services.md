@@ -1,7 +1,7 @@
 ---
 title: ABS Marine Services
 type: company
-ticker: ABS.NS
+ticker: ABSMARINE.NS
 sector: Logistics
 industry: null
 market_cap: micro_cap
@@ -15,7 +15,7 @@ tags:
 - geography/india
 - business_model/b2b
 created: '2025-12-17'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

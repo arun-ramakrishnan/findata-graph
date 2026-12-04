@@ -1,9 +1,8 @@
 ---
 title: Brooks
 type: company
-ticker: null
+ticker: BROOKS.NS
 sector: Pharma
-listed: false
 market_cap: small_cap
 geography: india
 business_model: b2b
@@ -18,7 +17,7 @@ tags:
 - business_model/b2b
 - risk_investment/medium_risk
 created: '2026-08-04'
-last_modified: '2026-08-04'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

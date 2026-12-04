@@ -1,7 +1,7 @@
 ---
 title: Bella Casa fashions
 type: company
-ticker: BELLACASA.BO
+ticker: BELLACASA.NS
 sector: Textiles
 industry: Textile Manufacturing
 market_cap: micro_cap
@@ -16,7 +16,7 @@ tags:
 - risk_investment/cyclical
 - sector/textiles
 created: '2025-11-16'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

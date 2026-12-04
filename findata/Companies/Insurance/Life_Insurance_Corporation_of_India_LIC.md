@@ -1,7 +1,7 @@
 ---
 title: Life Insurance Corporation of India LIC
 type: company
-ticker: LICI.BO
+ticker: LICI.NS
 sector: Insurance
 industry: Insurance - Life
 market_cap: large_cap
@@ -16,7 +16,7 @@ tags:
 - risk_investment/dividend
 - sector/insurance
 created: '2025-11-16'
-last_modified: '2026-11-08'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

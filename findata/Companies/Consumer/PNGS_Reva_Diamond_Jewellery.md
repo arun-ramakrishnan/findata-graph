@@ -1,7 +1,7 @@
 ---
 title: PNGS Reva Diamond Jewellery
 type: company
-ticker: PNGSREVA.BO
+ticker: PNGSREVA.NS
 sector: Consumer
 industry: Luxury Goods
 market_cap: small_cap
@@ -16,7 +16,7 @@ tags:
 - business_model/b2c
 - risk_investment/high_growth
 created: '2026-06-30'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

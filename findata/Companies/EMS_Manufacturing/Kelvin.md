@@ -30,6 +30,8 @@ Indian HVAC solutions company. Acquired by Fabtech Technologies (now 51.3% owned
 
 *Stub created 2026-07-20 as a graph endpoint for unresolved `extract_relations.py` mentions (item #11 in doc/improvements/archive/tooling/pending_improvs.md). Expand with full company commentary when primary research accumulates.*
 
+*Verified 2026-12-04: Kelvin Air Conditioning and Ventilation Systems Private Limited (CIN U74999MH2007PTC174783) is private and never listed; 51.33% owned by Fabtech Technologies Cleanrooms Ltd (BSE 544332) since 2025-04-03. No ticker.*
+
 <!-- BEGIN auto key figures (derive_insights.py) -->
 
 ## Key Figures (auto)

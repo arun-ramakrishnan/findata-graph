@@ -1,8 +1,7 @@
 ---
 title: Sankyu Corporation
 type: company
-ticker: null
-listed: false
+ticker: 9065.T
 tags:
 - entity_type/company
 - sector/logistics
@@ -11,7 +10,7 @@ sector: Logistics
 market_cap: null
 permalink: /companies/logistics/sankyu_corporation
 created: '2026-10-02'
-last_modified: '2026-10-02'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

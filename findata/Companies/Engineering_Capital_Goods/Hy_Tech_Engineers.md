@@ -12,9 +12,9 @@ normalized_name: Hy_Tech_Engineers
 sector: Engineering_Capital_Goods
 market_cap: micro_cap
 geography: india
-ticker: 544891.BO
+ticker: HTEL.NS
 created: '2026-09-25'
-last_modified: '2026-09-25'
+last_modified: '2026-12-04'
 permalink: /companies/engineering_capital_goods/hy_tech_engineers
 sources:
 - id: Maruti_Hy-Tech_Symbiotec

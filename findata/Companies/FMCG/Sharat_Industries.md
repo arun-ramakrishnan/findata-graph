@@ -1,7 +1,7 @@
 ---
 title: Sharat Industries
 type: company
-ticker: SHINDL.BO
+ticker: SHINDL.NS
 sector: FMCG
 industry: Farm Products
 market_cap: micro_cap
@@ -16,7 +16,7 @@ tags:
 - business_model/b2b
 - risk_investment/medium_risk
 created: '2025-01-07'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

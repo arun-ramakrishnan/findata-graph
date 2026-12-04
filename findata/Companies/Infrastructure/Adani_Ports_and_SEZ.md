@@ -1,7 +1,7 @@
 ---
 title: Adani Ports and SEZ
 type: company
-ticker: ADANIPORTS.BO
+ticker: ADANIPORTS.NS
 sector: Infrastructure
 industry: Marine Shipping
 market_cap: large_cap
@@ -16,7 +16,7 @@ tags:
 - risk_investment/dividend
 - sector/infrastructure
 created: '2025-11-16'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

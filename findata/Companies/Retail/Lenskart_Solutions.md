@@ -1,7 +1,7 @@
 ---
 title: Lenskart Solutions
 type: company
-ticker: LENSKART.BO
+ticker: LENSKART.NS
 sector: Retail
 industry: Medical Instruments & Supplies
 market_cap: mid_cap
@@ -16,7 +16,7 @@ tags:
 - business_model/b2c
 - risk_investment/medium_risk
 created: '2025-12-05'
-last_modified: '2026-07-29'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

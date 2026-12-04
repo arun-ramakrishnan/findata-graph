@@ -1,7 +1,7 @@
 ---
 title: TV Vision
 type: company
-ticker: 540083.BO
+ticker: TVVISION.NS
 sector: Media_Entertainment
 industry: Broadcasting
 market_cap: micro_cap
@@ -16,7 +16,7 @@ tags:
 - business_model/b2c
 - risk_investment/medium_risk
 created: '2026-10-16'
-last_modified: '2026-10-16'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

@@ -1,7 +1,7 @@
 ---
 title: Fredun Pharma
 type: company
-ticker: FREDUN.BO
+ticker: FREDUN.NS
 sector: Pharma
 industry: Drug Manufacturers - Specialty & Generic
 market_cap: small_cap
@@ -15,7 +15,7 @@ tags:
 - geography/india
 - business_model/b2b
 created: '2025-01-15'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

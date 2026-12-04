@@ -1,10 +1,9 @@
 ---
 title: NSDL
 type: company
-ticker: null
+ticker: NSDL.BO
 sector: Capital_Markets
 industry: Financial Data & Stock Exchanges
-listed: false
 market_cap: mid_cap
 geography: india
 business_model: b2b
@@ -19,7 +18,7 @@ tags:
 - business_model/b2b
 - risk_investment/medium_risk
 created: '2026-08-11'
-last_modified: '2026-08-11'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

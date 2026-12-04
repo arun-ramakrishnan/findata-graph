@@ -1,7 +1,7 @@
 ---
 title: Orkla India
 type: company
-ticker: ORKLAINDIA.BO
+ticker: ORKLAINDIA.NS
 sector: FMCG
 industry: Packaged Foods
 market_cap: mid_cap
@@ -17,7 +17,7 @@ tags:
 - business_model/b2c
 - risk_investment/medium_risk
 created: '2026-06-24'
-last_modified: '2026-06-24'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

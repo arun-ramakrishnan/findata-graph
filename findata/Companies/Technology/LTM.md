@@ -217,3 +217,8 @@ _Source: yfinance | Refreshed: 2026-10-16_
 > — Venu Lambo, Chief Executive Officer and Managing Director
 
 *Source: The Chatter — LTM, HCL, L&T, ICICI Prudential & More (Edition #68, Q1FY27)*
+
+## Former names
+
+- **Larsen & Toubro Infotech Ltd** — 1996–2022; amalgamated with Mindtree into **LTIMindtree Ltd** (effective 2022-11-14, survivor LTIM).
+- **LTIMindtree Ltd** — 2022-11–2026-04; renamed **LTM Ltd** (NSE symbol `LTIM` → `LTM` w.e.f. 2026-02-27; name change effective 2026-04-17; BSE scrip 540005).

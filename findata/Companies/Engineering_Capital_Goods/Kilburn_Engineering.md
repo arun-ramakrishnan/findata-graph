@@ -1,7 +1,7 @@
 ---
 title: Kilburn Engineering
 type: company
-ticker: KLBRENG-B.BO
+ticker: KLBRENG-B.NS
 sector: Engineering_Capital_Goods
 industry: Specialty Industrial Machinery
 market_cap: small_cap
@@ -15,7 +15,7 @@ tags:
 - risk_investment/medium_risk
 - sector/engineering_capital_goods
 created: '2026-09-07'
-last_modified: '2026-09-07'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:55:36Z'

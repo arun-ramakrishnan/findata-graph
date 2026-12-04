@@ -1,7 +1,7 @@
 ---
 title: Acme Solar Holdings Limited
 type: company
-ticker: ACMESOLAR.BO
+ticker: ACMESOLAR.NS
 sector: Renewables
 industry: Utilities - Renewable
 subsector: Solar
@@ -17,7 +17,7 @@ tags:
 - risk_investment/growth
 - sector/renewables
 created: '2025-11-16'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

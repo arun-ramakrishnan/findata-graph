@@ -1,8 +1,7 @@
 ---
 title: Forbes and Company
 type: company
-ticker: null
-listed: false
+ticker: FORBESCO.BO
 sector: Diversified
 market_cap: small_cap
 business_model: b2b
@@ -17,7 +16,7 @@ tags:
 - business_model/b2b
 - risk_investment/medium_risk
 created: '2026-07-19'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

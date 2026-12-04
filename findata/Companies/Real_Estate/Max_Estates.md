@@ -1,7 +1,7 @@
 ---
 title: Max Estates
 type: company
-ticker: MAXESTATES.BO
+ticker: MAXESTATES.NS
 sector: Real_Estate
 industry: Real Estate - Development
 market_cap: small_cap
@@ -18,7 +18,7 @@ tags:
 - industry/real_estate
 - specialization/property_development
 created: '2025-12-02'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

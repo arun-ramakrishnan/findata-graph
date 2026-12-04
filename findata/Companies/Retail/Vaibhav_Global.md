@@ -1,7 +1,7 @@
 ---
 title: Vaibhav Global
 type: company
-ticker: VAIBHAVGBL.BO
+ticker: VAIBHAVGBL.NS
 sector: Retail
 industry: Luxury Goods
 market_cap: small_cap
@@ -19,7 +19,7 @@ tags:
 - specialization/jewelry_lifestyle_products
 - international_operations/us_uk_germany_austria
 created: '2025-12-02'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

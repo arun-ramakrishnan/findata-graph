@@ -1,7 +1,7 @@
 ---
 title: Bansal Wire Industries
 type: company
-ticker: BANSALWIRE.BO
+ticker: BANSALWIRE.NS
 sector: Metals
 industry: Steel
 market_cap: small_cap
@@ -15,7 +15,7 @@ tags:
 - risk_investment/medium_risk
 - sector/metals
 created: '2026-09-07'
-last_modified: '2026-09-07'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:55:35Z'

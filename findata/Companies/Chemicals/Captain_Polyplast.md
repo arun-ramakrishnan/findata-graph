@@ -1,7 +1,7 @@
 ---
 title: Captain Polyplast
 type: company
-ticker: CPL.BO
+ticker: CPL.NS
 sector: Chemicals
 industry: Farm & Heavy Construction Machinery
 market_cap: micro_cap
@@ -17,7 +17,7 @@ tags:
 - risk_investment/medium_risk
 - investment_theme/government_schemes
 created: '2026-06-20'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

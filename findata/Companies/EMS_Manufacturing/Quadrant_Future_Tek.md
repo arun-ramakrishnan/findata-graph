@@ -1,7 +1,7 @@
 ---
 title: Quadrant Future Tek
 type: company
-ticker: QUADFUTURE.BO
+ticker: QUADFUTURE.NS
 sector: EMS_Manufacturing
 industry: Railroads
 market_cap: micro_cap
@@ -18,7 +18,7 @@ tags:
 - risk_investment/growth
 - financial_tags/high_growth
 created: '2026-06-17'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

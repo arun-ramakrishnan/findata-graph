@@ -1,7 +1,7 @@
 ---
 title: Tata Technologies
 type: company
-ticker: TATATECH.BO
+ticker: TATATECH.NS
 sector: Automotive
 industry: Information Technology Services
 market_cap: mid_cap
@@ -16,7 +16,7 @@ tags:
 - risk_investment/growth
 - sector/automotive
 created: '2025-11-16'
-last_modified: '2026-11-22'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

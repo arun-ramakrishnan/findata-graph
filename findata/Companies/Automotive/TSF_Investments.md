@@ -1,5 +1,5 @@
 ---
-title: TSF Group
+title: TSF Investments
 type: company
 ticker: null
 listed: false
@@ -7,12 +7,12 @@ tags:
 - entity_type/company
 - sector/automotive
 - geography/india
-normalized_name: TSF_Group
+normalized_name: TSF_Investments
 sector: Automotive
 market_cap: null
-permalink: /companies/automotive/tsf_group
+permalink: /companies/automotive/tsf_investments
 created: '2026-08-27'
-last_modified: '2026-08-27'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:51Z'
@@ -48,7 +48,7 @@ sources:
 
 <!-- END auto peers -->
 
-TSF Group is the Chennai-based automotive group (founded by the TVS family) whose operating companies include Brakes India and Wheels India. In 2026 its companies formed a 50:50 joint venture with Bosch Limited for next-generation electronically-controlled air systems for commercial vehicles (Bosch concall: the JV "will operate out of Chennai").
+TSF Group is the Chennai-based automotive group (founded by the TVS family) whose operating companies include Brakes India and Wheels India. Its listed core-investment company is **TSF Investments Limited** (NSE TSFINV, ISIN INE202Z01029 — formerly Sundaram Finance Holdings Ltd, renamed 2026-10-16), the NSE 500 constituent holding the family's stakes. In 2026 its companies formed a 50:50 joint venture with Bosch Limited for next-generation electronically-controlled air systems for commercial vehicles (Bosch concall: the JV "will operate out of Chennai").
 
 The knowledge graph models the JV counterparty at group level; the representing listed companies (Brakes India, Wheels India) are not yet separate entities.
 

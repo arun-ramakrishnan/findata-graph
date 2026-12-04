@@ -1,7 +1,7 @@
 ---
 title: Sula Vineyards
 type: company
-ticker: SULA.BO
+ticker: SULA.NS
 sector: FMCG
 industry: Beverages - Wineries & Distilleries
 market_cap: small_cap
@@ -16,7 +16,7 @@ tags:
 - business_model/b2c
 - risk_investment/medium_risk
 created: '2025-12-16'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

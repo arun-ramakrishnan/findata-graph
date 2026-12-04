@@ -1,7 +1,7 @@
 ---
 title: Allcargo Global
 type: company
-ticker: AGL.BO
+ticker: AGL.NS
 geography: india
 tags:
 - entity_type/company
@@ -14,7 +14,7 @@ industry: Integrated Freight & Logistics
 market_cap: small_cap
 permalink: /companies/logistics/allcargo_global
 created: '2026-08-25'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 sources:
 - id: Yes_Bank_Colgate_Allcargo
   resource: /findata/The_Chatter/Yes_Bank_Colgate_Allcargo.md

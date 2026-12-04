@@ -1,7 +1,7 @@
 ---
 title: Arisinfra Solutions
 type: company
-ticker: ARIS.BO
+ticker: ARIS.NS
 sector: Building_Materials
 industry: Engineering & Construction
 market_cap: small_cap
@@ -15,7 +15,7 @@ tags:
 - risk_investment/medium_risk
 - sector/building_materials
 created: '2026-09-07'
-last_modified: '2026-09-07'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:55:35Z'

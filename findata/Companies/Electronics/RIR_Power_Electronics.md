@@ -1,7 +1,7 @@
 ---
 title: RIR Power Electronics
 type: company
-ticker: RIR.BO
+ticker: RIR.NS
 sector: Electronics
 industry: Semiconductors
 subsector: Design
@@ -16,7 +16,7 @@ tags:
 - risk_investment/medium_risk
 - sector/electronics
 created: '2026-09-07'
-last_modified: '2026-09-07'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:55:36Z'

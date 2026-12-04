@@ -1,7 +1,7 @@
 ---
 title: Lumino Industries
 type: company
-ticker: LUMINO.BO
+ticker: LUMINO.NS
 listed: true
 geography: india
 tags:
@@ -17,7 +17,7 @@ industry: Electrical Equipment & Parts
 market_cap: small_cap
 permalink: /companies/engineering_capital_goods/lumino_industries
 created: '2026-09-08'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

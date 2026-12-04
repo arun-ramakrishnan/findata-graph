@@ -1,7 +1,7 @@
 ---
 title: Sacheerome Limited
 type: company
-ticker: SACHEOME.NS
+ticker: SACHEEROME.NS
 sector: Chemicals
 industry: null
 market_cap: micro_cap
@@ -20,7 +20,7 @@ tags:
 - industry/aroma_chemicals
 - industry/manufacturing
 created: '2025-12-28'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:40:22Z'

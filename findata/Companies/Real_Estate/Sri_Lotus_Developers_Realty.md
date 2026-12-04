@@ -1,7 +1,7 @@
 ---
 title: Sri Lotus Developers Realty
 type: company
-ticker: LOTUSDEV.BO
+ticker: LOTUSDEV.NS
 sector: Real_Estate
 industry: Engineering & Construction
 market_cap: mid_cap
@@ -16,7 +16,7 @@ tags:
 - risk_investment/growth
 - sector/real_estate
 created: '2025-11-16'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:55:35Z'

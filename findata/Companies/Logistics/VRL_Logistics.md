@@ -1,7 +1,7 @@
 ---
 title: VRL Logistics
 type: company
-ticker: VRLLOG.BO
+ticker: VRLLOG.NS
 sector: Logistics
 industry: Trucking
 market_cap: mid_cap
@@ -18,7 +18,7 @@ tags:
 - risk_investment/stable_growth
 - sector/logistics
 created: '2025-11-16'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

@@ -1,7 +1,7 @@
 ---
 title: Godrej Industries
 type: company
-ticker: GODREJIND.BO
+ticker: GODREJIND.NS
 sector: Diversified
 industry: Conglomerates
 market_cap: mid_cap
@@ -15,7 +15,7 @@ tags:
 - risk_investment/medium_risk
 - sector/diversified
 created: '2026-09-07'
-last_modified: '2026-09-07'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

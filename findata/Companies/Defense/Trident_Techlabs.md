@@ -1,7 +1,7 @@
 ---
 title: Trident Techlabs
 type: company
-ticker: TRIDENTTECH.NS
+ticker: TECHLABS.NS
 sector: Defense
 industry: null
 market_cap: micro_cap
@@ -16,7 +16,7 @@ tags:
 - business_model/b2b
 - risk_investment/medium_risk
 created: '2025-12-10'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

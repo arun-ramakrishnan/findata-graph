@@ -1,7 +1,7 @@
 ---
 title: EaseMyTrip Easy Trip Planners
 type: company
-ticker: EASEMYTRIP.BO
+ticker: EASEMYTRIP.NS
 sector: Travel
 industry: Travel Services
 market_cap: large_cap
@@ -18,7 +18,7 @@ tags:
 - risk_investment/low_risk
 - sector/travel
 created: '2025-11-16'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:53Z'

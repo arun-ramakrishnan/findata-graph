@@ -1,7 +1,7 @@
 ---
 title: Muthoot Microfin
 type: company
-ticker: MUTHOOTMF.BO
+ticker: MUTHOOTMF.NS
 sector: NBFC
 industry: Credit Services
 market_cap: small_cap
@@ -16,7 +16,7 @@ tags:
 - risk_investment/dividend
 - sector/nbfc
 created: '2025-11-15'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

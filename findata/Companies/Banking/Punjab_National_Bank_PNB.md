@@ -1,7 +1,7 @@
 ---
 title: Punjab National Bank PNB
 type: company
-ticker: PNB.BO
+ticker: PNB.NS
 sector: Banking
 industry: Banks - Regional
 subsector: Public_Sector
@@ -17,7 +17,7 @@ tags:
 - risk_investment/growth
 - sector/banking
 created: '2025-11-16'
-last_modified: '2026-10-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:51Z'

@@ -1,7 +1,7 @@
 ---
 title: Indegene
 type: company
-ticker: INDGN.BO
+ticker: INDGN.NS
 sector: Pharma
 industry: Health Information Services
 market_cap: small_cap
@@ -17,7 +17,7 @@ tags:
 - business_model/b2b
 - risk_investment/high_growth
 created: '2026-01-17'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:55:35Z'

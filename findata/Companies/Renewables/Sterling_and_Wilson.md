@@ -1,7 +1,7 @@
 ---
 title: Sterling and Wilson Renewable Energy
 type: company
-ticker: SWSOLAR.BO
+ticker: SWSOLAR.NS
 sector: Renewables
 industry: Solar
 market_cap: mid_cap
@@ -16,7 +16,7 @@ tags:
 - risk_investment/growth
 - sector/renewables
 created: '2025-11-16'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

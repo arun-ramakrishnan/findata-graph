@@ -1,8 +1,7 @@
 ---
 title: HKC
 type: company
-ticker: null
-listed: false
+ticker: 001399.SZ
 tags:
 - entity_type/company
 - sector/electronics
@@ -11,7 +10,7 @@ sector: Electronics
 market_cap: null
 permalink: /companies/electronics/hkc
 created: '2026-10-16'
-last_modified: '2026-10-16'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

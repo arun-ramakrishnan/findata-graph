@@ -1,7 +1,7 @@
 ---
 title: Mishra Dhatu Nigam Limited (MIDHANI)
 type: company
-ticker: MIDHANI.BO
+ticker: MIDHANI.NS
 sector: Metals
 industry: Steel
 market_cap: small_cap
@@ -16,7 +16,7 @@ tags:
 - risk_investment/defensive
 - sector/metals
 created: '2025-11-16'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:55:35Z'

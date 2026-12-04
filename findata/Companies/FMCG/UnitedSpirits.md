@@ -1,7 +1,7 @@
 ---
 title: United Spirits
 type: company
-ticker: UNITDSPR.BO
+ticker: UNITDSPR.NS
 sector: FMCG
 industry: Beverages - Wineries & Distilleries
 market_cap: mid_cap
@@ -17,7 +17,7 @@ tags:
 - risk_investment/medium_risk
 - business_model/b2b
 created: '2026-01-25'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:55:35Z'

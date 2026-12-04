@@ -1,7 +1,7 @@
 ---
 title: Dilip Buildcon
 type: company
-ticker: DBL.BO
+ticker: DBL.NS
 sector: Infrastructure
 industry: Engineering & Construction
 market_cap: mid_cap
@@ -15,7 +15,7 @@ tags:
 - risk_investment/medium_risk
 - sector/infrastructure
 created: '2026-09-07'
-last_modified: '2026-09-07'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:55:35Z'

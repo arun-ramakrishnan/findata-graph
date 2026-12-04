@@ -1,7 +1,7 @@
 ---
 title: Le Travenues Technology Limited
 type: company
-ticker: IXIGO.BO
+ticker: IXIGO.NS
 sector: Travel
 industry: Travel Services
 market_cap: small_cap
@@ -13,7 +13,7 @@ tags:
 - sector/travel
 - geography/india
 created: '2025-11-16'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-23T02:46:24Z'

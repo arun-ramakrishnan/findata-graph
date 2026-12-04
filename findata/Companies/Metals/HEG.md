@@ -1,7 +1,7 @@
 ---
 title: HEG
 type: company
-ticker: HEG.BO
+ticker: HEGRAPHITE.NS
 geography: india
 tags:
 - entity_type/company
@@ -14,7 +14,7 @@ industry: Electrical Equipment & Parts
 market_cap: small_cap
 permalink: /companies/metals/heg
 created: '2026-08-25'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 sources:
 - id: RBI_3M_Blue_Star_KFin
   resource: /findata/The_Chatter/RBI_3M_Blue_Star_KFin.md

@@ -1,8 +1,7 @@
 ---
 title: Greenleaf Envirotech
 type: company
-ticker: null
-listed: false
+ticker: GREENLEAF.NS
 sector: Engineering_Capital_Goods
 market_cap: small_cap
 normalized_name: Greenleaf_Envirotech
@@ -17,7 +16,7 @@ tags:
 - business_model/b2b
 - risk_investment/medium_risk
 created: '2026-07-04'
-last_modified: '2026-07-04'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

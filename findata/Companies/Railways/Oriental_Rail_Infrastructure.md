@@ -1,7 +1,7 @@
 ---
 title: Oriental Rail Infrastructure
 type: company
-ticker: ORIRAIL.BO
+ticker: ORIRAIL.NS
 sector: Railways
 industry: Railroads
 market_cap: small_cap
@@ -16,7 +16,7 @@ tags:
 - business_model/b2b
 - risk_investment/high_growth
 created: '2026-06-26'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

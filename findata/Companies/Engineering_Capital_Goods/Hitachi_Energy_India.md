@@ -274,3 +274,7 @@ _Source: yfinance | Refreshed: 2026-10-16_
 > — N. Venu, Managing Director & CEO
 
 *Source: The Chatter — Hitachi Glenmark Titagarh*
+
+## Also known as
+
+- **Hitachi Energy** — alternate spelling captured in the 2026-10 triage batch; same listed entity (NSE `POWERINDIA`, BSE 543187).

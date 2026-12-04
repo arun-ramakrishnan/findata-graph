@@ -337,3 +337,7 @@ The company is directly impacted by regulatory changes in paint packaging requir
 *Source: The Chatter — Echoes from the Boardroom*
 
 <!-- END auto chatter block -->
+
+## Also known as
+
+- **Mod-Tek Packaging** — newsletter variant spelling; same listed entity (NSE `MOLDTKPAC`, BSE 533080).

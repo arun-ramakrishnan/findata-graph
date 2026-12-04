@@ -1,7 +1,7 @@
 ---
 title: UTI Asset Management Company
 type: company
-ticker: UTIAMC.BO
+ticker: UTIAMC.NS
 sector: Capital_Markets
 industry: Asset Management
 market_cap: mid_cap
@@ -16,7 +16,7 @@ tags:
 - risk_investment/growth
 - sector/capital_markets
 created: '2025-11-16'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

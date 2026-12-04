@@ -12,9 +12,9 @@ normalized_name: Skyways_Air_Services
 sector: Logistics
 market_cap: small_cap
 geography: india
-ticker: 544890.BO
+ticker: SKYWAYS.NS
 created: '2026-09-25'
-last_modified: '2026-09-25'
+last_modified: '2026-12-04'
 permalink: /companies/logistics/skyways_air_services
 sources:
 - id: Maruti_Hy-Tech_Symbiotec

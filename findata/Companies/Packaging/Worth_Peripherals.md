@@ -1,7 +1,7 @@
 ---
 title: Worth Peripherals
 type: company
-ticker: WORTHPERI.BO
+ticker: WORTHPERI.NS
 sector: Packaging
 industry: Packaging & Containers
 subsector: Rigid_Packaging
@@ -17,7 +17,7 @@ tags:
 - risk_investment/growth
 - sector/packaging
 created: '2025-11-16'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

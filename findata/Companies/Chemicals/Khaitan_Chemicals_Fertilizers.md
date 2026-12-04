@@ -1,7 +1,7 @@
 ---
 title: Khaitan Chemicals & Fertilizers
 type: company
-ticker: KHAICHEM.BO
+ticker: KHAICHEM.NS
 sector: Chemicals
 industry: Agricultural Inputs
 market_cap: mid_cap
@@ -16,7 +16,7 @@ tags:
 - risk_investment/medium_risk
 - sector/chemicals
 created: '2025-11-16'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

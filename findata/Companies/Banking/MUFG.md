@@ -1,9 +1,8 @@
 ---
 title: MUFG
 type: company
-ticker: null
+ticker: 8306.T
 sector: Banking
-listed: false
 market_cap: large_cap
 business_model: b2b
 risk_investment: medium_risk
@@ -16,7 +15,7 @@ tags:
 - business_model/b2b
 - risk_investment/medium_risk
 created: '2026-08-11'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:51Z'

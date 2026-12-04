@@ -1,7 +1,7 @@
 ---
 title: Westlife Foodworld
 type: company
-ticker: WESTLIFE.BO
+ticker: WESTLIFE.NS
 sector: FMCG
 industry: Restaurants
 market_cap: mid_cap
@@ -16,7 +16,7 @@ tags:
 - business_model/b2c
 - risk_investment/growth
 created: '2025-11-26'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:55:35Z'

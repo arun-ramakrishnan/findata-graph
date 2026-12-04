@@ -1,7 +1,7 @@
 ---
 title: Smartworks Coworking Spaces
 type: company
-ticker: SMARTWORKS.BO
+ticker: SMARTWORKS.NS
 sector: Real_Estate
 industry: Real Estate Services
 market_cap: small_cap
@@ -17,7 +17,7 @@ tags:
 - business_model/b2c
 - risk_investment/growth
 created: '2026-01-21'
-last_modified: '2026-09-10'
+last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'
