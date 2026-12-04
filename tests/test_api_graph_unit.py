@@ -8,6 +8,7 @@ Shared schema + seed + unit_client fixture live in tests/conftest.py.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import time
@@ -1409,6 +1410,184 @@ class TestHyperAPI:
         # Unknown entity resolves through the shared 404 helper.
         r404 = unit_client.get("/api/graph/hyper/neighbors/Does Not Exist")
         assert r404.status_code == 404
+
+
+# polyadic_adoption S1: the three hyper routes' bodies BEFORE `min_k` existed,
+# captured from the seeded store (3 consecutive requests each) — a pin on the
+# pre-change bytes, not a round-trip of the current code.
+_HYPER_GOLDEN = {
+    "/api/graph/hyper/structure": (
+        b'{"blocks":null,"families":[{"edge_type":"sector","n":2}],"n_hyperedges":2,'
+        b'"n_incidences":4,"top":[{"edge_type":"sector","label":"Banking","members":2},'
+        b'{"edge_type":"sector","label":"Technology","members":2}]}\n'
+    ),
+    "/api/graph/hyper/edge/sector/Banking": (
+        b'{"edge_type":"sector","label":"Banking","members":[{"name":"HDFC Bank","role":null,'
+        b'"valid_from":null},{"name":"ICICI Bank","role":null,"valid_from":null}]}\n'
+    ),
+    "/api/graph/hyper/neighbors/HDFC Bank": (
+        b'{"co_members":[{"name":"ICICI Bank","shared":1}],"entity":"HDFC Bank",'
+        b'"hyperedges":[{"edge_type":"sector","label":"Banking","role":null}]}\n'
+    ),
+}
+
+
+class TestHyperMinK:
+    """polyadic_adoption S1: ``?min_k=`` on the three hyper routes, routed
+    through the shared ``set_view`` guard; the drop is reported, never
+    silent. Omitted / ``1`` = the pre-change payload byte-for-byte."""
+
+    @pytest.mark.parametrize("url", sorted(_HYPER_GOLDEN))
+    def test_default_payload_byte_for_byte_three_requests(self, unit_client, url):
+        golden = _HYPER_GOLDEN[url]
+        for _ in range(3):
+            assert unit_client.get(url).data == golden
+            assert unit_client.get(url + "?min_k=1").data == golden
+
+    @pytest.mark.parametrize("url", sorted(_HYPER_GOLDEN))
+    def test_invalid_min_k_is_400(self, unit_client, url):
+        for bad in ("abc", "0", "-1", "1.5"):
+            r = unit_client.get(f"{url}?min_k={bad}")
+            assert r.status_code == 400, (url, bad)
+            assert "min_k" in r.get_data(as_text=True)
+
+    def test_min_k_filters_and_reports_dropped(self, tmp_path):
+        """One genuine set (3 members) next to the seeded 2-member edges:
+        ``min_k=3`` keeps the set, drops the dyads, and says how many."""
+        with _seeded_sqlite_db(tmp_path) as client:
+            conn = sqlite3.connect(str(tmp_path / "unit_graph.db"))
+            conn.execute(
+                "INSERT INTO hyper_edges (id, edge_type, label, source_ref)"
+                " VALUES (3, 'theme', 'Digital', 'seed')"
+            )
+            conn.executemany(
+                "INSERT INTO hyper_incidences (edge_id, entity_name, role) VALUES (3, ?, ?)",
+                [("HDFC Bank", "leader"), ("ICICI Bank", None), ("Infosys", None)],
+            )
+            conn.commit()
+            conn.close()
+
+            base = client.get("/api/graph/hyper/structure").get_json()
+            assert base["n_hyperedges"] == 3 and base["n_incidences"] == 7
+
+            d = client.get("/api/graph/hyper/structure?min_k=3").get_json()
+            assert d["min_k"] == 3 and d["dropped"] == 2
+            assert d["n_hyperedges"] == 1 and d["n_incidences"] == 3
+            assert d["families"] == [{"edge_type": "theme", "n": 1}]
+            assert d["top"] == [{"edge_type": "theme", "label": "Digital", "members": 3}]
+            assert d["blocks"] is None
+            assert d["n_hyperedges"] + d["dropped"] == base["n_hyperedges"]
+            # nothing below the threshold at k=2: both dyads kept
+            d2 = client.get("/api/graph/hyper/structure?min_k=2").get_json()
+            assert (d2["n_hyperedges"], d2["dropped"], d2["n_incidences"]) == (3, 0, 7)
+
+            kept = client.get("/api/graph/hyper/edge/theme/Digital?min_k=3").get_json()
+            assert kept["dropped"] == 0 and kept["min_k"] == 3
+            assert [m["name"] for m in kept["members"]] == ["HDFC Bank", "ICICI Bank", "Infosys"]
+            assert kept["members"][0] == {"name": "HDFC Bank", "role": "leader", "valid_from": None}
+            # a dropped hyperedge is REPORTED, not silently shrunk to its top members
+            dropped = client.get("/api/graph/hyper/edge/sector/Banking?min_k=3").get_json()
+            assert dropped == {
+                "edge_type": "sector",
+                "label": "Banking",
+                "members": [],
+                "min_k": 3,
+                "dropped": 1,
+            }
+            edge2 = client.get("/api/graph/hyper/edge/sector/Banking?min_k=2").get_json()
+            assert edge2["dropped"] == 0 and len(edge2["members"]) == 2
+
+            n = client.get("/api/graph/hyper/neighbors/HDFC Bank?min_k=3").get_json()
+            assert n["dropped"] == 1  # Banking (2 members) went; Digital stayed
+            assert n["hyperedges"] == [{"edge_type": "theme", "label": "Digital", "role": "leader"}]
+            assert n["co_members"] == [
+                {"name": "ICICI Bank", "shared": 1},
+                {"name": "Infosys", "shared": 1},
+            ]
+            assert n["min_k"] == 3
+            # default view: both hyperedges, ICICI Bank shared both
+            n1 = client.get("/api/graph/hyper/neighbors/HDFC Bank").get_json()
+            assert len(n1["hyperedges"]) == 2
+            assert n1["co_members"][0] == {"name": "ICICI Bank", "shared": 2}
+            assert "dropped" not in n1 and "min_k" not in n1
+
+
+class TestHyperFeatures:
+    """polyadic_adoption S3: ``core_periphery`` + ``shared_hyperedges`` as
+    payload annotations. peers/neighbors need the graph cache, so their
+    wiring is live-tested (test_api_graph_live.py); the helpers are pinned
+    here on the seeded SQLite store."""
+
+    @staticmethod
+    def _seed_coreness(tmp_path, name="HDFC Bank"):
+        conn = sqlite3.connect(str(tmp_path / "unit_graph.db"))
+        conn.execute(
+            "INSERT INTO graph_analytics (entity_name, metric, value, computed_at)"
+            " VALUES (?, 'core_periphery', ?, '2026-06-01 12:00:00')",
+            (name, json.dumps({"value": 0.83, "seed": 42, "n_iter": 7})),
+        )
+        conn.commit()
+        conn.close()
+
+    def test_features_from_seeded_store(self, tmp_path):
+        with _seeded_sqlite_db(tmp_path) as _client:
+            self._seed_coreness(tmp_path)
+            f = A._hyper_features("HDFC Bank", ["ICICI Bank", "Infosys"])
+            # HDFC Bank shares only sector:Banking (2 members) with ICICI Bank
+            assert f == {"core_periphery": 0.83, "shared_hyperedges": {"ICICI Bank": 1}}
+            # set-only view: a 2-member hyperedge is not a shared set
+            f3 = A._hyper_features("HDFC Bank", ["ICICI Bank"], min_k=3)
+            assert f3 == {"core_periphery": 0.83, "shared_hyperedges": {}}
+            # the focal company is never its own co-member
+            f0 = A._hyper_features("HDFC Bank", ["HDFC Bank", "ICICI Bank"])
+            assert f0["shared_hyperedges"] == {"ICICI Bank": 1}
+            # no metric row for the focal company → None; its shared set still counts
+            # (No Ticker Co sits in sector:Technology with Infosys)
+            assert A._hyper_features("No Ticker Co", ["Infosys"]) == {
+                "core_periphery": None,
+                "shared_hyperedges": {"Infosys": 1},
+            }
+
+    def test_features_degrade_never_raise(self, tmp_path, monkeypatch):
+        with _seeded_sqlite_db(tmp_path) as _client:
+            self._seed_coreness(tmp_path)
+            # no star store → the scalar still ships, the map is empty
+            monkeypatch.setattr(A, "_hyper_present", lambda conn: False)
+            assert A._hyper_features("HDFC Bank", ["ICICI Bank"]) == {
+                "core_periphery": 0.83,
+                "shared_hyperedges": {},
+            }
+
+            # a broken research store yields the neutral shape, not a 500
+            def boom(conn, name):
+                raise RuntimeError("store gone")
+
+            monkeypatch.setattr(A, "_core_periphery_of", boom)
+            assert A._hyper_features("HDFC Bank", ["ICICI Bank"]) == {
+                "core_periphery": None,
+                "shared_hyperedges": {},
+            }
+
+    def test_bundle_names_all_arms(self):
+        bundle = {
+            "sector": "Automotive",
+            "peers": ["MRF", "Apollo Tyres"],
+            "jv_partners": [{"partner": "JK Tornel", "venture": "x"}, {"partner": ""}],
+            "group_siblings": ["Tata Chemicals"],
+            "acquired": [{"name": "Camso", "year": 2023}],
+            "subsidiary_of": None,
+            "suppliers": ["S"],
+            "customers": ["C"],
+        }
+        assert A._bundle_names(bundle) == [
+            "MRF",
+            "Apollo Tyres",
+            "Tata Chemicals",
+            "S",
+            "C",
+            "JK Tornel",
+            "Camso",
+        ]
 
 
 # ----- AVAIL-1: near-duplicates memo + corpus ceiling --------------------- #

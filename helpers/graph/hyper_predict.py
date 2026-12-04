@@ -223,7 +223,10 @@ def _print_report(family_results: list[dict], method: str, s: int, top: int) -> 
             f"  hyperedges={fr['n_hyperedges']} nodes={fr['n_nodes']} "
             f"candidate_pairs={fr['n_candidates']} scored={fr['n_scored']}"
         )
-        for (a, b), score in fr["ranked"]:
+        # _rank yields (a, b, score) triples; the old pair unpack raised
+        # "too many values to unpack" on any non-empty family, so --apply
+        # never reached the write (polyadic_adoption S4).
+        for a, b, score in fr["ranked"]:
             shared = len(fr["node_edges"][a] & fr["node_edges"][b])
             print(f"    {a:40} <-> {b:40} score={score:.6f} shared={shared}")
 

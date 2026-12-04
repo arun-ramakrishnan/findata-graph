@@ -2263,7 +2263,13 @@ def _entity_file_path(name: str) -> str | None:
 
 @app.route("/api/graph/peers/<path:name>")
 def api_graph_peers(name: str):
-    """Companies that compete with `name` (competes_with, symmetric)."""
+    """Companies that compete with `name` (competes_with, symmetric).
+
+    Carries ``core_periphery`` (the focal company's persisted coreness) and
+    ``shared_hyperedges`` (``{peer: n}`` over hyperedges with ``>= min_k``
+    members) as annotations (polyadic_adoption S3); both degrade to
+    ``None`` / ``{}`` when the store has neither."""
+    min_k = _hyper_min_k_or_400()
     company = _resolve_entity_or_404(name)
     try:
         from helpers.graph.query import peers
@@ -2272,7 +2278,9 @@ def api_graph_peers(name: str):
     except Exception as e:
         app.logger.exception("graph peers failed for %r", company)
         return jsonify({"error": f"graph query failed: {e}"}), 500
-    return jsonify({"company": company, "peers": result})
+    payload = {"company": company, "peers": result}
+    payload.update(_hyper_features(company, result, min_k=min_k))
+    return jsonify(payload)
 
 
 @app.route("/api/graph/neighbors/<path:name>")
@@ -2330,6 +2338,9 @@ def _company_neighbors_bundle(company: str, as_of: str | None = None):
     except Exception as e:
         app.logger.exception("graph neighbors failed for %r", company)
         return jsonify({"error": f"graph query failed: {e}"}), 500
+    # polyadic_adoption S3: scalar annotations on the coalesced bundle — the
+    # 10-arm UNION ALL above is untouched; these come from the research store.
+    bundle.update(_hyper_features(company, _bundle_names(bundle), min_k=_hyper_min_k_or_400()))
     return jsonify(
         {
             "entity_type": "company",
@@ -3327,6 +3338,97 @@ def _hyper_present(conn) -> bool:
     )
 
 
+def _hyper_min_k_or_400() -> int:
+    """``?min_k=`` for the hyper-aware routes (polyadic_adoption S1).
+
+    Absent or blank = ``1`` = today's bytes (``set_view`` drops nothing).
+    Must be an integer >= 1; anything else is a 400 so the client gets a
+    clean error rather than a filtered graph it did not ask for.
+    """
+    raw = request.args.get("min_k", "").strip()
+    if not raw:
+        return 1
+    try:
+        min_k = int(raw)
+    except ValueError:
+        abort(400, description=f"min_k must be an integer, got {raw!r}")
+    if min_k < 1:
+        abort(400, description=f"min_k must be >= 1, got {min_k}")
+    return min_k
+
+
+def _hyper_incidence(conn, name: str | None = None) -> dict[str, list[str]]:
+    """``{edge_type:label: [members]}`` over the star store, in SQL row order.
+
+    The loader's prefixed-label contract (``hyper_arrow.incidence_dict``)
+    read straight off the route's own connection — the routes are all-SQL
+    by design (S2c) and must see the store they were handed, not the
+    loader's default path. ``name`` scopes to the hyperedges that entity
+    belongs to, each with EVERY member, so co-membership is derivable;
+    ``None`` = every family.
+    """
+    from helpers.graph.hyper_arrow import incidence_dict_from_rows
+
+    sql = (
+        "SELECT he.edge_type, he.label, hi.entity_name"
+        " FROM hyper_edges he JOIN hyper_incidences hi ON hi.edge_id = he.id"
+    )
+    if name is None:
+        rows = conn.execute(sql + " ORDER BY he.edge_type, he.label, hi.entity_name").fetchall()
+    else:
+        rows = conn.execute(
+            sql  # noqa: S608  # parameterized; interpolated parts are `?`-clauses / schema-constant identifiers
+            + " WHERE hi.edge_id IN (SELECT edge_id FROM hyper_incidences WHERE entity_name = ?)"
+            " ORDER BY he.edge_type, he.label, hi.entity_name",
+            (name,),
+        ).fetchall()
+    return incidence_dict_from_rows((r[0], r[1], r[2]) for r in rows)
+
+
+def _hyper_blocks(conn) -> dict | None:
+    """hy-MMSBM block shape from ``graph_analytics`` (None when uncomputed)."""
+    blocks = conn.execute(
+        "SELECT COUNT(DISTINCT value), MAX(n) FROM"
+        " (SELECT value, COUNT(*) AS n FROM graph_analytics"
+        "  WHERE metric = 'hypermmsbm_community' GROUP BY value)"
+    ).fetchone()
+    return {"n": blocks[0], "largest": blocks[1]} if blocks and blocks[0] else None
+
+
+def _hyper_structure_set_view(conn, min_k: int) -> dict:
+    """``min_k > 1`` structure: one ``set_view`` over every family.
+
+    Hyperedges below ``min_k`` members are dropped by the shared guard and
+    the drop is REPORTED (``dropped``) — the caller learns what was
+    filtered instead of silently seeing a smaller graph. Ordering is fully
+    determined here (count desc, then edge_type/label asc), unlike the
+    default SQL path whose ``ORDER BY 2 DESC`` leaves ties to the engine.
+    """
+    from helpers.graph.hyper_arrow import set_view, split_edge_key
+
+    kept, dropped = set_view(_hyper_incidence(conn), min_k=min_k)
+    fam_n: dict[str, int] = {}
+    top: list[dict] = []
+    for key, members in kept.items():
+        edge_type, label = split_edge_key(key)
+        fam_n[edge_type] = fam_n.get(edge_type, 0) + 1
+        top.append({"edge_type": edge_type, "label": label, "members": len(members)})
+    families = [
+        {"edge_type": edge_type, "n": n}
+        for edge_type, n in sorted(fam_n.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
+    top.sort(key=lambda d: (-d["members"], d["edge_type"], d["label"]))
+    return {
+        "n_hyperedges": len(kept),
+        "n_incidences": sum(len(members) for members in kept.values()),
+        "families": families,
+        "top": top[:10],
+        "blocks": _hyper_blocks(conn),
+        "min_k": min_k,
+        "dropped": dropped,
+    }
+
+
 @app.route("/api/graph/hyper/structure")
 def api_graph_hyper_structure():
     """Hypergraph structure summary (S2c, hgx_first_scaling D4 consumer).
@@ -3334,7 +3436,12 @@ def api_graph_hyper_structure():
     All-SQLite over the star store — the JSON mirror of the stats.py
     "Hypergraph structure" section: family counts, top hyperedges by
     membership, hy-MMSBM block shape. Empty-but-200 when the store is
-    absent (pristine clone)."""
+    absent (pristine clone).
+
+    ``?min_k=N`` (polyadic_adoption S1): keep only hyperedges with >= N
+    members (the shared ``set_view`` guard) and report ``min_k`` +
+    ``dropped``. Omitted or ``1`` = today's payload, byte-for-byte."""
+    min_k = _hyper_min_k_or_400()
     conn = get_db_connection()
     try:
         if not _hyper_present(conn):
@@ -3347,6 +3454,8 @@ def api_graph_hyper_structure():
                     "blocks": None,
                 }
             )
+        if min_k > 1:
+            return jsonify(_hyper_structure_set_view(conn, min_k))
         n_he, n_inc = conn.execute(
             "SELECT (SELECT COUNT(*) FROM hyper_edges),"
             "       (SELECT COUNT(*) FROM hyper_incidences)"
@@ -3354,7 +3463,9 @@ def api_graph_hyper_structure():
         families = [
             {"edge_type": r[0], "n": r[1]}
             for r in conn.execute(
-                "SELECT edge_type, COUNT(*) FROM hyper_edges GROUP BY 1 ORDER BY 2 DESC"
+                # tiebreak on edge_type: without it theme/jv (both n=12 on
+                # the live store) swapped places between requests
+                "SELECT edge_type, COUNT(*) FROM hyper_edges GROUP BY 1 ORDER BY 2 DESC, 1"
             ).fetchall()
         ]
         top = [
@@ -3365,18 +3476,13 @@ def api_graph_hyper_structure():
                 " GROUP BY 1, 2 ORDER BY members DESC, 1, 2 LIMIT 10"
             ).fetchall()
         ]
-        blocks = conn.execute(
-            "SELECT COUNT(DISTINCT value), MAX(n) FROM"
-            " (SELECT value, COUNT(*) AS n FROM graph_analytics"
-            "  WHERE metric = 'hypermmsbm_community' GROUP BY value)"
-        ).fetchone()
         return jsonify(
             {
                 "n_hyperedges": n_he,
                 "n_incidences": n_inc,
                 "families": families,
                 "top": top,
-                "blocks": {"n": blocks[0], "largest": blocks[1]} if blocks and blocks[0] else None,
+                "blocks": _hyper_blocks(conn),
             }
         )
     finally:
@@ -3385,7 +3491,12 @@ def api_graph_hyper_structure():
 
 @app.route("/api/graph/hyper/edge/<edge_type>/<path:label>")
 def api_graph_hyper_edge(edge_type: str, label: str):
-    """Members of one hyperedge (S2c): (name, role, valid_from) rows."""
+    """Members of one hyperedge (S2c): (name, role, valid_from) rows.
+
+    ``?min_k=N`` (polyadic_adoption S1): a hyperedge below N members is
+    reported as dropped (``members: []`` + ``dropped: 1``), not silently
+    shrunk. Omitted or ``1`` = today's payload, byte-for-byte."""
+    min_k = _hyper_min_k_or_400()
     conn = get_db_connection()
     try:
         if not _hyper_present(conn):
@@ -3404,21 +3515,84 @@ def api_graph_hyper_edge(edge_type: str, label: str):
                 (row[0],),
             ).fetchall()
         ]
+        if min_k > 1:
+            from helpers.graph.hyper_arrow import edge_key, set_view
+
+            _kept, dropped = set_view(
+                {edge_key(edge_type, label): [m["name"] for m in members]}, min_k=min_k
+            )
+            return jsonify(
+                {
+                    "edge_type": edge_type,
+                    "label": label,
+                    "members": [] if dropped else members,
+                    "min_k": min_k,
+                    "dropped": dropped,
+                }
+            )
         return jsonify({"edge_type": edge_type, "label": label, "members": members})
     finally:
         conn.close()
+
+
+def _hyper_neighbors_set_view(conn, canonical: str, min_k: int) -> dict:
+    """``min_k > 1`` neighborhood: the entity's hyperedges AFTER ``set_view``.
+
+    ``dropped`` counts the entity's own hyperedges below ``min_k`` members;
+    ``co_members`` is derived from the KEPT hyperedges only, so a shared
+    dyad no longer reads as set co-membership. Same ordering as the
+    default SQL path (edges by edge_type, label; co-members by shared
+    desc, then name), capped at 10.
+    """
+    from helpers.graph.hyper_arrow import edge_key, set_view, split_edge_key
+
+    kept, dropped = set_view(_hyper_incidence(conn, canonical), min_k=min_k)
+    roles = {
+        edge_key(r[0], r[1]): r[2]
+        for r in conn.execute(
+            "SELECT he.edge_type, he.label, hi.role FROM hyper_incidences hi"
+            " JOIN hyper_edges he ON he.id = hi.edge_id WHERE hi.entity_name = ?",
+            (canonical,),
+        ).fetchall()
+    }
+    edges: list[dict] = []
+    shared: dict[str, int] = {}
+    for key, members in kept.items():
+        edge_type, label = split_edge_key(key)
+        edges.append({"edge_type": edge_type, "label": label, "role": roles.get(key)})
+        for member in dict.fromkeys(members):
+            if member != canonical:
+                shared[member] = shared.get(member, 0) + 1
+    co = [
+        {"name": member, "shared": n}
+        for member, n in sorted(shared.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
+    ]
+    return {
+        "entity": canonical,
+        "hyperedges": edges,
+        "co_members": co,
+        "min_k": min_k,
+        "dropped": dropped,
+    }
 
 
 @app.route("/api/graph/hyper/neighbors/<path:name>")
 def api_graph_hyper_neighbors(name: str):
     """Hyper neighborhood of an entity (S2c): its hyperedges + top
     co-members by shared-hyperedge count — the query mirror of the
-    co-membership suggestion lane (S2b). All-SQLite, O(|its rows|)."""
+    co-membership suggestion lane (S2b). All-SQLite, O(|its rows|).
+
+    ``?min_k=N`` (polyadic_adoption S1): hyperedges below N members are
+    dropped by the shared ``set_view`` guard and the drop is reported
+    (``dropped``). Omitted or ``1`` = today's payload, byte-for-byte."""
+    min_k = _hyper_min_k_or_400()
     canonical, _etype = _resolve_entity_with_type_or_404(name)
     conn = get_db_connection()
     try:
         if not _hyper_present(conn):
             return jsonify({"error": "incidence store absent"}), 404
+        if min_k > 1:
+            return jsonify(_hyper_neighbors_set_view(conn, canonical, min_k))
         edges = [
             {"edge_type": r[0], "label": r[1], "role": r[2]}
             for r in conn.execute(
@@ -3443,6 +3617,78 @@ def api_graph_hyper_neighbors(name: str):
         return jsonify({"entity": canonical, "hyperedges": edges, "co_members": co})
     finally:
         conn.close()
+
+
+def _core_periphery_of(conn, name: str) -> float | None:
+    """Persisted ``core_periphery`` coreness in [0, 1] for one entity, or None.
+
+    Same ``json_extract(value, '$.value')`` read as the scalar branch of
+    ``/api/graph/metrics`` — the metric is computed by the hyper
+    core-periphery lane and persisted by ``write_analytics``; this only
+    reads it (polyadic_adoption S3: no new metric, a payload field).
+    """
+    row = conn.execute(
+        "SELECT CAST(json_extract(value, '$.value') AS REAL) FROM graph_analytics"
+        " WHERE metric = 'core_periphery' AND entity_name = ? COLLATE NOCASE"
+        " AND json_extract(value, '$.value') IS NOT NULL",
+        (name,),
+    ).fetchone()
+    return float(row[0]) if row and row[0] is not None else None
+
+
+def _shared_hyperedges(conn, company: str, names: list[str], *, min_k: int = 1) -> dict[str, int]:
+    """``{name: n}`` — hyperedges holding both ``company`` and that name.
+
+    Counted over the KEPT hyperedges of ``company`` only (``set_view``,
+    ``min_k``): with ``min_k=3`` a shared dyad no longer counts as a
+    shared set. Restricted to ``names`` — the pairs the payload already
+    carries — and sorted by count desc, then name.
+    """
+    from helpers.graph.hyper_arrow import set_view
+
+    kept, _dropped = set_view(_hyper_incidence(conn, company), min_k=min_k)
+    wanted = set(names)
+    shared: dict[str, int] = {}
+    for members in kept.values():
+        for member in dict.fromkeys(members):
+            if member != company and member in wanted:
+                shared[member] = shared.get(member, 0) + 1
+    return dict(sorted(shared.items(), key=lambda kv: (-kv[1], kv[0])))
+
+
+def _hyper_features(company: str, names: list[str], *, min_k: int = 1) -> dict:
+    """``core_periphery`` + ``shared_hyperedges`` for a "who is like this
+    company" payload (polyadic_adoption S3).
+
+    Annotations, not arms: the dyadic queries that produced ``names`` are
+    untouched (the bundle keeps its 10-arm UNION ALL shape). A store
+    without the metric or the star store yields ``None`` / ``{}`` — these
+    fields never turn a working route into a 500. Not ``as_of``-filtered.
+    """
+    features: dict = {"core_periphery": None, "shared_hyperedges": {}}
+    conn = get_db_connection()
+    try:
+        features["core_periphery"] = _core_periphery_of(conn, company)
+        others = [n for n in dict.fromkeys(names) if n and n != company]
+        if others and _hyper_present(conn):
+            features["shared_hyperedges"] = _shared_hyperedges(conn, company, others, min_k=min_k)
+    except Exception as e:  # noqa: BLE001  # annotation fields degrade; never 500 the host route
+        app.logger.exception("hyper features unavailable for %r: %s", company, e)
+    finally:
+        conn.close()
+    return features
+
+
+def _bundle_names(bundle: dict) -> list[str]:
+    """Every related entity a company neighbors bundle carries, all arms."""
+    names: list[str] = []
+    for key in ("peers", "group_siblings", "suppliers", "customers"):
+        names.extend(bundle.get(key) or [])
+    names.extend(r["partner"] for r in bundle.get("jv_partners") or [] if r.get("partner"))
+    names.extend(r["name"] for r in bundle.get("acquired") or [] if r.get("name"))
+    if bundle.get("subsidiary_of"):
+        names.append(bundle["subsidiary_of"])
+    return names
 
 
 @app.route("/api/graph/cloud")
@@ -3643,7 +3889,8 @@ def api_graph_metrics(metric: str):  # noqa: C901
     Path param: metric (one of the allowlist below; 400 otherwise).
     Query params:
       - top=N  : limit scalar-metric rankings to the top N entities (default
-                 10, max 500). Ignored for label metrics.
+                 10, max 500). Ignored for label metrics; caps link_prediction
+                 rows too (its ``total`` stays the full population).
       - entity=<name> : optional — return only the row(s) for this entity
                         (case-insensitive). For label metrics, still returns
                         the entity's label only (use the ranking shape).
@@ -3723,6 +3970,18 @@ def api_graph_metrics(metric: str):  # noqa: C901
                 )
             # link_prediction: node-keyed rows, each carrying that node's
             # candidate list. Ranked by best candidate score desc.
+            # polyadic_adoption S3: every row also carries the entity's
+            # persisted core-periphery coreness (None when the lane has not
+            # run for it) — one read, keyed by entity.
+            cp = {
+                r[0]: float(r[1])
+                for r in conn.execute(
+                    "SELECT entity_name, CAST(json_extract(value, '$.value') AS REAL)"
+                    " FROM graph_analytics WHERE metric = 'core_periphery'"
+                    " AND json_extract(value, '$.value') IS NOT NULL"
+                ).fetchall()
+                if r[1] is not None
+            }
             entities: list[dict] = []
             for r in rows:
                 try:
@@ -3746,13 +4005,23 @@ def api_graph_metrics(metric: str):  # noqa: C901
                             default=0.0,
                         ),
                         "candidates": cands,
+                        "core_periphery": cp.get(r["entity_name"]),
                     }
                 )
             entities.sort(key=lambda e: e["best_score"], reverse=True)
+            # `top` caps the served rows like the scalar branch (default 10,
+            # max 500); `total` stays the full scored population. Before the
+            # cap the live store served 13,946 rows / 52.6 MB / ~2.1 s per
+            # request; the UI slices client-side and reads `total` for its
+            # "of N" line, so it is unaffected. An explicit ?entity= is
+            # already one row and is never capped.
+            n_scored = len(entities)
+            if not entity_filter:
+                entities = entities[:top]
             return jsonify(
                 {
                     "metric": metric_lc,
-                    "total": len(entities),
+                    "total": n_scored,
                     "entities": entities,
                 }
             )

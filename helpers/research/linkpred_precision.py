@@ -12,8 +12,18 @@ counted as hits.
 Read-only; report-only. Re-run at each recompute-graph cycle's close
 per the pre-registration's decision rule.
 
+``--source hyper_link_prediction`` (polyadic_adoption S4) scores the
+PERSISTED hyper candidate lists (``helpers/graph/hyper_predict.py
+--apply``) against the same realized deals — a separate, UNREGISTERED
+arm: never log it as the pre-registered test. The instrument and its
+thresholds are frozen; this flag only selects which persisted list is
+read. ``--require-events N`` turns a run with too few scoreable events
+into a non-zero exit instead of an empty table that reads like a result.
+
 Usage:
     python3 helpers/research/linkpred_precision.py score
+    python3 helpers/research/linkpred_precision.py score \\
+        --source hyper_link_prediction --require-events 1
 """
 
 from __future__ import annotations
@@ -34,6 +44,8 @@ from helpers.core.duckdb_shared import memory_cap_config  # noqa: E402
 SNAPSHOT = _REPO_ROOT / "bench_data" / "alpha_research" / "linkpred_snapshot.parquet"
 PREREG = _REPO_ROOT / "doc" / "local" / "evaluations" / "linkpred_precision_prereg.md"
 KS = (10, 25, 50)
+SOURCES = ("link_prediction", "hyper_link_prediction")
+HYPER_METRIC = "hyper_link_prediction"
 
 
 def realized_deals(con) -> list[tuple[str, str, str]]:
@@ -125,22 +137,55 @@ def _scored_deals(
     return scored, hits, skipped_circular, skipped_no_row
 
 
-def score() -> int:
+def _hyper_candidates(con) -> dict[str, tuple[str, list[str]]]:
+    """Persisted ``hyper_link_prediction`` candidate lists, keyed by node.
+
+    Same ``{node: (generation date, [names])}`` shape as the frozen
+    snapshot arm, so ``_scored_deals`` runs unchanged: ``computed_at`` is
+    the generation date the circularity exclusion compares deal dates
+    against, and the stored candidate order (score desc — the producer's
+    ``hyper_predict._apply``) is the ranked list. Malformed rows are
+    skipped, never guessed. The producer's PERSISTED list is what is
+    scored; the scorer recomputes nothing (polyadic_adoption S4).
+    """
+    cand: dict[str, tuple[str, list[str]]] = {}
+    for r in con.execute(
+        "SELECT entity_name, computed_at, value FROM graph_analytics "
+        "WHERE metric = ? ORDER BY computed_at DESC",
+        (HYPER_METRIC,),
+    ).fetchall():
+        try:
+            parsed = json.loads(r[2])
+        except TypeError, ValueError:
+            continue
+        cands = parsed.get("candidates") if isinstance(parsed, dict) else None
+        if not isinstance(cands, list):
+            continue
+        names = [c["name"] for c in cands if isinstance(c, dict) and isinstance(c.get("name"), str)]
+        cand.setdefault(r[0], (r[1], names))
+    return cand
+
+
+def score(source: str = "link_prediction", *, require_events: int | None = None) -> int:
     import duckdb
 
     con = connect(read_only=True)
     duck = duckdb.connect(**memory_cap_config())
     try:
-        duck.execute(
-            f"CREATE VIEW snap AS SELECT * FROM read_parquet('{SNAPSHOT}')"  # noqa: S608  constant path
-        )
         cand: dict[str, tuple[str, list[str]]] = {}
-        for r in duck.execute(
-            "SELECT entity_name, computed_at, candidates FROM snap ORDER BY computed_at DESC"
-        ).fetchall():
-            # keep the NEWEST generation per entity (later generations
-            # supersede; the pre-registration keys on row computed_at)
-            cand.setdefault(r[0], (r[1], [c["name"] for c in json.loads(r[2])]))
+        if source == HYPER_METRIC:
+            cand = _hyper_candidates(con)
+            print(f"candidate source: {HYPER_METRIC} (separate, unregistered arm)")
+        else:
+            duck.execute(
+                f"CREATE VIEW snap AS SELECT * FROM read_parquet('{SNAPSHOT}')"  # noqa: S608  constant path
+            )
+            for r in duck.execute(
+                "SELECT entity_name, computed_at, candidates FROM snap ORDER BY computed_at DESC"
+            ).fetchall():
+                # keep the NEWEST generation per entity (later generations
+                # supersede; the pre-registration keys on row computed_at)
+                cand.setdefault(r[0], (r[1], [c["name"] for c in json.loads(r[2])]))
         deals = realized_deals(con)
         universe = con.execute("SELECT COUNT(*) FROM entities").fetchone()[0]
         base_rate = (
@@ -153,6 +198,15 @@ def score() -> int:
         print(f"  excluded as circular (deal <= generation date): {skipped_circular}")
         print(f"  excluded (no candidate row for acquirer): {skipped_no_row}")
         print(f"  candidate base rate (mean list / universe {universe}): {base_rate:.4f}")
+        if require_events is not None and scored < require_events:
+            # The guard replaces the precision table: an under-powered run
+            # says so and exits non-zero instead of printing 0/0 = — three
+            # times (polyadic_adoption S4).
+            print(
+                f"\n--require-events {require_events}: only {scored} scoreable event(s) — "
+                "no precision table; exiting non-zero (3)."
+            )
+            return 3
         for k in KS:
             pct = f"{hits[k] / scored * 100:.1f}%" if scored else "—"
             print(f"  precision@{k}: {hits[k]}/{scored} = {pct}")
@@ -160,11 +214,18 @@ def score() -> int:
             for line in _stats_lines(scored, hits, base_rate):
                 print(line)
         if scored == 0:
-            print(
-                "\nNothing measurable yet — the pre-registration's outcome log "
-                f"({PREREG.relative_to(_REPO_ROOT)}) records this run; re-run "
-                "at each recompute-graph cycle's close."
-            )
+            if source == HYPER_METRIC:
+                print(
+                    "\nNothing measurable yet for the hyper arm — it is NOT the "
+                    "pre-registered hypothesis; log it as a separate arm, never as "
+                    "the pre-registered test."
+                )
+            else:
+                print(
+                    "\nNothing measurable yet — the pre-registration's outcome log "
+                    f"({PREREG.relative_to(_REPO_ROOT)}) records this run; re-run "
+                    "at each recompute-graph cycle's close."
+                )
         return 0
     finally:
         duck.close()
@@ -174,11 +235,30 @@ def score() -> int:
 def _cli(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("command", choices=["score"], help="score the frozen snapshot vs realized deals")
-    p.parse_args(argv)
-    if not SNAPSHOT.exists():
+    p.add_argument(
+        "--source",
+        choices=SOURCES,
+        default="link_prediction",
+        help=(
+            "candidate lists to score: the frozen snapshot (pre-registered) or "
+            "the persisted hyper_link_prediction rows (separate, unregistered arm)"
+        ),
+    )
+    p.add_argument(
+        "--require-events",
+        type=int,
+        metavar="N",
+        default=None,
+        help=(
+            "exit non-zero (3) instead of printing a precision table when "
+            "fewer than N events are scoreable"
+        ),
+    )
+    args = p.parse_args(argv)
+    if args.source == "link_prediction" and not SNAPSHOT.exists():
         print(f"no snapshot at {SNAPSHOT} — freeze one first", file=sys.stderr)
         return 1
-    return score()
+    return score(args.source, require_events=args.require_events)
 
 
 if __name__ == "__main__":

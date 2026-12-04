@@ -402,6 +402,36 @@ class TestGraphMetricsPayloadMetrics:
         assert body["entities"][0]["entity"] == "HDFC Bank"
         assert body["entities"][0]["candidates"] == [{"name": "ICICI Bank", "score": 0.8}]
 
+    def test_link_prediction_rows_carry_core_periphery(self, tmp_path):
+        # polyadic_adoption S3: each row carries the entity's persisted
+        # core-periphery coreness; None when the lane has no row for it.
+        with _seeded_sqlite_db_with_analytics(tmp_path) as client:
+            top, second = client.get("/api/graph/metrics/link_prediction").get_json()["entities"]
+            conn = sqlite3.connect(str(tmp_path / "j3_graph.db"))
+            conn.execute(
+                "DELETE FROM graph_analytics WHERE metric = 'core_periphery' AND entity_name = ?",
+                ("ICICI Bank",),
+            )
+            conn.commit()
+            conn.close()
+            top2, _second2 = client.get("/api/graph/metrics/link_prediction").get_json()["entities"]
+        assert top["entity"] == "ICICI Bank" and top["core_periphery"] == 0.63
+        assert second["entity"] == "HDFC Bank" and second["core_periphery"] == 0.91
+        assert top2["core_periphery"] is None  # metric row gone, row still served
+
+    def test_link_prediction_top_caps_rows_total_stays_full(self, tmp_path):
+        # polyadic_adoption S3 follow-up: the live store served 13,946 rows /
+        # 52.6 MB per request. `top` now caps link_prediction like the scalar
+        # branch; `total` keeps the full population for the UI's "of N".
+        with _seeded_sqlite_db_with_analytics(tmp_path) as client:
+            one = client.get("/api/graph/metrics/link_prediction?top=1").get_json()
+            both = client.get("/api/graph/metrics/link_prediction").get_json()
+            filtered = client.get("/api/graph/metrics/link_prediction?entity=hdfc bank").get_json()
+        assert len(one["entities"]) == 1 and one["total"] == 2
+        assert one["entities"][0]["entity"] == "ICICI Bank"  # best score first
+        assert len(both["entities"]) == 2 and both["total"] == 2  # default top=10
+        assert filtered["total"] == 1 and len(filtered["entities"]) == 1
+
     def test_voterank_seeds_served_once_in_order(self, tmp_path):
         with _seeded_sqlite_db_with_analytics(tmp_path) as client:
             r = client.get("/api/graph/metrics/voterank")

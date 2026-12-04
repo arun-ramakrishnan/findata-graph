@@ -33,6 +33,7 @@ Usage::
 from __future__ import annotations
 
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 import pyarrow as pa
@@ -196,6 +197,17 @@ def set_view(
     return kept, len(incidence) - len(kept)
 
 
+def edge_key(edge_type: str, label: str) -> str:
+    """The lanes' prefixed-label key (``edge_type`` never contains ``:``)."""
+    return f"{edge_type}:{label}"
+
+
+def split_edge_key(key: str) -> tuple[str, str]:
+    """Inverse of :func:`edge_key` — split on the FIRST colon."""
+    edge_type, _, label = key.partition(":")
+    return edge_type, label
+
+
 def incidence_dict(tbl: pa.Table) -> dict[str, list[str]]:
     """Arrow long-form -> ``{edge_type:label: [members]}`` in row order.
 
@@ -203,11 +215,22 @@ def incidence_dict(tbl: pa.Table) -> dict[str, list[str]]:
     edge list); the LOAD contract stays Arrow — this is the sanctioned
     Arrow->dict boundary, not a second loader (S18(b) exit, 2026-09-14).
     """
+    return incidence_dict_from_rows(
+        zip(tbl["edge_type"].to_pylist(), tbl["label"].to_pylist(), tbl["node"].to_pylist())
+    )
+
+
+def incidence_dict_from_rows(rows: Iterable[tuple[str, str, str]]) -> dict[str, list[str]]:
+    """``(edge_type, label, node)`` triples -> ``{edge_type:label: [members]}``.
+
+    The row form of :func:`incidence_dict`, same key contract and input
+    order, for consumers that already hold SQL rows over the star store
+    (the ``/api/graph/hyper/*`` routes are all-SQL by design, S2c) — so
+    ``set_view`` applies to them unchanged (polyadic_adoption S1).
+    """
     out: dict[str, list[str]] = {}
-    for et, lbl, node in zip(
-        tbl["edge_type"].to_pylist(), tbl["label"].to_pylist(), tbl["node"].to_pylist()
-    ):
-        out.setdefault(f"{et}:{lbl}", []).append(node)
+    for edge_type, label, node in rows:
+        out.setdefault(edge_key(edge_type, label), []).append(node)
     return out
 
 

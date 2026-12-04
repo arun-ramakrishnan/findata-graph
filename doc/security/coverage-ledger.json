@@ -167,7 +167,7 @@
   "reviewed": "2026-09-18",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "82df37510be50280"
+  "fingerprint": "6e0530f4b3e38260"
  },
  {
   "scope": "app",
@@ -177,7 +177,7 @@
   "reviewed": "2026-09-18",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "a77771eb6bbe70ba"
+  "fingerprint": "681c4d6bbbbd99a8"
  },
  {
   "scope": "app",
@@ -187,17 +187,18 @@
   "reviewed": "2026-09-18",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "644ffc9b6173da4c"
+  "fingerprint": "2d4a075fb723295a"
  },
  {
   "scope": "app",
   "surface": "/api/graph/hyper/structure",
   "kind": "route",
   "attack_class": "availability",
-  "reviewed": "2026-09-18",
+  "reviewed": "2026-12-04",
   "method": "source+observed",
   "verdict": "clean",
-  "fingerprint": "644ffc9b6173da4c"
+  "fingerprint": "2d4a075fb723295a",
+  "note": "new opt-in ?min_k=N path (int>=1 else 400, never reaches SQL) runs the shared set_view guard over all 57k incidences in Python — 235-300 ms vs 54 ms default, bounded by store size, no amplification; default SQL path gains an ORDER BY tiebreak"
  },
  {
   "scope": "app",
@@ -207,7 +208,7 @@
   "reviewed": "2026-11-20",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "87bb5b2afffe98f9",
+  "fingerprint": "81cb8436589a2cbf",
   "note": "re-review 2026-11-20 gate triage: metric name allowlist-gated (400 otherwise), all SQL bound-parameter (WHERE metric = ?); delta since 2026-10-30 is the db_swap engine-agnostic connection wiring + ruff format — no new input paths"
  },
  {
@@ -228,7 +229,8 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "99f835d8cb52f9a5"
+  "fingerprint": "99f835d8cb52f9a5",
+  "note": "route handler unchanged (fingerprint intact) but its helper _company_neighbors_bundle changed: adds core_periphery + shared_hyperedges annotations from the research store, bound-parameter SQL, degrades to None/{} instead of 500"
  },
  {
   "scope": "app",
@@ -238,7 +240,7 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "528fd91636068733"
+  "fingerprint": "580f47597efdcc00"
  },
  {
   "scope": "app",
@@ -849,7 +851,7 @@
   "attack_class": "availability",
   "reviewed": "2026-10-20",
   "method": "source",
-  "fingerprint": "82df37510be50280",
+  "fingerprint": "6e0530f4b3e38260",
   "status": "out_of_scope",
   "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
  },
@@ -860,7 +862,7 @@
   "attack_class": "concurrency",
   "reviewed": "2026-10-20",
   "method": "source",
-  "fingerprint": "82df37510be50280",
+  "fingerprint": "6e0530f4b3e38260",
   "status": "out_of_scope",
   "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
  },
@@ -871,7 +873,7 @@
   "attack_class": "availability",
   "reviewed": "2026-10-20",
   "method": "source",
-  "fingerprint": "a77771eb6bbe70ba",
+  "fingerprint": "681c4d6bbbbd99a8",
   "status": "out_of_scope",
   "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
  },
@@ -882,7 +884,7 @@
   "attack_class": "concurrency",
   "reviewed": "2026-10-20",
   "method": "source",
-  "fingerprint": "a77771eb6bbe70ba",
+  "fingerprint": "681c4d6bbbbd99a8",
   "status": "out_of_scope",
   "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
  },
@@ -893,7 +895,7 @@
   "attack_class": "concurrency",
   "reviewed": "2026-10-20",
   "method": "source",
-  "fingerprint": "644ffc9b6173da4c",
+  "fingerprint": "2d4a075fb723295a",
   "status": "out_of_scope",
   "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
  },
@@ -902,11 +904,11 @@
   "surface": "/api/graph/metrics/<metric>",
   "kind": "route",
   "attack_class": "availability",
-  "reviewed": "2026-11-20",
+  "reviewed": "2026-12-04",
   "method": "source",
-  "fingerprint": "87bb5b2afffe98f9",
+  "fingerprint": "81cb8436589a2cbf",
   "status": "out_of_scope",
-  "note": "re-review 2026-11-20: top= capped 1..500 bounding payload size, per-request conn closed in finally; unchanged by the probe refactor",
+  "note": "the prior 'top= bounds payload' claim was false for link_prediction (13,946 rows / 52.6 MB / ~2.1 s per request, measured); top= now caps link_prediction rows too (3.6 KB, total keeps the full population) — all rows are still parsed first (~1.2 s); one added read-only core_periphery lookup per request; re-review 2026-11-20: top= capped 1..500 bounding payload size, per-request conn closed in finally; unchanged by the probe refactor",
   "verdict": "clean"
  },
  {
@@ -916,7 +918,7 @@
   "attack_class": "concurrency",
   "reviewed": "2026-11-20",
   "method": "source",
-  "fingerprint": "87bb5b2afffe98f9",
+  "fingerprint": "81cb8436589a2cbf",
   "status": "out_of_scope",
   "note": "re-review 2026-11-20: read-only graph_analytics reads, no shared mutable state; unchanged by the probe refactor",
   "verdict": "clean"
@@ -941,7 +943,7 @@
   "method": "source",
   "fingerprint": "99f835d8cb52f9a5",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "route handler unchanged (fingerprint intact) but its helper _company_neighbors_bundle changed: adds core_periphery + shared_hyperedges annotations from the research store, bound-parameter SQL, degrades to None/{} instead of 500; bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
  },
  {
   "scope": "app",
@@ -952,7 +954,7 @@
   "method": "source",
   "fingerprint": "99f835d8cb52f9a5",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "route handler unchanged (fingerprint intact) but its helper _company_neighbors_bundle changed: adds core_periphery + shared_hyperedges annotations from the research store, bound-parameter SQL, degrades to None/{} instead of 500; bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
  },
  {
   "scope": "app",
@@ -961,7 +963,7 @@
   "attack_class": "availability",
   "reviewed": "2026-10-20",
   "method": "source",
-  "fingerprint": "528fd91636068733",
+  "fingerprint": "580f47597efdcc00",
   "status": "out_of_scope",
   "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
  },
@@ -972,7 +974,7 @@
   "attack_class": "concurrency",
   "reviewed": "2026-10-20",
   "method": "source",
-  "fingerprint": "528fd91636068733",
+  "fingerprint": "580f47597efdcc00",
   "status": "out_of_scope",
   "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
  },
@@ -1434,7 +1436,7 @@
   "attack_class": "web-protocol/auth",
   "reviewed": "2026-10-20",
   "method": "source",
-  "fingerprint": "82df37510be50280",
+  "fingerprint": "6e0530f4b3e38260",
   "verdict": "note:low"
  },
  {
@@ -1444,7 +1446,7 @@
   "attack_class": "web-protocol/auth",
   "reviewed": "2026-10-20",
   "method": "source",
-  "fingerprint": "a77771eb6bbe70ba",
+  "fingerprint": "681c4d6bbbbd99a8",
   "verdict": "note:low"
  },
  {
@@ -1454,7 +1456,7 @@
   "attack_class": "web-protocol/auth",
   "reviewed": "2026-10-20",
   "method": "source",
-  "fingerprint": "644ffc9b6173da4c",
+  "fingerprint": "2d4a075fb723295a",
   "verdict": "note:low"
  },
  {
@@ -1464,7 +1466,7 @@
   "attack_class": "web-protocol/auth",
   "reviewed": "2026-11-20",
   "method": "source",
-  "fingerprint": "87bb5b2afffe98f9",
+  "fingerprint": "81cb8436589a2cbf",
   "verdict": "clean",
   "note": "re-review 2026-11-20: param validation (400s) and response shapes unchanged; public read surface unchanged by the probe refactor"
  },
@@ -1486,7 +1488,8 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "99f835d8cb52f9a5",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "note": "route handler unchanged (fingerprint intact) but its helper _company_neighbors_bundle changed: adds core_periphery + shared_hyperedges annotations from the research store, bound-parameter SQL, degrades to None/{} instead of 500"
  },
  {
   "scope": "app",
@@ -1495,7 +1498,7 @@
   "attack_class": "web-protocol/auth",
   "reviewed": "2026-10-20",
   "method": "source",
-  "fingerprint": "528fd91636068733",
+  "fingerprint": "580f47597efdcc00",
   "verdict": "note:low"
  },
  {

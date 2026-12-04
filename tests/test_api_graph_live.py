@@ -49,6 +49,15 @@ class TestGraphEndpointsLive:
         assert data["company"] == "CEAT"
         assert "Apollo Tyres" in data["peers"]
         assert "MRF" in data["peers"]
+        # polyadic_adoption S3 annotations: the scalar is the focal company's
+        # persisted coreness (None when the lane has no row); shared counts
+        # are keyed ONLY by peers the payload already carries.
+        assert data["core_periphery"] is None or isinstance(data["core_periphery"], float)
+        assert set(data["shared_hyperedges"]) <= set(data["peers"])
+        assert all(isinstance(v, int) and v >= 1 for v in data["shared_hyperedges"].values())
+        r3 = live_client.get("/api/graph/peers/CEAT?min_k=3")
+        assert r3.status_code == 200
+        assert set(r3.get_json()["shared_hyperedges"]) <= set(data["shared_hyperedges"])
 
     def test_peers_case_insensitive(self, live_client):
         r = live_client.get("/api/graph/peers/ceat")
@@ -80,6 +89,17 @@ class TestGraphEndpointsLive:
         assert set(data) >= expected_keys
         assert data["company"] == "CEAT"
         assert data["entity_type"] == "company"
+        # polyadic_adoption S3: scalar annotations on the company bundle —
+        # every shared count belongs to an entity the bundle already carries.
+        assert data["core_periphery"] is None or isinstance(data["core_periphery"], float)
+        carried = set(data["peers"]) | set(data["suppliers"]) | set(data["customers"])
+        carried |= set(data["group_siblings"])
+        carried |= {r["partner"] for r in data["jv_partners"]}
+        carried |= {r["name"] for r in data["acquired"]}
+        if data["subsidiary_of"]:
+            carried.add(data["subsidiary_of"])
+        assert set(data["shared_hyperedges"]) <= carried
+        assert all(isinstance(v, int) and v >= 1 for v in data["shared_hyperedges"].values())
         assert data["sector"] == "Automotive"
         assert "Apollo Tyres" in data["peers"]
         # acquired is a list of {name, year} dicts; CEAT acquired Camso in 2023.
