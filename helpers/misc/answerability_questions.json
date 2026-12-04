@@ -588,9 +588,27 @@
         "sql": "SELECT label FROM sqlite__hyper_edges WHERE edge_type = 'demerger' ORDER BY 1"
       },
       "expected": [
+        "Apollo HealthCo",
         "Bajel Projects",
-        "Motherson Sumi Wiring India"
-      ]
+        "Fleur Hotels",
+        "HEG",
+        "Jio Financial Services",
+        "Kwality Walls (India)",
+        "Motherson Sumi Wiring India",
+        "NIIT Learning Systems",
+        "Piramal Pharma",
+        "Raymond Lifestyle",
+        "Raymond Realty",
+        "Redtape",
+        "SKF India (Industrial)",
+        "Tata Motors Passenger Vehicles",
+        "Vedanta Aluminium Metal",
+        "Vedanta Iron And Steel",
+        "Vedanta Oil and Gas",
+        "Vedanta Power",
+        "Vedanta Semiconductors"
+      ],
+      "note": "re-pinned 2026-12-04 after the demerger family expansion: Raymond Lifestyle/Realty (manual:reclassify) + 10 corpus-scan families (Vedanta×5, Jio, TMPV, NIIT, Piramal, Redtape) + 5 verified families (KWIL 2025-12-01, SKF Industrial 2025-10-01, HEG 2026-09-01, Apollo HealthCo & Fleur announced)"
     },
     {
       "id": "bank-sql-events-guidance-polycab",

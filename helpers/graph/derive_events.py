@@ -1125,7 +1125,7 @@ def _cli(argv: list[str] | None = None) -> int:
         )
 
         if args.verbose:
-            for ev in sorted(all_events, key=lambda e: (e.entity, e.event_date or "")):
+            for ev in sorted(all_events, key=lambda e: (e.entity, str(e.event_date or ""))):
                 print(
                     f"{ev.entity}\t{ev.event_type}\t{ev.event_date}\t"
                     f"{ev.period}\t{ev.magnitude}\t{ev.counterparty}\t"

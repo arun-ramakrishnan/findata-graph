@@ -38,10 +38,12 @@ Spun out of [[Healthcare]] in the 2026 sector-rebalancing pass.
 
 ## All Companies (auto)
 
-<!-- Auto-generated from the SQLite source of truth. 7 company note(s) in Hospitals. Do not edit by hand — re-run `python3 helpers/maintenance/sync_sector_wikilinks.py` to refresh. Curated highlights live in the editorial sections above. -->
+<!-- Auto-generated from the SQLite source of truth. 9 company note(s) in Hospitals. Do not edit by hand — re-run `python3 helpers/maintenance/sync_sector_wikilinks.py` to refresh. Curated highlights live in the editorial sections above. -->
 
+- [[Apollo_HealthCo|Apollo HealthCo]]
 - [[Apollo_Hospitals|Apollo Hospitals]]
 - [[Aster_DM_Healthcare|Aster DM Healthcare]]
+- [[Aster_GCC|Aster GCC]]
 - [[Fortis_Healthcare|Fortis Healthcare]]
 - [[Healthcare_Global_Enterprises|Healthcare Global Enterprises]]
 - [[Indraprastha_Medical_Corporation|Indraprastha Medical Corporation]]

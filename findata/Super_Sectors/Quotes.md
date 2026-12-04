@@ -346,6 +346,9 @@ sources:
   resource: /findata/The_Chatter/SpaceX_Nvidia_Tesla.md
   title: 'Global Chatter: SpaceX, Nvidia, Tesla, Microsoft, Amazon, Disney, Xiaomi & More'
   last_modified: '2026-11-30'
+- id: Tata_Steel_Marico
+  resource: /findata/The_Chatter/Tata_Steel_Marico.md
+  title: 'The Chatter: RBI, SEBI, Tata Steel, Marico & More'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T13:45:31Z'
@@ -114137,3 +114140,17 @@ Currently, spot prices are 145 per kg for fishmeal."
 > — Narendra Modi, Prime Minister of India
 
 *Source: The Chatter — IBM Tata Tech*
+
+## The Chatter — Tata Steel Marico
+
+**SEBI Chairman — CCP resilience (Demat 2.0):** introduced tokenised corporate bonds under a Demat 2.0 pilot in September 2026 — three issuers initially raised around $107 million; margins should stay countercyclical rather than amplify volatility; CCP stress-testing needs coordination; AI offers opportunity for risk monitoring but needs governance.
+
+**RBI Deputy Governor — global debt + Indian bond market:** global public debt is ~94% of GDP (2025) and on track to 100% by 2029 — AI-infrastructure investment is crowding out other borrowers, and hedge funds' leveraged buying is amplifying sovereign-bond volatility; Indian bond liquidity is skewed to the 7–10-year bucket (60%+ of secondary trade) with low SDL turnover — the market needs deeper corporate bonds and a buyer base for 30/40-year tenors from household savings (insurance, pension, PF); derivative liquidity is a chicken-and-egg problem.
+
+> "In September this year, we launched Demat 2.0, a pilot for tokenised corporate bonds. Under the pilot, three issuers initially raised around USD 107 million."
+> — Shri Tuhin Kanta Pandey, Chairman, SEBI
+
+> "On the supply side, successive economic shocks have left governments with elevated debt levels… global public debt is at 94% of GDP and projected to touch 100% by 2029."
+> — Shri Rohit Jain, Deputy Governor, RBI
+
+*Source: The Chatter — Tata Steel Marico*

@@ -20,7 +20,11 @@ last_modified: '2026-09-10'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'
-stale_after: '2027-04-26'
+stale_after: '2027-03-09'
+sources:
+- id: Tata_Steel_Marico
+  resource: /findata/The_Chatter/Tata_Steel_Marico.md
+  title: 'The Chatter: RBI, SEBI, Tata Steel, Marico & More'
 ---
 # GlaxoSmithKline Pharmaceuticals (GSK)
 
@@ -283,3 +287,18 @@ Knowledge base search (graph MCP)
 - [[CORONA Remedies]] — industry peer
 
 <!-- END auto peers -->
+
+## The Chatter — Tata Steel Marico
+
+**Blenrep launch (multiple myeloma):** third oncology launch in India; patients here are diagnosed at least a decade younger than in the West — roughly 11,000 of ~40,000 eligible patients in 2L/3L.
+
+**Oncology trials depth:** ~15–16 global oncology trials underway in India, including lung and gastric (KIT mutant); two ADCs (B7-H3/B7-H4) across 15–20 indications with India as a pivotal site; a second GCC in Hyderabad (AI-driven) follows the Bengaluru value-creation centre — with wet-lab/early R&D later.
+
+**Ambidextrous base business:** India's largest paracetamol brand at under ₹1 per tablet; a GSK vaccine given every 7 seconds, ~30 crore Indians annually.
+
+**Hepatology + respiratory + adult vaccines:** bepirovirsen (Hibsago), the first potential functional cure for chronic hepatitis B, was filed in India in October; a once-every-six-months biologic for severe asthma is being brought forward; the RSV adult vaccine has been submitted for regulatory approval.
+
+> "In respiratory care, we are bringing forward the first once-every-six-months biologic for severe asthma, and in adult vaccination — building on our shingles vaccine — we recently submitted our RSV adult vaccine for regulatory approval. These innovation-led specialty and adult-vaccine assets will be our primary growth engines going forward."
+> — Bhushan Akshikar, Managing Director
+
+*Source: The Chatter — Tata Steel Marico*

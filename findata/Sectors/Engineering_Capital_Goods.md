@@ -180,7 +180,7 @@ The Engineering & Capital Goods sector in India encompasses industrial equipment
 
 ## All Companies (auto)
 
-<!-- Auto-generated from the SQLite source of truth. 85 company note(s) in Engineering_Capital_Goods. Do not edit by hand — re-run `python3 helpers/maintenance/sync_sector_wikilinks.py` to refresh. Curated highlights live in the editorial sections above. -->
+<!-- Auto-generated from the SQLite source of truth. 86 company note(s) in Engineering_Capital_Goods. Do not edit by hand — re-run `python3 helpers/maintenance/sync_sector_wikilinks.py` to refresh. Curated highlights live in the editorial sections above. -->
 
 - [[AB_Volvo|AB Volvo]]
 - [[ABB_India|ABB India]]
@@ -245,6 +245,7 @@ The Engineering & Capital Goods sector in India encompasses industrial equipment
 - [[RMC_Switchgears|RMC Switchgears]]
 - [[RR_Kabel|RR Kabel]]
 - [[Rajratan_Global_Wire|Rajratan Global Wire]]
+- [[Raymond]]
 - [[Rishabh_Instruments|Rishabh Instruments]]
 - [[SKF_India|SKF India]]
 - [[SKP_Bearing_Industries|SKP Bearing Industries]]

@@ -47,6 +47,9 @@ sources:
   resource: /findata/The_Chatter/Bajaj_Finserv_Zydus_BEL.md
   title: 'The Chatter: Bajaj Finserv, Zydus, BEL, Thomas & More'
   last_modified: '2026-11-08'
+- id: Tata_Steel_Marico
+  resource: /findata/The_Chatter/Tata_Steel_Marico.md
+  title: 'The Chatter: RBI, SEBI, Tata Steel, Marico & More'
 ---
 
 # Marico
@@ -564,3 +567,20 @@ Marico is rapidly expanding its premium personal care portfolio across internati
 > — Saugata Gupta, MD & CEO
 
 *Source: The Chatter — Bajaj Finserv Zydus BEL*
+
+## The Chatter — Tata Steel Marico
+
+**Skincare + VMS are the portfolio gaps:** one or two gaps remain — skincare has a long journey ahead, and the company is just entering vitamins, minerals and supplements (VMS); overlap across the three brands is healthy, letting it straddle price points and consumer benefits across wellness, healthy snacking and VMS.
+
+**Advisory-led integration model for acquired brands:** founders keep operating space; corporate provides strategy, quality, regulatory compliance and capital-allocation advice "on tap" rather than top-down directives.
+
+**Parachute pricing power:** a 60% price hike during a 100% copra surge with volumes held flat — "virtually unheard of globally for a power brand"; a capability built through COVID, the Ukraine conflict and commodity inflation.
+
+**Digital-first international entry:** Vietnam and the Middle East (Saudi Arabia, UAE) get the digital-first brand playbook ahead of the curve — capital-light, no heavy brick-and-mortar infrastructure upfront.
+
+**Deflation-cycle play:** ~10–12% price cuts delivered 13% volume growth last quarter — a 22-quarter high; grammage is being added back in low-unit-price-point packs, where buying is driven by transaction frequency, not consumption volume.
+
+> "Last year, when copra prices surged 100%, we still protected profitability and executed a 60% price hike in Parachute — something virtually unheard of globally for a power brand — while still holding volumes flat, demonstrating the strength of Parachute's brand equity and loyalty."
+> — Saugata Gupta, Managing Director & CEO
+
+*Source: The Chatter — Tata Steel Marico*

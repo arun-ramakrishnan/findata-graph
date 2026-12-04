@@ -96,7 +96,7 @@ The Consumer sector is a broad category encompassing companies that produce good
 
 ## All Companies (auto)
 
-<!-- Auto-generated from the SQLite source of truth. 45 company note(s) in Consumer. Do not edit by hand — re-run `python3 helpers/maintenance/sync_sector_wikilinks.py` to refresh. Curated highlights live in the editorial sections above. -->
+<!-- Auto-generated from the SQLite source of truth. 44 company note(s) in Consumer. Do not edit by hand — re-run `python3 helpers/maintenance/sync_sector_wikilinks.py` to refresh. Curated highlights live in the editorial sections above. -->
 
 - [[Bajaj_Electricals|Bajaj Electricals]]
 - [[Bata_BN_BV|Bata (BN) BV]]
@@ -128,7 +128,6 @@ The Consumer sector is a broad category encompassing companies that produce good
 - [[PC_Jeweller|PC Jeweller Limited]]
 - [[PNGS_Reva_Diamond_Jewellery|PNGS Reva Diamond Jewellery]]
 - [[RBZ_Jewellers|RBZ Jewellers]]
-- [[Raymond]]
 - [[Senco_Gold|Senco Gold]]
 - [[Sheela_Foam|Sheela Foam]]
 - [[Srigee_DLM|Srigee DLM]]

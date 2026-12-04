@@ -2,18 +2,18 @@
 title: Raymond
 type: company
 ticker: RAYMOND.NS
-sector: Consumer
+sector: Engineering_Capital_Goods
 industry: Specialty Industrial Machinery
 market_cap: large_cap
 geography: india
 business_model: b2b
 risk_investment: medium_risk
 normalized_name: Raymond
-file_path: findata/Companies/Consumer/Raymond.md
-permalink: /companies/consumer/raymond
+file_path: findata/Companies/Engineering_Capital_Goods/Raymond.md
+permalink: /companies/engineering_capital_goods/raymond
 tags:
 - entity_type/company
-- sector/consumer
+- sector/engineering_capital_goods
 - market_cap/large_cap
 - geography/india
 - business_model/b2b
@@ -23,7 +23,11 @@ last_modified: '2026-09-10'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'
-stale_after: '2027-04-26'
+stale_after: '2027-03-09'
+sources:
+- id: Tata_Steel_Marico
+  resource: /findata/The_Chatter/Tata_Steel_Marico.md
+  title: 'The Chatter: RBI, SEBI, Tata Steel, Marico & More'
 ---
 
 # Raymond
@@ -166,3 +170,18 @@ _Source: yfinance | Refreshed: 2026-10-16_
 - [[Elecon Engineering]] — industry peer
 
 <!-- END auto peers -->
+
+## The Chatter — Tata Steel Marico
+
+**Qualification moat:** AS9100, NADCAP and customer LCS authorisations held in-house let testing and quality checks run internally — accelerating execution; ~80% of content is aircraft-engine components in Inconel/high-nickel superalloys, with 22 years of certifications built.
+
+**FAI pipeline + capacity:** ₹9,000 cr committed in Andhra Pradesh, including ₹510 cr for aerospace across more than 45 acres (15× current footprint); 130–150 active First Article Inspection parts at any time, ~25 new parts/month at peak, giving 6–8-month forward visibility.
+
+**Guidance realism:** standing guidance is ~25% annual growth, possibly ~30% this year — not 50%+ every year; an exceptional quarter saw wallet share rise from 35% to 65% in some part positions.
+
+**Structural assemblies + separation:** backward integration into specialised processes at the new Andhra facility strengthens margins and ROCE; separating JKM (precision automotive) from JKMGL (aerospace) gives investors pure-play visibility.
+
+> "Right now, we are expanding our First Article Inspection (FAI) pipeline daily while investing heavily for future capacity. At the group level, we have committed over ₹9,000 crore in Andhra Pradesh, including ₹510 crore specifically for aerospace across more than 45 acres of land — 15 times our current footprint."
+> — Gautam Maini, Managing Director, Aerospace
+
+*Source: The Chatter — Tata Steel Marico*

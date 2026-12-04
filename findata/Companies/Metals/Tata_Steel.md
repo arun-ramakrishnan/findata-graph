@@ -50,6 +50,9 @@ sources:
   resource: /findata/The_Chatter/Tata_Steel_Apollo_Tubes.md
   title: 'The Chatter: RBI, SEBI, Tata Steel, Apollo Tubes & More'
   last_modified: '2026-11-26'
+- id: Tata_Steel_Marico
+  resource: /findata/The_Chatter/Tata_Steel_Marico.md
+  title: 'The Chatter: RBI, SEBI, Tata Steel, Marico & More'
 ---
 # Tata Steel
 
@@ -529,3 +532,18 @@ So for them, it's not just a trade i…"
 > — Narendran, CEO & Managing Director
 
 *Source: The Chatter — Tata Steel Apollo Tubes*
+
+## The Chatter — Tata Steel Marico
+
+**Revised APL Apollo structure:** the original transaction complied "to the letter" on regulatory, governance and statutory grounds; it was restructured after feedback from the market and stakeholders — not a regulatory failure.
+
+**Leverage guardrails:** net debt/EBITDA committed to staying below 3x, currently below 2.5x; funding phased across FY27–FY28 via internal accruals and debt, with debt-to-equity around 1x.
+
+**Downstream target intact:** the combined 15.5 million tons/year across tubes and colour-coated products stands over a 6–7-year horizon — APL Apollo's ongoing expansions plus Tata Steel's own organic tubes and colour-coated projects; full downstream consolidation may be evaluated later (no timeline yet).
+
+**No strain on capex:** APL Apollo is debt-free and self-funds its organic growth; Tata Steel continues both upstream and downstream capital projects, including tinplate and hot-rolled products.
+
+> "As we have consistently stated, we are committed to maintaining a healthy balance sheet, keeping our most important metric net debt to EBITDA always below 3x, and we are currently below 2.5x. Under the revised structure and expected regulatory timeline, funding for this transaction will be phased across FY27 and FY28."
+> — Koushik Chatterjee, Executive Director & Chief Financial Officer
+
+*Source: The Chatter — Tata Steel Marico*
