@@ -265,10 +265,15 @@ _DDL = {
         [("INE123456789", "NSE", "2026-09-30", "ACME", "EQ")],
     ),
     ("sources", "rpt_transactions"): (
-        "symbol VARCHAR, period_end_date VARCHAR, counter_party VARCHAR, amount_during_period VARCHAR",
+        "symbol VARCHAR, period_end_date VARCHAR, period_end_date_parsed VARCHAR, "
+        "counter_party VARCHAR, amount_during_period VARCHAR",
         [
-            ("ACME", "31-MAR-2026", "Acme AMC", "1000.0"),
-            ("ACME", "31-MAR-2026", "Acme Holdings", "2000.0"),
+            ("ACME", "31-MAR-2026", "2026-03-31", "Acme AMC", "1000.0"),
+            ("ACME", "31-MAR-2026", "2026-03-31", "Acme Holdings", "2000.0"),
+            # printed periods whose text order (31-MAR-2026 > 31-DEC-2025 >
+            # 30-JUN-2026) is not their date order
+            ("ACME", "31-DEC-2025", "2025-12-31", "Acme AMC", "500.0"),
+            ("ACME", "30-JUN-2026", "2026-06-30", "Acme AMC", "3000.0"),
         ],
     ),
     ("sources", "shp_filings"): (
@@ -511,7 +516,14 @@ class TestSnapshot:
     def test_rpt_summary(self, src):
         rpt = cq.snapshot_sections(src, "Acme Bank")["sections"]["rpt_summary"]
         assert rpt["symbol"] == "ACME"
-        assert rpt["periods"][0]["txns"] == 2
+        # the filing history reads newest first by DATE, not by printed text
+        assert [p["period_end"] for p in rpt["periods"]] == [
+            "30-JUN-2026",
+            "31-MAR-2026",
+            "31-DEC-2025",
+        ]
+        assert [p["txns"] for p in rpt["periods"]] == [1, 2, 1]
+        assert rpt["periods"][1]["counterparties"] == 2
 
     def test_shareholding_coverage_line(self, src):
         shp = cq.snapshot_sections(src, "Acme Bank")["sections"]["shareholding_recent"]

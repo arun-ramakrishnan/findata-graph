@@ -161,6 +161,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import logging
 import subprocess
 import sys
@@ -245,6 +246,62 @@ def _served_file_lane_skip(label: str, logger: logging.Logger) -> _StepResult | 
             f"{reason}\n",
         )
     return _StepResult(label, 0, 0.0, [reason], skip_reason="served store")
+
+
+# The data-only rebuild drops v_centrality_* (centrality_rebuild_contract)
+# and the re-stamp is its own step. --full mode elides the TIER1 stamp
+# (TIER1_FULL_SKIP), re-stamps once at TIER2 step 8, then rebuilds AGAIN at
+# step 16 (graph-rebuild-h runs the same `query.py rebuild`) with no stamp
+# after it — so an abort inside the seven-step window, or a clean run whose
+# tail rebuild saw an edge/vertex change, both ended with a centrality-less
+# cache that would "re-warm on the next plain maint" (skipped whenever the
+# store is quack-served). 2026-12-05: run 4 passed 15 of 16 and left 36 of
+# 45 objects. main() tracks the pair and, when the run ends with the stamps
+# dropped, runs the stamp once on the way out.
+_REBUILD_STEP_PREFIX = "graph-rebuild"
+_STAMP_STEP = "stamp-centrality"
+_EXIT_STAMP_LABEL = "stamp-centrality (exit re-stamp: a rebuild ran, no stamp followed)"
+
+
+def _closes_stamp_window(label: str) -> bool:
+    """True for the step that re-stamps v_centrality_* (label, not position)."""
+    return label.split(" (")[0] == _STAMP_STEP
+
+
+def _opens_stamp_window(label: str) -> bool:
+    """True for every data-only rebuild step — graph-rebuild and -h."""
+    return label.split(" (")[0].startswith(_REBUILD_STEP_PREFIX)
+
+
+def _stamp_cmd() -> list[str]:
+    """The recipe's own stamp-centrality command — never a second copy."""
+    return next(cmd for label, cmd in TIER1_STEPS if _closes_stamp_window(label))
+
+
+def _centrality_stamps_missing(path: Path | None = None) -> bool | None:
+    """True when the graph cache holds no ``v_centrality_*`` table — the
+    state a data-only rebuild leaves; False when it finds one; None when the
+    cache cannot be probed (absent, held by a writer, unreadable). None is
+    NOT a verdict: the caller then decides on its own step record."""
+    try:
+        import duckdb
+
+        from helpers.core.duckdb_shared import memory_cap_config
+
+        with contextlib.closing(
+            duckdb.connect(
+                str(path or PROJECT_ROOT / "memory" / "graph.duckdb"),
+                read_only=True,
+                **memory_cap_config(),
+            )
+        ) as con:
+            row = con.execute(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_name LIKE 'v_centrality_%'"
+            ).fetchone()
+            n = row[0] if row else 0
+    except Exception:  # noqa: BLE001  # a held or absent cache answers nothing
+        return None
+    return n == 0
 
 
 def _failed_advisory_step(label: str, result: _StepResult, logger: logging.Logger) -> bool:
@@ -757,7 +814,9 @@ TIER1_FULL_SKIP: frozenset[str] = frozenset(
         # a mid-run stamp would be seconds of work the tail erases
         # (post-diet cost: ~3 s measured 2026-09-26; the ~6 min figure
         # predates the scipy_routing_dispatch lane skips). The stamp
-        # re-warms on the next plain maint / stamp-centrality run.
+        # re-warms on the next plain maint / stamp-centrality run — or on
+        # THIS run's exit path when the tail rebuild dropped it
+        # (_EXIT_STAMP_LABEL).
         "stamp-centrality (re-stamp v_centrality_* tables)",
         # csr-rebuild joins too: the TIER2 tail re-snapshots (bumping the
         # source generation the CSR manifest records) and then rebuilds the
@@ -1022,6 +1081,8 @@ def main(argv: list[str] | None = None) -> int:
 
     failures = 0
     results: list[_StepResult] = []
+    stamp_pending = False  # a data-only rebuild ran; no re-stamp since
+    stamp_failed = False  # the recipe's own stamp step failed: do not retry it
     for label, cmd in steps:
         skipped = _served_file_lane_skip(label, logger)
         if skipped is not None:
@@ -1029,6 +1090,13 @@ def main(argv: list[str] | None = None) -> int:
             continue
         result = _run_step(label, cmd, args.dry_run, logger)
         results.append(result)
+        if result.rc == 0:
+            if _opens_stamp_window(label):
+                stamp_pending = True
+            elif _closes_stamp_window(label):
+                stamp_pending = False
+        elif _closes_stamp_window(label):
+            stamp_failed = True
         if _failed_advisory_step(label, result, logger):
             continue
         if result.rc != 0:
@@ -1038,6 +1106,24 @@ def main(argv: list[str] | None = None) -> int:
             # must match the snapshot).
             logger.error("aborting — step failed: %s", label)
             break
+
+    if stamp_pending and not stamp_failed and not args.dry_run:
+        # The chain ended with a rebuild no stamp followed. The probe can
+        # only VETO — skip when it positively finds the stamps (a hyper-only
+        # patch keeps them); a cache it cannot read leaves the step record
+        # to decide, so no exit leaves a centrality-less cache behind.
+        skipped = _served_file_lane_skip(_EXIT_STAMP_LABEL, logger)
+        if skipped is not None:
+            results.append(skipped)
+        elif _centrality_stamps_missing() is False:
+            logger.info("centrality stamps survived the last rebuild — no exit re-stamp")
+        else:
+            logger.info("the last rebuild dropped the centrality stamps — re-stamping on exit")
+            result = _run_step(_EXIT_STAMP_LABEL, _stamp_cmd(), False, logger)
+            results.append(result)
+            if result.rc != 0:
+                failures += 1
+                logger.error("exit re-stamp failed — run `make stamp-centrality`")
 
     if not args.dry_run:
         print("\n".join(_table_lines(results)))

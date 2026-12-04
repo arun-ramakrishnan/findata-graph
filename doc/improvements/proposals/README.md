@@ -38,20 +38,40 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
-- [`hyper_cli_gate_adoption`](hyper_cli_gate_adoption.md) (graph/, filed
-  2026-12-03 — CLI- and gate-run-first adoption of the hyper lanes: shared
-  k≥3 `--min-k` filter, `hyper-fresh` + hyper QA pins as gate steps,
-  `company_query` core-periphery section, freshness pin; grew out of
-  `doc/local/evaluations/polyadic_adoption_assessment.md`)
-
-
-  (data/, filed 2026-12-04 — NSE-preferred tickers on authored notes with
-  ISIN backfill, `listed_in` coverage for the stub universe, empty-ticker
-  and duplicate-ticker hygiene, stubs for absent NSE listings, index
-  membership refresh, untickered-note verification; grew out of the
-  2026-12-04 company/ticker/exchange sweep)
+- (none)
 
 ## Archived proposals
+
+- *(archived 2026-12-05)* — `graph_reality_refresh_valid_from_durability`
+  (graph/, filed + executed 2026-12-05, completed.md #607 — live census and
+  design-doc refresh, `loop_members` on the live store, SCC loop truth
+  applied, RPT edge dating restored and made durable in the loader, typed
+  RPT roles S7a/b/c (`rpt_role` stamp + backfill, group scoping, the
+  `associate_of`/`promoted_by`/`controlled_by_kmp` edge types, schema v19),
+  the full-universe analysis ruling (D21), two-way supplier dating, hyper
+  freshness on hyperedge change, the maint exit re-stamp, the scaling-gate
+  register; grew out of the 2026-12-05 graph census)
+
+- *(archived 2026-12-05)* — `hyper_cli_gate_adoption`
+  (graph/, filed 2026-12-03, executed 2026-12-03 with S6 on 2026-12-05,
+  completed.md #606 — shared k≥3 `--min-k` set filter on every hyper lane
+  CLI, `hyper-fresh` freshness pin and hyper QA pins as gate steps,
+  `company_query` core-periphery + shared-hyperedge sections; S6 edge
+  dating delivered by the `hyper_edge_dating` arc; grew out of
+  `doc/local/evaluations/polyadic_adoption_assessment.md`)
+
+- *(archived 2026-12-05)* — `company_ticker_exchange_residue`
+  (data/, filed + executed 2026-12-05, completed.md #605 — US venue edges
+  for plain tickers from the exchange master, `.W/.U/.R` instrument-series
+  resolution, NSE SME index-constituent matching with a Luhn ISIN guard,
+  note-vs-entity ticker sync pinned by a new integrity check)
+
+- *(archived 2026-12-04)* — `company_ticker_exchange_normalisation`
+  (data/, filed + executed 2026-12-04, completed.md #604 — NSE-preferred
+  tickers on authored notes with ISIN backfill, `listed_in` coverage for
+  the stub universe, empty-ticker and duplicate-ticker hygiene, stubs for
+  absent NSE listings, index membership refresh, untickered-note
+  verification; grew out of the 2026-12-04 company/ticker/exchange sweep)
 
 - *(archived 2026-12-04)* — `coverage_ledger_helper_fingerprint`
   (security/, filed + executed 2026-12-04, completed.md #603 — ledger rows

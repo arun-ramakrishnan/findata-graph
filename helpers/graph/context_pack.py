@@ -87,6 +87,9 @@ _EDGE_SPECS: tuple[tuple[str, str, str, str, int], ...] = (
     ("e_exposed_to", "company_id", "theme_id", "exposed_to", 9),
     ("e_comention", "a_name", "b_name", "co_mentioned_with", 10),
     ("e_cited_in", "company_id", "edition_id", "cited_in", 11),
+    ("e_associate", "associate_name", "company_name", "associate_of", 12),
+    ("e_promoted", "company_name", "promoter_name", "promoted_by", 13),
+    ("e_kmp_controlled", "controlled_name", "company_name", "controlled_by_kmp", 14),
 )
 # Hop expansion runs over these; firehose/display tables stay out.
 _NON_STRUCTURED = frozenset({"co_mentioned_with", "cited_in"})

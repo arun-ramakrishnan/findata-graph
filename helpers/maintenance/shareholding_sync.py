@@ -1212,7 +1212,7 @@ def _resolve_companies(src: duckdb.DuckDBPyConnection, conn: sqlite3.Connection)
     # bridge is a no-op there, never a crash
     if "ticker" in {r[1] for r in conn.execute("PRAGMA table_info(entities)").fetchall()}:
         for name, tick in conn.execute(
-            "SELECT name, ticker FROM entities WHERE ticker IS NOT NULL AND ticker != 0"
+            "SELECT name, ticker FROM entities WHERE ticker IS NOT NULL AND ticker NOT IN ('', '0')"
         ).fetchall():
             t = str(tick).strip().upper()
             base, _, suffix = t.partition(".")

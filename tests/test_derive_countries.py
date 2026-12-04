@@ -109,7 +109,12 @@ class TestClassifyVenue:
         """NSE / BSE / Euronext are listed operators (companies); the
         venue rows are named after the exchanges."""
         assert not dc.EXCHANGE_VOCABULARY & {"NSE", "BSE", "Euronext"}
-        assert len(dc.EXCHANGE_VOCABULARY) == len(set(dc.TICKER_SUFFIX_TO_EXCHANGE.values()))
+        expected = set(dc.TICKER_SUFFIX_TO_EXCHANGE.values()) | set(
+            dc.MASTER_EXCHANGE_NAMES.values()
+        )
+        assert dc.EXCHANGE_VOCABULARY == expected
+        # the master names are venues, never the operating companies either
+        assert not dc.EXCHANGE_VOCABULARY & {"Nasdaq Inc", "NYSE", "Intercontinental Exchange"}
 
     def test_no_ticker(self):
         assert dc.classify_ticker(None) == (None, "no_ticker")
@@ -174,6 +179,50 @@ class TestDeriveRows:
             assert home[0][2] == {"ticker": "WMT", "via": "plain:default"}
             assert home[0][3] == dc.HOME_SOURCE_REF
             assert venue == []  # no venue edge for a plain symbol
+        finally:
+            conn.close()
+
+    def test_plain_symbol_venue_from_master(self, monkeypatch):
+        """The master says which venue a plain US symbol trades on (R1)."""
+        monkeypatch.setattr(dc, "master_symbol_venues", lambda conn: {"WMT": "NYSE"})
+        conn = _conn()
+        try:
+            _seed(conn, [("Walmart", "WMT")])
+            _, venue, worklist, _ = dc.derive_rows(conn)
+            assert venue == [
+                (
+                    "Walmart",
+                    "New York Stock Exchange",
+                    {"ticker": "WMT", "via": "plain:master"},
+                    dc.SOURCE_REF,
+                )
+            ]
+            assert worklist == []
+        finally:
+            conn.close()
+
+    def test_instrument_series_resolves_through_base(self, monkeypatch):
+        """A warrant/unit/rights series inherits its base symbol's venue (R2)."""
+        monkeypatch.setattr(
+            dc, "master_symbol_venues", lambda conn: {"PORT": "NYSE", "NSTR": "NYSEAMER"}
+        )
+        conn = _conn()
+        try:
+            _seed(
+                conn,
+                [
+                    ("Southport warrants", "PORT.W"),
+                    ("NorthStar warrants", "NSTR.W"),
+                    ("Mystery units", "ZZZZ.U"),
+                ],
+            )
+            home, venue, worklist, _ = dc.derive_rows(conn)
+            v = {e[0]: (e[1], e[2]["via"]) for e in venue}
+            assert v["Southport warrants"] == ("New York Stock Exchange", "instrument:.W:master")
+            assert v["NorthStar warrants"] == ("NYSE American", "instrument:.W:master")
+            assert {e[0]: e[1] for e in home}["Southport warrants"] == "usa"
+            assert [w["name"] for w in worklist] == ["Mystery units"]
+            assert worklist[0]["reason"] == "instrument_suffix_no_base"
         finally:
             conn.close()
 

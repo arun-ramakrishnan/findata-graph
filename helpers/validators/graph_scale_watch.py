@@ -36,6 +36,13 @@ the clique tax Σ C(m,2) (the dyadic-fallback wall the bench measured as
 a louvain OOM at ~3.42M dyads). The latter two report only — measured
 anchors, not gate lines.
 
+Lane scope + layout ceiling (2026-12-05): the two report-only hyper WARNs
+decide on LANE_SCOPE_FAMILIES — the families the hyper lanes consume by
+default — and print the all-family numbers beside them (the 2026-12-04
+country regroup made both WARNs permanent on a 6,016-member `india` edge
+no default lane reads). A fourth line reports ``v_node`` against the
+whole-graph layout ceiling, WARN at 80%.
+
 Usage:
     python3 helpers/validators/graph_scale_watch.py [--check] [--db PATH]
 """
@@ -83,15 +90,49 @@ MAX_HYPEREDGE_WARN = 1_000
 #: hyper-native is already decided; this records the wall's approach.
 CLIQUE_TAX_WARN = 3_400_000
 
+#: Lane scope (2026-12-05): the families the hyper lanes consume by
+#: DEFAULT (union of the DEFAULT_SOURCES of hyper_communities and
+#: hyper_core_periphery; pinned by test). The two report-only WARNs decide
+#: on THIS scope: an opt-in family (index, country, subsidiary, supply)
+#: carries its own guards (max_frac giant exclusion, k2_cap) and a giant
+#: there is a known property of the data, not a lane-budget signal — the
+#: 2026-12-04 country regroup put a 6,016-member `india` edge in the store
+#: and both WARNs went permanent on the day. All-family numbers still print.
+LANE_SCOPE_FAMILIES = ("sector", "theme", "industry", "sub_sector")
 
-def _hyper_line(inc: int, max_edge: int, tax: int) -> int:
-    """Hyper-report lines given the three counts (live or mirror). Returns
-    the exit-code contribution: 1 only on the h_incidence FIRE."""
+#: Whole-graph layout ceiling (helpers/graph/layout.py::_MAX_NODES — the
+#: ForceAtlas2 solve REFUSES above it, a request-level 503 on
+#: /api/graph/cloud). Nothing watched the approach; live is 64% of it.
+LAYOUT_MAX_NODES = 50_000
+LAYOUT_WARN_FRACTION = 0.8
+
+
+def _hyper_line(
+    inc: int,
+    max_edge: int,
+    tax: int,
+    scope_max: int | None = None,
+    scope_tax: int | None = None,
+) -> int:
+    """Hyper-report lines given the counts (live or mirror). The two
+    report-only WARNs decide on the lane-scope values when the cache
+    carries family information (scope_max/scope_tax not None) and on the
+    all-family values otherwise. Returns the exit-code contribution: 1
+    only on the h_incidence FIRE."""
     rc = 0
-    line = (
-        f"hyper-scale-watch: h_incidence={inc:,} "
-        f"(max hyperedge={max_edge:,}, clique tax={tax:,} dyads)"
-    )
+    scoped = scope_max is not None and scope_tax is not None
+    if scoped:
+        line = (
+            f"hyper-scale-watch: h_incidence={inc:,} (max hyperedge={max_edge:,} all "
+            f"families, {scope_max:,} in lane scope; clique tax={tax:,} / {scope_tax:,} dyads)"
+        )
+        dec_max, dec_tax = int(scope_max or 0), int(scope_tax or 0)
+    else:
+        line = (
+            f"hyper-scale-watch: h_incidence={inc:,} "
+            f"(max hyperedge={max_edge:,}, clique tax={tax:,} dyads)"
+        )
+        dec_max, dec_tax = max_edge, tax
     if inc >= H_INCIDENCE_FIRE:
         print(
             f"{line}\n"
@@ -109,16 +150,19 @@ def _hyper_line(inc: int, max_edge: int, tax: int) -> int:
         )
     else:
         print(f"{line} OK")
-    if max_edge >= MAX_HYPEREDGE_WARN:
+    if dec_max >= MAX_HYPEREDGE_WARN:
         print(
-            f"hyper-scale-watch: WARN — max hyperedge {max_edge:,} >= "
-            f"{MAX_HYPEREDGE_WARN:,}: spectral/community lanes build "
+            f"hyper-scale-watch: WARN — max hyperedge {dec_max:,} >= "
+            f"{MAX_HYPEREDGE_WARN:,} in lane scope "
+            f"({','.join(LANE_SCOPE_FAMILIES)}; all families {max_edge:,}): "
+            "spectral/community lanes build "
             "operators up to max_k; re-check lane budgets before the "
             "next giant-k probe."
         )
-    if tax >= CLIQUE_TAX_WARN:
+    if dec_tax >= CLIQUE_TAX_WARN:
         print(
-            f"hyper-scale-watch: WARN — clique tax {tax:,} dyads at/above "
+            f"hyper-scale-watch: WARN — clique tax {dec_tax:,} dyads in lane scope "
+            f"(all families {tax:,}) at/above "
             "the measured louvain OOM anchor (~3.42M, hyper_scale_bench "
             "09-13): the dyadic projection is the OOM wall, but the "
             "bipartite-louvain lane (helpers/graph/bipartite_communities.py) "
@@ -128,6 +172,40 @@ def _hyper_line(inc: int, max_edge: int, tax: int) -> int:
     return rc
 
 
+def _hyper_axes(
+    con, inc_table: str = "h_incidence", edge_table: str = "h_edge"
+) -> tuple[int, int, int, int | None, int | None]:
+    """(incidences, max hyperedge, clique tax, lane-scope max, lane-scope tax).
+
+    The scope values are None when the cache carries no family information
+    for its hyperedges (no ``h_edge`` table, or a join the engine refuses)
+    — the caller then decides on the all-family numbers, as before 2026-12-05.
+    Raises duckdb.CatalogException when the incidence table itself is absent.
+    """
+    row = con.execute(f"SELECT COUNT(*) FROM {inc_table}").fetchone()  # noqa: S608  # table names are this module's constants
+    inc = int(row[0]) if row and row[0] is not None else 0
+    sizes = f"(SELECT edge_id, COUNT(*) AS m FROM {inc_table} GROUP BY edge_id)"  # noqa: S608
+    row = con.execute(
+        f"SELECT COALESCE(MAX(m), 0), COALESCE(SUM(m * (m - 1) / 2), 0) FROM {sizes}"  # noqa: S608
+    ).fetchone()
+    max_edge = int(row[0] or 0)
+    tax = int(row[1] or 0)
+    try:
+        per_family = con.execute(
+            f"SELECT h.edge_type, MAX(s.m), SUM(s.m * (s.m - 1) / 2) "  # noqa: S608
+            f"FROM {sizes} s JOIN {edge_table} h ON h.id = s.edge_id GROUP BY 1"
+        ).fetchall()
+    except duckdb.Error:
+        return inc, max_edge, tax, None, None
+    scope_max = 0
+    scope_tax = 0
+    for family, fam_max, fam_tax in per_family:
+        if family in LANE_SCOPE_FAMILIES:
+            scope_max = max(scope_max, int(fam_max or 0))
+            scope_tax += int(fam_tax or 0)
+    return inc, max_edge, tax, scope_max, scope_tax
+
+
 def _hyper_watch(con) -> int:
     """Hyper-layer axes on an open live handle: query, then report via
     _hyper_line (shared with the mirror path). Returns the exit-code
@@ -135,21 +213,29 @@ def _hyper_watch(con) -> int:
     a SKIP line, never a red (advisory leg).
     """
     try:
-        row = con.execute("SELECT COUNT(*) FROM h_incidence").fetchone()
-        inc = int(row[0]) if row and row[0] is not None else 0
-        row = con.execute(
-            "SELECT COALESCE(MAX(m), 0), COALESCE(SUM(m * (m - 1) / 2), 0) "
-            "FROM (SELECT COUNT(*) AS m FROM h_incidence GROUP BY edge_id)"
-        ).fetchone()
-        max_edge = int(row[0] or 0)
-        tax = int(row[1] or 0)
+        inc, max_edge, tax, scope_max, scope_tax = _hyper_axes(con)
     except duckdb.CatalogException:
         print("hyper-scale-watch: SKIP — h_incidence not built yet in this cache")
         return 0
     except duckdb.Error as exc:
         print(f"hyper-scale-watch: SKIP — hyper tables unreadable ({exc})")
         return 0
-    return _hyper_line(inc, max_edge, tax)
+    return _hyper_line(inc, max_edge, tax, scope_max, scope_tax)
+
+
+def _layout_line(nodes: int) -> None:
+    """Whole-graph layout ceiling — report-only (the solve refuses above
+    the ceiling; the line records the approach so the lift is a decision,
+    not a 503)."""
+    ratio = nodes / LAYOUT_MAX_NODES
+    line = f"layout-ceiling-watch: v_node={nodes:,} of {LAYOUT_MAX_NODES:,} ({ratio:.0%})"
+    if ratio >= LAYOUT_WARN_FRACTION:
+        print(
+            f"{line} WARN — at/above {LAYOUT_WARN_FRACTION:.0%} of the ForceAtlas2 "
+            "ceiling (helpers/graph/layout.py); size a lift before a refresh 503s."
+        )
+    else:
+        print(f"{line} OK")
 
 
 def _kernel_exact_chains() -> bool:
@@ -229,21 +315,24 @@ def _mirror_axes(db: Path) -> tuple[int | None, int, int]:
             pass
         # hyper axes from the mirror — same shape as the live h_incidence
         try:
-            row = con.execute("SELECT COUNT(*) FROM duckdb__h_incidence").fetchone()
-            inc = int(row[0]) if row and row[0] is not None else 0
-            row = con.execute(
-                "SELECT COALESCE(MAX(m), 0), COALESCE(SUM(m * (m - 1) / 2), 0) "
-                "FROM (SELECT COUNT(*) AS m FROM duckdb__h_incidence GROUP BY edge_id)"
-            ).fetchone()
-            max_edge = int(row[0] or 0) if row else 0
-            tax = int(row[1] or 0) if row else 0
+            inc, max_edge, tax, scope_max, scope_tax = _hyper_axes(
+                con, "duckdb__h_incidence", "duckdb__h_edge"
+            )
         except duckdb.CatalogException:
             inc = 0
             max_edge = 0
             tax = 0
+            scope_max = scope_tax = None
         hyper_rc = 0
         if inc > 0 or max_edge > 0 or tax > 0:
-            hyper_rc = _hyper_line(inc, max_edge, tax)
+            hyper_rc = _hyper_line(inc, max_edge, tax, scope_max, scope_tax)
+        try:
+            row = con.execute("SELECT COUNT(*) FROM duckdb__v_node").fetchone()
+            nodes = int(row[0] or 0) if row else 0
+        except duckdb.CatalogException:
+            nodes = 0
+        if nodes:
+            _layout_line(nodes)
         return rows, directed, hyper_rc
     finally:
         con.close()
@@ -291,6 +380,12 @@ def _graph_axes(db: Path) -> tuple[int | None, int, int]:
         # second funnel open would be pure overhead. Sections are
         # independent: a dyadic FIRE must not mask the hyper axes.
         hyper_rc = _hyper_watch(con)
+        try:
+            nodes = int(con.execute("SELECT COUNT(*) FROM v_node").fetchone()[0] or 0)
+        except duckdb.CatalogException:
+            nodes = 0
+        if nodes:
+            _layout_line(nodes)
         return rows, directed, hyper_rc
     finally:
         con.close()

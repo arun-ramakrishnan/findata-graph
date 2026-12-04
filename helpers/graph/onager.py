@@ -608,10 +608,16 @@ def onager_eigenvector(
         if edges is None:
             if not _ensure_materialized(con, edge_types):
                 return {}
-            res = _onager_named(con, "onager_ctr_eigenvector", "eigenvector")
+            # max_iter: the default 100 no longer converges on the live
+            # 33,717-node projection (2026-12-05); 300 converges.
+            res = _onager_named(
+                con, "onager_ctr_eigenvector", "eigenvector", extra=", max_iter => 300"
+            )
         else:
             _ensure_materialized(con, edges=edges)
-            res = _onager_int(con, "onager_ctr_eigenvector", "eigenvector")
+            res = _onager_int(
+                con, "onager_ctr_eigenvector", "eigenvector", extra=", max_iter => 300"
+            )
     finally:
         if owns:
             con.close()

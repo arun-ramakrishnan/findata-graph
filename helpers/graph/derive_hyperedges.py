@@ -548,6 +548,13 @@ def _load_counterparty_aliases(path: Path | None = None) -> dict[str, str]:
 def _apply_counterparty_resolutions(conn, resolved: list[tuple[str, str]]) -> None:
     """Apply resolved counterparty names onto ``events.counterparty_entity``.
 
+    ``resolved`` carries the EXACT stored entity name (resolve_counterparties
+    resolves it in Python), so this is a plain assignment — the old form
+    searched entities in a scalar subquery, which under DuckDB 2.x is an
+    ERROR when two rows match a tier (case variants, a shared
+    normalized_name); 2.x refuses to silently pick a random row
+    (2026-12-05 maint abort).
+
     DuckDB 2.x FK law: events is referenced by event_participants, so the
     parent rows cannot be UPDATEd while children exist. Clear the children,
     patch the parents, restore the children (the participants derive
@@ -576,14 +583,10 @@ def _apply_counterparty_resolutions(conn, resolved: list[tuple[str, str]]) -> No
     for eid in eids:
         if has_participants:
             conn.execute("DELETE FROM event_participants WHERE event_id = ?", (eid,))
-    for cp, eid in resolved:
+    for entity, eid in resolved:
         conn.execute(
-            "UPDATE events SET counterparty_entity = "
-            "(SELECT name FROM entities WHERE name = ? "
-            "   OR lower(name) = lower(?) "
-            "   OR replace(coalesce(normalized_name,''),'_',' ') = "
-            "      replace(?,'_',' ')) WHERE id = ?",
-            (cp, cp, cp, int(eid)),
+            "UPDATE events SET counterparty_entity = ? WHERE id = ?",
+            (entity, int(eid)),
         )
     for eid, rows in saved.items():  # empty when has_participants is False
         for participant, role, source_ref in rows:
@@ -594,11 +597,68 @@ def _apply_counterparty_resolutions(conn, resolved: list[tuple[str, str]]) -> No
             )
 
 
+def _capture_created_stamps(conn, families: list[str]) -> dict[tuple[str, str], object]:
+    """``(edge_type, label) -> created_at`` for a family's derived rows.
+
+    created_at means "when this hyperedge's content last changed" — the
+    hyper-freshness pin and as-of reads key on it — so the S0 prune's
+    delete-then-reinsert must not re-stamp rows whose content is unchanged.
+    """
+    stamps: dict[tuple[str, str], object] = {}
+    for ht in families:
+        for label, created in conn.execute(
+            "SELECT label, created_at FROM hyper_edges WHERE edge_type = ? "
+            "AND source_ref LIKE 'derive:hyperedges:%'",
+            (ht,),
+        ).fetchall():
+            stamps[(ht, label)] = created
+    return stamps
+
+
+def _restore_created_stamps(conn, stamps: dict[tuple[str, str], object]) -> int:
+    """Put the captured created_at back on re-inserted labels (best-effort).
+
+    Rows the re-derive no longer produces keep their (fresh) stamp gone —
+    they are new or changed content, which is exactly what created_at
+    should say. Returns the number of rows actually restored (DuckDB
+    cursors report rowcount 0 for a no-match UPDATE, 2026-12-05 probe).
+    """
+    restored = 0
+    for (ht, label), created in stamps.items():
+        cur = conn.execute(
+            "UPDATE hyper_edges SET created_at = ? "
+            "WHERE edge_type = ? AND label = ? AND created_at <> ?",
+            (created, ht, label, created),
+        )
+        restored += max(cur.rowcount or 0, 0)
+    return restored
+
+
+def _resolve_entity_tiered(
+    cp: str,
+    names: set[str],
+    nocase: dict[str, str],
+    norm: dict[str, str],
+) -> str | None:
+    """One stored entity name for ``cp`` by the tier order (exact -> NOCASE
+    -> normalized), or None. The dicts are pre-built name lookups, so a
+    tier that two entities share still yields the one deterministic row."""
+    if cp in names:
+        return cp
+    hit = nocase.get(cp.lower())
+    if hit is not None:
+        return hit
+    return norm.get(cp.replace("_", " ").lower())
+
+
 def resolve_counterparties(conn, *, dry_run: bool = True) -> tuple[int, int, list[str]]:
     """S9: resolve ``events.counterparty`` -> ``counterparty_entity`` (FK).
 
     Three tiers: exact ``entities.name`` -> NOCASE -> ``normalized_name``
-    (spaces<->underscores). Returns ``(n_resolved, n_unresolved, unresolved_names)``.
+    (spaces<->underscores), resolved IN PYTHON to one stored name — the
+    apply then writes that name directly (the old SQL-side search returned
+    multiple rows when two entities shared a tier, a DuckDB 2.x error).
+    Returns ``(n_resolved, n_unresolved, unresolved_names)``.
     On apply, matched rows are UPDATEd in place and unresolved names go to
     ``findata/Misc/counterparty_worklist.json`` (country_worklist precedent).
     The column itself is created by migrate() step 2e (ALTER, idempotent);
@@ -607,12 +667,18 @@ def resolve_counterparties(conn, *, dry_run: bool = True) -> tuple[int, int, lis
     cols = {r[1] for r in conn.execute("PRAGMA table_info(events)")}
     if "counterparty_entity" not in cols:
         return 0, 0, []
-    names = {r[0] for r in conn.execute("SELECT name FROM entities")}
-    nocase = {r[0].lower() for r in conn.execute("SELECT name FROM entities")}
-    norm = {
-        (r[0] or "").replace("_", " ").lower()
-        for r in conn.execute("SELECT normalized_name FROM entities")
-    }
+    # name -> the entity row a tier resolves to. Built from sorted names so
+    # a collision (two case variants, a shared normalized_name) picks the
+    # same row every run — an exact-name entity keeps its tier-1 win.
+    names: set[str] = set()
+    nocase: dict[str, str] = {}
+    norm: dict[str, str] = {}
+    for name, normalized in conn.execute(
+        "SELECT name, normalized_name FROM entities ORDER BY name"
+    ).fetchall():
+        names.add(name)
+        nocase.setdefault(name.lower(), name)
+        norm.setdefault((normalized or "").replace("_", " ").lower(), name)
     aliases = _load_counterparty_aliases()
     # alias targets must resolve to a stored entity; stale entries are
     # dropped + reported (worklist), never minted (same doctrine as family seeds)
@@ -623,18 +689,18 @@ def resolve_counterparties(conn, *, dry_run: bool = True) -> tuple[int, int, lis
         "WHERE counterparty IS NOT NULL AND counterparty != '' "
         "AND counterparty_entity IS NULL"
     ):
-        if cp in names:
-            resolved.append((cp, str(eid)))
-        elif cp.lower() in nocase:
-            resolved.append((cp, str(eid)))  # exact-name entities win on apply
-        elif cp.replace("_", " ").lower() in norm:
-            resolved.append((cp, str(eid)))
+        target = _resolve_entity_tiered(cp, names, nocase, norm)
+        if target is None:
+            alias_target = aliases.get(cp)
+            target = (
+                _resolve_entity_tiered(alias_target, names, nocase, norm)
+                if alias_target is not None
+                else None
+            )
+        if target is not None:
+            resolved.append((target, str(eid)))
         else:
-            target = aliases.get(cp)
-            if target is not None and (target in names or target.lower() in nocase):
-                resolved.append((target, str(eid)))
-            else:
-                unresolved.append(cp)
+            unresolved.append(cp)
     if not dry_run and resolved:
         with conn:
             _apply_counterparty_resolutions(conn, resolved)
@@ -1239,6 +1305,26 @@ def normalise_relationship(value: str | None) -> str | None:
     return " ".join(words) or None
 
 
+# S7b (graph_reality_refresh_valid_from_durability): a member whose RPT
+# relationship asserts something OTHER than common control leaves the
+# filer's `group` set. Associates are significant influence, KMP-controlled
+# entities are a person's interest, trusts/government/investors/benefit
+# plans are not group companies, and persons are never corporate members.
+# `related_party_unspecified` stays: the text makes no claim to contradict.
+_NON_GROUP_ROLES = frozenset(
+    {
+        "associate",
+        "kmp",
+        "kmp_relative",
+        "kmp_controlled_entity",
+        "trust",
+        "government_controlled",
+        "investor",
+        "benefit_plan",
+    }
+)
+
+
 def collect_rpt_disclosure_sets(
     conn,
 ) -> tuple[dict[str, set[str]], dict[tuple[str, str], str], dict[str, int]]:
@@ -1258,6 +1344,13 @@ def collect_rpt_disclosure_sets(
     filer:class) would give exact roles and were the proposal's original
     shape; the operator direction chose filer-level keying.
 
+    S7b scoping: a member is kept only when its dominant typed role
+    (:func:`related_party_sync.classify_role`) is not in
+    ``_NON_GROUP_ROLES`` — an associate, KMP-controlled entity, trust,
+    government body, investor, benefit plan or person is not under common
+    control, so it leaves the set. Dropped members and emptied sets are
+    counted in ``fold_counts``.
+
     Returns ``(groups, roles, fold_counts)``:
 
     - ``groups``: ``{label: members}`` to merge into ``hyper["group"]``
@@ -1267,8 +1360,11 @@ def collect_rpt_disclosure_sets(
       "post_fold_sets": (filer, folded class) pairs}`` — the
       normalisation's provenance (acceptance: both recorded)
     """
+    from helpers.maintenance.related_party_sync import classify_role  # noqa: PLC0415
+
     groups: dict[str, set[str]] = {}
     class_votes: dict[tuple[str, str], Counter] = {}
+    role_votes: dict[tuple[str, str], Counter] = {}
     raw_pairs: set[tuple[str, str]] = set()
     folded_pairs: set[tuple[str, str]] = set()
     # SQL collapse (2026-12-02): the per-edge loop fetched 24.7k rows and
@@ -1304,6 +1400,7 @@ def collect_rpt_disclosure_sets(
         (_RPT_SOURCE_REF_LIKE, _RPT_SOURCE_REF_LIKE),
     ).fetchall():
         groups.setdefault(source_ref, set()).add(member)
+        role_votes.setdefault((source_ref, member), Counter())[classify_role(rel)] += n
         folded = normalise_relationship(rel)
         if folded is not None:
             folded_pairs.add((source_ref, folded))
@@ -1312,10 +1409,27 @@ def collect_rpt_disclosure_sets(
     for key, votes in class_votes.items():
         # dominant class: most dyads, tie -> lexicographically smallest
         roles[key] = min(votes.items(), key=lambda kv: (-kv[1], kv[0]))[0]
+    # S7b: scope each filer set by the dominant typed role of each member.
+    n_members = sum(len(m) for m in groups.values())
+    scoped: dict[str, set[str]] = {}
+    for label, members in groups.items():
+        keep = {
+            m
+            for m in members
+            if min(role_votes[(label, m)].items(), key=lambda kv: (-kv[1], kv[0]))[0]
+            not in _NON_GROUP_ROLES
+        }
+        if keep:
+            scoped[label] = keep
+    n_kept = sum(len(m) for m in scoped.values())
+    roles = {k: v for k, v in roles.items() if k[0] in scoped and k[1] in scoped[k[0]]}
     fold_counts = {
         "pre_fold_sets": len(raw_pairs),
         "post_fold_sets": len(folded_pairs),
+        "members_dropped_by_role": n_members - n_kept,
+        "sets_dropped_by_role": len(groups) - len(scoped),
     }
+    groups = scoped
     return groups, roles, fold_counts
 
 
@@ -2327,6 +2441,12 @@ def _cli(argv: list[str] | None = None) -> int:  # noqa: C901  # arg-dispatch CL
                 f"{rpt_counts['pre_fold_sets']} -> {rpt_counts['post_fold_sets']} "
                 f"(filer, class) pair(s); {len(rpt_roles)} member role(s) "
                 "(dominant folded class)"
+                + (
+                    f"; role scope dropped {rpt_counts['members_dropped_by_role']} "
+                    f"member(s) in {rpt_counts['sets_dropped_by_role']} set(s)"
+                    if rpt_counts["members_dropped_by_role"]
+                    else ""
+                )
             )
         valid = {r[0] for r in conn.execute("SELECT name FROM entities")}
         # S6 (rpt_attribution_filer_resolution_and_group_family B4): widen
@@ -2450,6 +2570,12 @@ def _cli(argv: list[str] | None = None) -> int:  # noqa: C901  # arg-dispatch CL
                 if args.families
                 else None  # None = all families (default full run)
             )
+            threshold_families = [
+                ht
+                for ht, _t, k in _STAR_SOURCES
+                if k is not None and (selected is None or ht in selected)
+            ]
+            stamps = _capture_created_stamps(conn, threshold_families)
             for ht, _t, k in _STAR_SOURCES:
                 if k is None or (selected is not None and ht not in selected):
                     continue
@@ -2463,8 +2589,17 @@ def _cli(argv: list[str] | None = None) -> int:  # noqa: C901  # arg-dispatch CL
                         conn.execute("DELETE FROM hyper_incidences WHERE edge_id = ?", (eid,))
                         conn.execute("DELETE FROM hyper_edges WHERE id = ?", (eid,))
                 print(f"S0 prune: dropped {len(edges)} derived '{ht}' hyperedges (pre-threshold)")
+        else:
+            stamps = {}
 
         stats = apply_hyperedges(hyper, weights, conn=conn, dry_run=not args.apply, facets=facets)
+        if stamps:
+            restored = _restore_created_stamps(conn, stamps)
+            if restored:
+                print(
+                    f"S0 prune: preserved created_at on {restored} surviving "
+                    "hyperedge(s) — content unchanged, no re-stamp"
+                )
         # S1 density verdict: the event family converges to the collect
         # output (stale labels + sub-threshold singletons drop).
         # --families guard (star_hyperedge_consumer_wiring S2): a filtered

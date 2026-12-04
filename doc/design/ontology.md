@@ -37,7 +37,7 @@ a shared constant exports cleanly (deferred, ontology_governance §7).
 ### 2.1 Edge types — dyadic relation vocabulary (gated)
 
 Registry: `_KNOWN_EDGE_TYPES`
-(`helpers/misc/database_integrity_check.py`) — the 19-type vocabulary,
+(`helpers/misc/database_integrity_check.py`) — the 20-type vocabulary,
 check-gated against this doc. (`EDGE_REGISTRY` in
 `helpers/graph/query.py` is the DuckDB-materialized SUBSET, not the
 vocabulary.) Endpoint conventions and per-type semantics:
@@ -48,6 +48,9 @@ vocabulary.) Endpoint conventions and per-type semantics:
 - competes_with
 - jv_with
 - same_group
+- associate_of
+- promoted_by
+- controlled_by_kmp
 - supplier_to
 - customer_of
 - acquired
@@ -198,9 +201,13 @@ entry 233). Roles/validity facets on incidences per entry 234 S4.
 `index` (hgx_over_dyads S2, 2026-10-30): index membership, star-shaped —
 label = the index name, members = the listed companies. Regrouped from
 the dyadic `listed_on_index` edges (one-directional company → index, so a
-symmetric regroup was rejected): 6,615 dyads
-compress 116× into 57 hyperedges, 1,274 distinct members, 753 of them in
-≥2 indexes. Written only by `helpers/graph/derive_hyperedges.py` from the
+symmetric regroup was rejected): at landing, 6,615 dyads
+compressed 116× into 57 hyperedges, 1,274 distinct members, 753 of them in
+≥2 indexes. Live 2026-12-05: 54 index hyperedges / 6,346 open incidences
+(the 2026-11-13 alias fold took 57 → 53; the largest set is now Nifty 1000
+at 1,005 members), regrouped from 6,627 `listed_on_index` dyads of which
+281 are closed with `valid_to` by the index-vintage sweep. Written only by
+`helpers/graph/derive_hyperedges.py` from the
 dyadic store. Caveat that bounds expectations: 8 of the 57 indexes
 exceed the community-fit giant threshold (`max_frac=0.25`) and are
 dropped from any `hypermmsbm_community` fit — the family is
@@ -221,10 +228,13 @@ Run `--sources …,index` deliberately; do not add it to
 
 `subsidiary` / `supply` (hgx_over_dyads S4, 2026-10-31): the tree/portfolio
 families, star-shaped by construction — `subsidiary`: label = the parent,
-members = its subsidiaries (7,419 `subsidiary_of` dyads → 382 portfolios at
-k≥3, largest 227, 19× compression); `supply`: label = the buyer, members =
-its suppliers (16,696 `supplier_to` dyads → 620 portfolios at k≥3, largest
-222, 27×). Deferred from the S2/S3 wave for lack of a consumer; registered
+members = its subsidiaries (at landing 7,419 `subsidiary_of` dyads → 382
+portfolios at k≥3, largest 227, 19× compression); `supply`: label = the
+buyer, members = its suppliers (at landing 16,696 `supplier_to` dyads → 620
+portfolios at k≥3, largest 222, 27×). Live 2026-12-05, after the RPT
+replay: 17,357 `subsidiary_of` dyads → 1,450 portfolios (largest 185) and
+18,286 `supplier_to` dyads → 688 portfolios (largest 212). Deferred from
+the S2/S3 wave for lack of a consumer; registered
 + applied as standing structure with that consumer gap still open — OPT-IN
 for centrality lanes (index doctrine: run `--sources …,subsidiary,supply`
 deliberately; not added to `recompute-hyper`). Unlike `index`, the largest
@@ -248,9 +258,14 @@ part of the `event_roles` roster above (same discipline as
 (`helpers/graph/hyperedge_types.py`), gated against this roster by
 `static_checks` and against the live rows by the integrity gate
 (`check_hyperedge_types`). `hyper_edges.edge_type` carries no DDL CHECK —
-a new family is a registry entry, not a migration — and the facts are
-written only by `helpers/graph/derive_merger_hyperedges.py` from the
+a new family is a registry entry, not a migration — and the lane-written
+facts come only from `helpers/graph/derive_merger_hyperedges.py` off the
 triage decisions journal (a fact exists only after a human accepted it).
+Live 2026-12-05: 3 `merger` / 19 `demerger` hyperedges. The demerger family
+grew from 2 rows on 2026-12-04 (completed splits plus announced/in-progress
+ones), and 16 of the 19 rows are hand-authored — `source_ref`
+`manual:demerger:2026-12-04` or `manual:reclassify:2026-12-04` — with 13
+still undated.
 The dyadic graph is untouched: no `graph_edges` row is written here.
 
 `org_membership` (person_ontology_spine S3, 2026-10-19): the
@@ -260,7 +275,8 @@ members = person holders, `hyper_incidences.role` ∈ {`promoter`,
 period. Written only by `helpers/graph/derive_org_membership.py` from
 the person→company `invested_in` dyads (which stay: they are the
 economic edge and the ingest-side truth); 34 companies / 287 members at
-activation. Membership roles are NOT part of the `event_roles` roster
+activation (unchanged on 2026-12-05: 205 `promoter` + 82 `holder`).
+Membership roles are NOT part of the `event_roles` roster
 above — different vocabulary, different lane.
 
 `group` WIDENED (hgx_over_dyads S3, operator direction 2026-10-30 —
@@ -270,10 +286,12 @@ source-refs (`vigil:rpt:<SYMBOL>`) while the curated ones are group
 names (`Tata`):
 
 - curated corporate groups, as before — keyed on the dyad's
-  `$.group` property (10,357 dyads carry it on 34 rows; 9 sets live);
+  `$.group` property (8 such sets live on 2026-12-05);
 - RPT disclosure sets — "everything declared in one company's
   related-party filing", ONE set per filer keyed on `source_ref`
-  (498 filers live, ~10.7k member incidences over 10.3k dyads). The
+  (498 filers / ~10.7k member incidences at landing; 602 filer sets on
+  2026-12-05, the whole `group` family at 671 hyperedges / 19,175
+  incidences over 24,729 `same_group` dyads). The
   normalised relationship class rides `hyper_incidences.role`
   (written by the `--roles` pass); a (filer, member) pair seen under
   several classes (~3% of pairs, measured — carried by direction-swapped
@@ -299,7 +317,12 @@ members — Tata 233, Adani 24, Bajaj 18, Hinduja 4 (incl. the ruled fact
 that Ashok Leyland's parent is Hinduja Automotive), Aditya Birla 4,
 Muthoot Pappachan 3, RP Sanjiv Goenka 2, TVS 2 — each family unioned with
 the members declared by ≥2 distinct filers in
-`bench_data/family_curation/review_sheet.md`.
+`bench_data/family_curation/review_sheet.md`. Live 2026-12-05: 37
+`family:<name>` sets — largest `family:Tata` 235, `family:DLF` 213,
+`family:EMBDL` 187, `family:MOTHERSON` 179, `family:HCLTECH` 130 — plus
+24 `mnc:<parent>` sets from the MNC arm lane (2026-11-13), built from
+foreign-parent filer labels (`mnc:Siemens AG` 232, `mnc:Honeywell
+Automation` 158, `mnc:Schneider Electric` 155, `mnc:Hitachi Energy` 133).
 
   Ruling 2026-11-08 (group-triage census, algorithms_adoption_sweep S3
   follow-through; report:
@@ -322,7 +345,9 @@ Fellow Subsidiary / Fellow subsidiary / Fellow Subsidiaries / Fellow
 Subsidiary Company to one class (per-word plural fold; free-text
 one-offs like "Subsidiary of Tech Mahindra Limited" pass through
 folded). Fold provenance is printed by every derive run — 1,545 raw
-(filer, class) pairs → 1,450 folded at activation (2026-10-30). The
+(filer, class) pairs → 1,450 folded at activation (2026-10-30); 640
+distinct classes over 14,965 role-tagged `group` incidences on 2026-12-05
+(4,210 `group` incidences untagged). The
 proposal's original shape — class-split sets, one label per
 filer:class, exact per-incidence roles — is a one-line keying change
 away if the dominant-class rule proves too coarse. Known limitation

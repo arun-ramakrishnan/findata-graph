@@ -66,7 +66,7 @@ placement invariant).
 | `db_maint` | VACUUM/ANALYZE/REINDEX/integrity; takes the `db-backup/*_backup.*.zst` recovery copies (pre-VACUUM) — including `bili_index_backup.db.zst`, the recovery copy of the billion-context proxy's primary session store |
 | `snapshot` | versioned snapshots (post-mutation) — **elided in `--full`** (`TIER1_FULL_SKIP`), the TIER2 tail re-snapshots everything. Since the S6 cutover (2026-11-21) the tracked `snapshots/parquet/sqlite/` axis keeps its SQLite-schema restore contract but its DATA source resolves through the research-store selector (canonical DuckDB by default; rollback SQLite under `FINDATA_RESEARCH_ENGINE=sqlite`) — see `parquet_snapshot_duckdb_reader.md` |
 | `graph-rebuild` | DuckDB cache from the snapshotted SQLite — data-only since centrality_rebuild_contract: drops the `v_centrality_*` tables |
-| `stamp-centrality` | re-stamps the ten `v_centrality_*` tables (centrality_rebuild_contract explicit lane; BFS family costs minutes at 56k edges, so it never rides the implicit rebuild) |
+| `stamp-centrality` | re-stamps the ten `v_centrality_*` tables (centrality_rebuild_contract explicit lane; BFS family costs minutes at 56k edges, so it never rides the implicit rebuild) — **elided in `--full`** (`TIER1_FULL_SKIP`): TIER2 re-stamps after its own first rebuild, see the exit re-stamp below |
 
 The recovery copy is the **POST-index-refresh / PRE-data-derivation /
 pre-VACUUM** restore point. The data-writing derivations (analytics,
@@ -88,6 +88,18 @@ HGX compute lanes `hyper-communities`/`hyper-centralities`/
 coreness into `graph_analytics` over the fresh
 store; skip cleanly on a degenerate store, never block) →
 tail `snapshot` (the single snapshot of a `--full` run).
+
+**The exit re-stamp.** A `--full` run carries no stamp past its last
+rebuild: TIER2 re-stamps after its own first rebuild (step 8), then
+rebuilds again before the HGX lanes (step 16, `graph-rebuild-h` — the
+same `query.py rebuild`, which drops `v_centrality_*` on any edge or
+vertex change). Since 2026-12-05 the run re-stamps on exit — once,
+labelled `stamp-centrality (exit re-stamp: a rebuild ran, no stamp
+followed)` — when a rebuild ran with no stamp after it. A read-only
+probe of the cache can only veto (it finds the stamps; a hyper-only
+patch keeps them); a cache it cannot read leaves the step record to
+decide. Under a quack-served store the step is skipped and reported,
+like every file-lane step.
 
 Gates write nothing; their WRITE paths are explicit make targets
 (`make sync-sector-links`, `build_sector_hierarchy --apply`) because

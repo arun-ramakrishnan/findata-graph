@@ -131,10 +131,19 @@ def load_constituents(db: Path = SOURCES_DB) -> list[dict]:
 
 
 def _symbol_key(ticker: str | None) -> str | None:
-    """``RELIANCE.NS`` / ``RELIANCE.BO`` -> ``RELIANCE`` (the NSE symbol)."""
+    """``RELIANCE.NS`` / ``RELIANCE.BO`` -> ``RELIANCE`` (the NSE symbol).
+
+    The NSE SME series marker is part of the stored ticker
+    (``AERON-SM.NS``, the Yahoo SME form the price sidecar keys on), but the
+    exchange master and index constituent files carry the bare symbol
+    (``AERON``) — strip it so the two meet.
+    """
     if not ticker:
         return None
-    return ticker.split(".", 1)[0].strip().upper() or None
+    sym = ticker.split(".", 1)[0].strip().upper()
+    if sym.endswith("-SM"):
+        sym = sym[:-3]
+    return sym or None
 
 
 def _build_resolver(entities: list[tuple], exchange_rows: list[tuple]):

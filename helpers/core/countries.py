@@ -91,6 +91,24 @@ TICKER_SUFFIX_TO_EXCHANGE: dict[str, str] = {
 }
 assert set(TICKER_SUFFIX_TO_EXCHANGE) == set(TICKER_SUFFIX_TO_COUNTRY)
 
+# Exchange-master codes -> venue entity name. The master says WHICH venue a
+# plain (dotless) US symbol trades on; the map stays closed like the suffix
+# map: an unlisted code is worklisted, never guessed. Only codes vouched for
+# by a master row (and reviewed) live here.
+MASTER_EXCHANGE_NAMES: dict[str, str] = {
+    "NASDAQ": "Nasdaq",
+    "NYSE": "New York Stock Exchange",
+    "NYSEAMER": "NYSE American",
+}
+MASTER_EXCHANGE_COUNTRIES: dict[str, str] = {
+    "NASDAQ": "usa",
+    "NYSE": "usa",
+    "NYSEAMER": "usa",
+}
+# Instrument-type suffixes: a warrant / unit / rights series of the SAME
+# company, not a venue or a country. Resolved through the base symbol.
+INSTRUMENT_SUFFIXES = frozenset({".W", ".U", ".R"})
+
 # Plain (dotless) symbols default to the US listing — EXCEPT the audited
 # foreign ADR/OTC lines, whose home market is elsewhere (2026-09-09 audit
 # of all 64 plain symbols in the DB; Yahoo ADR/OTC names — mostly the
@@ -128,7 +146,9 @@ PLAIN_TICKER_OVERRIDES: dict[str, str] = {
 # and the target set of home_country edges.
 
 # Every venue the suffix map can emit: the listed_in target set.
-EXCHANGE_VOCABULARY = frozenset(TICKER_SUFFIX_TO_EXCHANGE.values())
+EXCHANGE_VOCABULARY = frozenset(TICKER_SUFFIX_TO_EXCHANGE.values()) | frozenset(
+    MASTER_EXCHANGE_NAMES.values()
+)
 COUNTRY_VOCABULARY = (
     frozenset(TICKER_SUFFIX_TO_COUNTRY.values())
     | frozenset(PLAIN_TICKER_OVERRIDES.values())

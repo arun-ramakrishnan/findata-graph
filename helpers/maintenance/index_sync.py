@@ -50,6 +50,27 @@ if str(REPO) not in sys.path:
 import duckdb  # noqa: E402
 from helpers.core.duckdb_shared import memory_cap_config, write_txn  # noqa: E402
 
+_ISIN_SHAPE_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
+
+
+def _valid_isin(value: str) -> bool:
+    """Shape + Luhn check digit. ``DUM510W01014`` (a fixture leak) has the
+    shape but fails the checksum; a real ISIN always passes."""
+    v = (value or "").strip().upper()
+    if not _ISIN_SHAPE_RE.fullmatch(v):
+        return False
+    digits = "".join(str(ord(ch) - 55) if ch.isalpha() else ch for ch in v)
+    total = 0
+    for i, ch in enumerate(reversed(digits)):
+        d = int(ch)
+        if i % 2 == 1:
+            d *= 2
+            if d > 9:
+                d -= 9
+        total += d
+    return total % 10 == 0
+
+
 DB = REPO / "memory" / "data" / "sources.duckdb"
 DATA_DIR = DB.parent
 UA = {"User-Agent": "Mozilla/5.0 research"}
@@ -158,10 +179,13 @@ def parse_constituent_csv(text: str) -> list[dict]:
         symbol = mapped.get("symbol", "")
         if not symbol:
             continue
+        isin = mapped.get("isin", "")
+        if isin and not _valid_isin(isin):
+            continue  # a malformed ISIN is a fixture leak (DUMMYINXGN), never a constituent
         rows.append(
             {
                 "symbol": symbol,
-                "isin": mapped.get("isin", ""),
+                "isin": isin,
                 "company_name": mapped.get("company_name", ""),
                 "industry": mapped.get("industry", ""),
                 "series": mapped.get("series", ""),

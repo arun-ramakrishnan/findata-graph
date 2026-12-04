@@ -110,6 +110,11 @@ UNDIRECTED_FAMILIES: dict[str, tuple[str, ...]] = {
 
 # Edge types outside every family; they join only semantics="any".
 _PERIPHERAL_TYPES = (
+    # S7c typed RPT roles: directed, no family of their own yet — reachable
+    # through semantics="any".
+    "associate_of",
+    "promoted_by",
+    "controlled_by_kmp",
     "rated_by",
     "regulated_by",
     "approved_by",

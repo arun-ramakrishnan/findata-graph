@@ -60,7 +60,10 @@ if str(_REPO_ROOT) not in sys.path:
 from helpers.core.db import connect  # noqa: E402
 
 #: Class A families: RPT rows dated from properties.period_end.
-CLASS_A_FAMILIES = ("same_group", "supplier_to", "subsidiary_of")
+#: ``jv_with`` joined 2026-12-05: 1,411 VIGIL rows carry the filing period
+#: and the RPT loader now stamps them at mint — the lane and the loader
+#: must agree on what is datable.
+CLASS_A_FAMILIES = ("same_group", "supplier_to", "subsidiary_of", "jv_with")
 #: Class B families: date embedded in source_ref (first ISO date match).
 CLASS_B_FAMILIES = ("competes_with", "semantic_peer")
 
@@ -94,6 +97,44 @@ def _parse_period_end(raw: str) -> str | None:
         return datetime.strptime(raw.strip(), "%d-%b-%Y").date().isoformat()
     except ValueError:
         return None
+
+
+#: Two-way supplier rows (related_party_sync symmetric-emission S2: both
+#: trade directions evidenced) carry each direction's period instead of one
+#: ``period_end``. 770 live rows stayed undated on 2026-12-05 for lack of
+#: this rule.
+_TWO_WAY_PERIOD_KEYS = ("sale_period_end", "purchase_period_end")
+
+
+def period_end_date(props: object) -> str | None:
+    """The filing-period evidence date of an RPT edge's ``properties``.
+
+    ``period_end`` when present; otherwise the LATER of the two-way
+    periods — the relation is fully evidenced only once both filings
+    exist, so the later date is the conservative one (the as-of stance
+    throughout this lane: bias toward missing signal, never fake signal).
+    THE one rule for RPT dating: the dating lane and the RPT loader
+    (``related_party_sync._valid_from``) both call it.
+    """
+    if isinstance(props, (str, bytes)):
+        props = _props_dict(props)
+    if not isinstance(props, Mapping):
+        return None
+    pe = props.get("period_end")
+    if isinstance(pe, str):
+        date = _parse_period_end(pe)
+        if date:
+            return date
+    found = [
+        d
+        for d in (
+            _parse_period_end(props[k])
+            for k in _TWO_WAY_PERIOD_KEYS
+            if isinstance(props.get(k), str)
+        )
+        if d
+    ]
+    return max(found) if found else None
 
 
 def _ref_date(source_ref: str | None) -> str | None:
@@ -195,7 +236,7 @@ def _edition_date_for_row(
     return None
 
 
-def _props_dict(raw: str | None) -> dict:
+def _props_dict(raw: str | bytes | None) -> dict:
     try:
         parsed = json.loads(raw or "{}")
     except ValueError, TypeError:
@@ -244,9 +285,7 @@ def plan(conn, dates: Mapping[str, str] | None = None, index=None) -> tuple[list
             date = None
             row_props = _props_dict(props)
             if et in CLASS_A_FAMILIES:
-                pe = row_props.get("period_end")
-                if pe:
-                    date = _parse_period_end(pe)
+                date = period_end_date(row_props)
             elif et in CLASS_B_FAMILIES:
                 date = _ref_date(source_ref)
             if date is None and dates is not None:

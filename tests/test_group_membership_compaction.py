@@ -76,6 +76,16 @@ def conn(tmp_path) -> sqlite3.Connection:
         " ppr TEXT, value_raw TEXT, source_ref TEXT, properties TEXT,"
         " created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)"
     )
+    c.execute(
+        "CREATE TABLE IF NOT EXISTS graph_analytics ("
+        " id INTEGER PRIMARY KEY, entity_name TEXT NOT NULL, metric TEXT,"
+        " value TEXT, computed_at DATETIME)"
+    )
+    c.execute(
+        "CREATE TABLE IF NOT EXISTS graph_analytics_contract ("
+        " id INTEGER PRIMARY KEY, entity_name TEXT NOT NULL, metric TEXT,"
+        " value TEXT, computed_at DATETIME)"
+    )
     # The orphan predicate references the relations table (or pre-retirement
     # fallback); an empty table satisfies it in tests.
     c.execute(

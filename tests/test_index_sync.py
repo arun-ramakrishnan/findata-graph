@@ -41,8 +41,15 @@ def test_parse_drops_rows_without_symbol():
 
 
 def test_parse_accepts_isin_without_code_alias():
-    text = "Company Name,Industry,Symbol,ISIN\nFoo,Foo,FOO,INE1\n"
-    assert ix.parse_constituent_csv(text)[0]["isin"] == "INE1"
+    text = "Company Name,Industry,Symbol,ISIN\nFoo,Foo,FOO,INE002A01018\n"
+    assert ix.parse_constituent_csv(text)[0]["isin"] == "INE002A01018"
+
+
+def test_parse_drops_malformed_isin_fixture_rows():
+    # DUMMYINXGN leaked in with ISIN DUM510W01014; a malformed ISIN is never
+    # a real constituent.
+    text = "Company Name,Industry,Symbol,Series,ISIN Code\nDummy Inox Green Ltd.,Construction,DUMMYINXGN,EQ,DUM510W01014\n"
+    assert ix.parse_constituent_csv(text) == []
 
 
 def test_detail_paths_scoped_to_category_and_deduped():

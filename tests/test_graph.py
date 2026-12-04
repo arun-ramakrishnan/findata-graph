@@ -1162,6 +1162,13 @@ class TestFindCycles:
             "SuppliesTo",
             "SubsidiaryOf",
             "SameGroup",
+            # S7c typed RPT roles: each filer declares its own direction, so a
+            # pair both sides declare is two real disclosures (live 2-cycles:
+            # associate 78, promoted 180, kmp-controlled 270) — the same
+            # exemption database_integrity_check._TWO_WAY_TYPES carries.
+            "AssociateOf",
+            "PromotedBy",
+            "ControlledByKmp",
         }
         for label in sorted(EDGE_REGISTRY_BY_LABEL):
             if label in skip_labels:

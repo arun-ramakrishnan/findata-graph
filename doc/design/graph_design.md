@@ -1,9 +1,16 @@
 # FinData Graph Design
 
-**Status:** LIVE architecture (v2.0, 2026-08-15). Path D — DuckDB layered
-read-only over SQLite. duckpgq was RETIRED 2026-08-14 (Phases A-E:
-`doc/improvements/archive/graph/duckpgq_retirement.md`); every algorithm now runs
-on **Onager** + plain SQL. NetworkX was retired the same day. This revision
+**Status:** LIVE architecture (v2.0, 2026-08-15; store framing, engine
+routing and magnitudes refreshed 2026-12-05). Path D — DuckDB layered
+read-only over SQLite — became **DuckDB-canonical** at the 2026-11-21
+research-store cutover: `memory/research.duckdb` is the store of record and
+`memory/research.db` the frozen SQLite rollback anchor (D19). duckpgq was
+RETIRED 2026-08-14 (Phases A-E:
+`doc/improvements/archive/graph/duckpgq_retirement.md`); algorithms are
+routed per lane (D20 and the head of §5) — Rust graph kernels and scipy own
+the path/BFS family, Onager is the first choice for the remaining default
+dyadic metrics, in-tree twins are the fallback — on top of plain SQL.
+NetworkX was retired the same day. This revision
 compresses the historical record (see the archive proposal + git history)
 and adds the full algorithm catalog (§5).
 
@@ -16,55 +23,91 @@ the chain changes (see
 
 ## 1. Problem & Scope
 
-The knowledge graph stores 1,685 entities in SQLite (`memory/research.db`) —
-1,179 companies, 207 institutions, 114 editions, 100 sub_sectors, 42 sectors,
-21 countries, 12 themes, 10 super_sectors (2026-09-14) —
-connected by 19,325 edges across 19 registered semantic edge types (§4;
-18 populated — `penalized_by` registered with zero rows, and the
-`part_of`/`has_company` pair retired 2026-10-19). At ~1.7k nodes /
-~19k edges a server-grade graph DB is overkill; DuckDB gives in-process graph
-SQL + analytics attached read-only to the existing SQLite — zero new infra.
+The knowledge graph stores 32,235 entities in the canonical research store
+(`memory/research.duckdb`) — 29,656 companies, 1,607 persons, 531
+institutions, 143 sub_sectors, 135 editions, 54 indexes, 42 sectors, 23
+countries, 22 exchanges, 12 themes, 10 super_sectors (2026-12-05) —
+connected by 106,639 dyadic edges across 20 registered semantic edge types
+(§4; 18 populated — `penalized_by` registered with zero rows,
+`co_mentioned_in` retired to the `edition` hyperedge family, and the
+`part_of`/`has_company` pair retired 2026-10-19), plus a hypergraph of
+4,149 hyperedges / 66,838 incidences over 15 families (`ontology.md` §2.5).
+It was 1,685 entities / 19,325 edges on 2026-09-14; the 2026-11-11 RPT
+replay under entity-subject attribution and the 2026-12-04 ticker/exchange
+layer did most of the growth. The company universe is three populations —
+a vault-covered core (~1.2k), ≈19.2k unlisted RPT-disclosed entities, and
+≈4.5k foreign-listed ticker-only stubs whose whole degree is two
+(`home_country` + `listed_in`). At this size a server-grade graph DB is
+still not warranted — DuckDB gives in-process graph SQL + analytics — but
+the graph has crossed its first scaling caps: the ladder and its promotion
+triggers are in `doc/improvements/archive/graph/vault_scaling.md`, the
+tripwires in `helpers/validators/graph_scale_watch.py`.
 
 ## 2. Architecture
 
 ```text
-WRITES: markdown_parse / parse_newsletter / derive-* / mutations
-    └─> memory/research.db (SQLite — sole source of truth)
-          entities, graph_edges, entity_tags, graph_analytics
+WRITES: markdown_parse / parse_newsletter / derive-* / sync lanes / mutations
+    └─> memory/research.duckdb (canonical store, single writer;
+         memory/research.db = frozen SQLite rollback anchor)
+          entities, graph_edges, hyper_edges + hyper_incidences,
+          events + event_participants, entity_tags, graph_analytics
 
-READS (read-only ATTACH per session, sqlite_scanner):
-    memory/graph.duckdb (disk cache; schema v14, §8)
-      v_node (1685 rows: all 8 entity kinds) + 18 e_* tables
+READS (memory/graph.duckdb disk cache — quack wire when served, else a
+       read-only attach; schema v18, §8):
+      v_node (32,235 rows: all 11 entity kinds) + 20 e_* tables
+          + h_edge / h_incidence
     ├── pattern queries ............ plain SQL JOINs (query.py)
-    ├── shortest_path / find_cycles  recursive CTEs
-    └── algorithms ................. Onager extension (onager.py):
-          centralities, communities, link prediction, graph metrics
+    ├── shortest_path / find_cycles  plain-SQL walks (BFS / recursive CTEs)
+    └── algorithms ................. per-lane routing (§5): Rust graph
+          kernels + scipy on the path/BFS family, Onager first on the
+          default dyadic metrics, igraph / numpy / pure-Python fallback
 ```
 
 ## 3. Core Principles
 
-1. **SQLite is the only writer of graph data.** DuckDB never writes edges.
-   FK cascades propagate renames/deletes into the next DuckDB session.
-   Analytics results are written *back* to SQLite (`graph_analytics`) —
-   never hand-edited; `make recompute-graph` is the only writer.
-2. **DuckDB is the graph engine; Onager is the algorithm library.** Pattern
-   queries are plain JOINs over the materialised `v_node`/`e_*` tables;
-   all graph algorithms run on Onager (Apache-2.0 community extension,
-   installed at runtime — not a Python dep). duckdb is unpinned; onager
-   tracks DuckDB releases.
-3. **Disk-cached projections, manual invalidation.** `v_node`/`e_*` live in
+1. **One store of record.** The canonical research store
+   (`memory/research.duckdb`; SQLite rollback anchor) is the only home of
+   graph data — the graph cache never holds authoritative rows. FK cascades
+   propagate renames/deletes into the next cache session. Analytics results
+   are written *back* to the research store (`graph_analytics`) — never
+   hand-edited; `make recompute-graph` / `make recompute-hyper` are the only
+   writers.
+2. **DuckDB is the graph engine; algorithms are routed per lane.** Pattern
+   queries are plain JOINs over the materialised `v_node`/`e_*` tables.
+   Each lane names its engine through the `ROUTING` table
+   (`helpers/graph/scipy_bridge.py`) and the `compute()` dispatch
+   (`helpers/graph/algorithms.py`): Rust graph kernels and scipy own the
+   path/BFS family, Onager (Apache-2.0 community extension, loaded at
+   runtime — not a Python dep) is the first choice for the default dyadic
+   metrics, and in-tree igraph / numpy / pure-Python twins take over when
+   the extension is absent. duckdb is unpinned; onager tracks DuckDB
+   releases.
+3. **Dyads and stars.** A pairwise fact that carries its own evidence stays
+   a dyadic row (`supplier_to`, `subsidiary_of`, `invested_in`); a
+   set-valued fact is canonical as a hyperedge (`sector`, `index`, `group`,
+   `edition`, `merger`/`demerger`) and projected to pairs on read —
+   canonicality follows the arity of the fact (`ontology.md` §2.5, D-O2).
+4. **Disk-cached projections, manual invalidation.** `v_node`/`e_*` live in
    `memory/graph.duckdb`; warm connects skip materialisation (~3.5×
-   faster). No auto-detection — rebuild after SQLite-side writes (§8).
+   faster). No auto-detection — rebuild after research-store writes (§8).
    `make qa` catches drift via `check_cache_consistency` (ERROR when
    present-but-stale; WARNING-skip when absent).
 
 Module split: `query.py` (connect/materialise + every pattern query +
 `semantic_neighbors`), `onager.py` (Onager-backed metrics over
 `(src,dst,weight)` integer edges), `algorithms.py` (`compute()` dispatcher,
-CLI, persistence), `stats.py` (human summary), `embeddings.py`
-(`v_embeddings`), `derive_*.py`/`extract_relations.py` (edge producers).
+CLI, persistence), `scipy_bridge.py` / `l1_betweenness.py` /
+`graph_fallbacks.py` (scipy, Rust-kernel and in-tree engines), `hyper_*.py`
+(incidence-store consumers), `stats.py` (human summary), `embeddings.py`
+(`v_embeddings`), `derive_*.py`/`extract_relations.py` (edge, event and
+hyperedge producers). Full layout: §11.
 
-## 4. SQLite Schema (source of truth)
+## 4. Store Schema (source of truth)
+
+Logical shape below, in the SQLite-era spelling the rollback anchor still
+uses; the byte-exact live DDL of the canonical DuckDB store is the tracked
+dump `schema/duckdb/research.sql` (`make schema-dump`). Column-level notes
+and live counts: `db_schema.md`.
 
 ```sql
 CREATE TABLE graph_edges (
@@ -101,29 +144,38 @@ CREATE VIEW relations AS                -- backward-compat (READ-ONLY!)
     SELECT source, target, edge_type AS relation_type FROM graph_edges;
 ```
 
-Edge types (extensible; TEXT column). Live counts 2026-09-14 (19 registered
-types, 18 populated — the 2026-10-19 retirement removed `part_of`/
-`has_company` from the roster and its 2,414 rows from the store); row
-counts below are the 2026-09-14 snapshot except the retired pair:
+Edge types (extensible; TEXT column). Live counts 2026-12-05 — 23 registered
+types, 18 populated (`penalized_by` carries no rows; `associate_of`,
+`promoted_by` and `controlled_by_kmp` are the S7c typed-RPT roles, minted on
+the next RPT pass; the 2026-10-19
+retirement removed `part_of`/`has_company` from the roster and its 2,414
+rows from the store; `co_mentioned_in` followed on 2026-11-06):
 
 | edge_type | Direction / semantics | sym | rows |
 |---|---|---|---|
-| `semantic_peer` | company ↔ company (embedding kNN similarity, derived — enrich_relations E3 via DuckDB VSS; weight = rank score) | 1 | 7806 |
-| `competes_with` | company ↔ company | 1* | 3576 |
-| `cited_in` | company/sector → edition (OKF provenance; okf_activation P) | 0 | 1913 |
-| `co_mentioned_in` | company ↔ company (newsletter co-mention, derived) | 1 | 1329 |
-| ~~`part_of` / `has_company`~~ | company ↔ sector — **RETIRED as stored rows 2026-10-19**; canonical in the sector hyperedges and projected on read into `e_belongs`/`e_has` | – | 0 (projected: 1208 each) |
-| `home_country` | company → country (geography lane, derived from ticker suffix; renamed from `listed_in` 2026-12-04) | 0 | 10490 |
-| `listed_in` | company → exchange (listing venue, `entity_type='exchange'`, derived from ticker suffix; S2 2026-12-04) | 0 | 10139 |
-| `invested_in` | investor (institution/company) → company | 0 | 715 |
+| `same_group` | company ↔ company (99.8% VIGIL RPT — group-relative relationships disclosed in related-party filings, flattened by the 2026-11-11 entity-subject attribution; the cross-note prose lane and manual rows are the remainder, D6) | 1 | 24,729 |
+| `associate_of` | associate → company (RPT "associate"/significant influence; S7c typed role) | 0 | 0 |
+| `promoted_by` | company → promoter (RPT promoter group; S7c typed role) | 0 | 0 |
+| `controlled_by_kmp` | KMP-controlled entity → company (RPT KMP/Dir Controlled; S7c typed role) | 0 | 0 |
+| `supplier_to` / `customer_of` | supplier → buyer (asymmetric; 99.9% VIGIL RPT — same-period two-way trade emits both directions, the documented shape, not a duplicate) | 0 | 18,286 / 1 |
+| `subsidiary_of` | subsidiary → parent (99.5% VIGIL RPT, minted on the strict filer-claimed-control ladder — `ontology.md` §2.1) | 0 | 17,357 |
+| `home_country` | company → country (ticker-suffix derived, `derive_countries.py`; renamed from `listed_in` 2026-12-04) | 0 | 10,485 |
+| `listed_in` | company → exchange (listing venue, `entity_type='exchange'`, ticker-suffix derived; S2 2026-12-04) | 0 | 10,134 |
+| `semantic_peer` | company ↔ company (embedding kNN similarity, derived — enrich_relations E3; weight = rank score) | 1 | 8,911 |
+| `listed_on_index` | company → index (NSE constituent-derived, `derive_indices.py`; a membership the index-vintage sweep closes carries `valid_to`) | 0 | 6,627 (281 closed) |
+| `competes_with` | company ↔ company (96% yfinance industry peers) | 1 | 3,577 |
+| `invested_in` | investor → company — institution 1,449 / person 596 / company 83; stakes ride in `properties` (`ontology.md` §2.1) | 0 | 2,128 |
+| `cited_in` | company / sector / super_sector → edition (OKF provenance; okf_activation P) | 0 | 2,061 |
+| `jv_with` | company ↔ company (JV; 94% VIGIL RPT; `properties.venture` where prose names it — the `jv` regroup key, D5) | 1 | 1,507 |
 | `exposed_to` | company → theme (cross-sector) | 0 | 359 |
-| `belongs_to` | sector → super_sector / sub_sector → sector (hierarchy) | 0 | 142 |
-| `jv_with` | company ↔ company (JV; `properties.venture` where prose names it — the `jv` regroup key, D5) | 1* | 81 |
-| `subsidiary_of` | subsidiary → parent | 0 | 68 |
-| `acquired` | acquirer → acquired (temporal; set valid_to) | 0 | 52 |
-| `supplier_to` / `customer_of` | company → company (asymmetric, one direction) | 0 | 9 / 1 |
+| `belongs_to` | sub_sector → sector (143) / sector → super_sector (42) — hierarchy only since the sector-membership retirement | 0 | 185 |
+| `rated_by` | company → rating agency (145 agency-typed as company, 67 as institution) | 0 | 212 |
+| `acquired` | acquirer → acquired (temporal; set valid_to) | 0 | 56 |
 | `regulated_by` | company → institution (RBI, SEBI) | 0 | 17 |
-| `same_group` | company ↔ company (promoter group; cross-note lane `derive:relations:cross_note` — group prose accumulated across files, D6) | 1 | 34 |
+| `approved_by` | company → institution | 0 | 7 |
+| `penalized_by` | company → institution (RBI, SEBI) | 0 | 0 — registered, not yet produced |
+| ~~`co_mentioned_in`~~ | company ↔ company — **RETIRED as stored rows 2026-11-06**; canonical in the `edition` hyperedge family and projected on read into `e_comention` | – | 0 (projected: 11,863) |
+| ~~`part_of` / `has_company`~~ | company ↔ sector — **RETIRED as stored rows 2026-10-19**; canonical in the sector hyperedges and projected on read into `e_belongs`/`e_has` | – | 0 (projected: 1,236 each) |
 
 Sub_sector classification (D11, 2026-09-15): three lanes — the S11/S17
 industry-alias map, the D7 note `subsector:` field, and the
@@ -133,14 +185,10 @@ preferred lane until the D12/D13 NIC revisit). Naming rule: children
 name the segment only; the parent supplies the domain word; never
 collide with a sector name (machine-warned via
 `build_sector_hierarchy --check`).
-| `approved_by` | company/institution → institution | 0 | 9 |
-| `rated_by` | company → rating agency (CRISIL) | 0 | 5 |
-| `penalized_by` | company → institution (RBI, SEBI) | 0 | 0 — registered, not yet produced |
 
-`sym` drift: `competes_with` (105 rows) and `jv_with` (10 rows) carry
-`symmetric=0` against the symmetric convention (`sym=1` marked `1*`).
-Untriaged — clean up or relax the convention before relying on `symmetric`
-in queries.
+`sym` drift: none on 2026-12-05 — every `same_group`, `semantic_peer`,
+`competes_with` and `jv_with` row carries `symmetric=1` (the 105 + 10
+drift rows recorded on 2026-09-14 are gone).
 
 **Edition nodes (okf_activation P, 2026-08-19):** editions are entities
 (`entity_type='edition'`, name = note STEM — the canonical edition key;
@@ -161,17 +209,34 @@ expand hops through it. Standalone target `make derive-cited-in-rebuild`
 and BOTH directions are projected on read, so the two-row pattern died
 with the dyads). `belongs_to`/`exposed_to` are
 materialised via dedicated CTASs outside `EDGE_REGISTRY` (mixed endpoint
-kinds). `listed_on_index` was never built (`index_membership` column dropped
-2026-07-28; re-ingest from YAML if ever wanted) — distinct from the live
-`home_country` company→country lane above (named `listed_in` until 2026-12-04).
+kinds). `listed_on_index` is company → index only, so it is not symmetric;
+it regroups into the `index` hyperedge family (`ontology.md` §2.5) and its
+dyads stay out of the dyadic centrality projection as hub noise. Venue,
+country and index hubs (`listed_in`, `home_country`, `listed_on_index`) are
+excluded from chains and PPR ranking.
 
 Constraints: orphan edges impossible (FK); no self-loops (CHECK); no
-duplicate directed edges (UNIQUE); provenance NOT NULL; WAL handles
-concurrent writes; DuckDB is read-only.
+duplicate directed edges (UNIQUE); provenance NOT NULL; the canonical store
+is single-writer (served over the quack wire, or file-locked when unserved);
+the graph cache is read-only.
 
 ## 5. Graph Algorithms Catalog
 
-Everything below is Onager-backed unless noted. CLI:
+**Engine routing (refreshed 2026-12-05).** There is no single engine: each
+lane names its owner. `ROUTING` (`helpers/graph/scipy_bridge.py`) is the
+single source of truth and `compute()` (`helpers/graph/algorithms.py`)
+dispatches on it — `closeness_centrality` / `harmonic_centrality` → scipy;
+`betweenness_centrality` → the L1b 2-core fold
+(`helpers/graph/l1_betweenness.py`, Rust Brandes kernel first); the s-t
+lanes (Yen k-shortest, max-flow) and personalized PageRank → scipy, PPR
+itself Rust-kernel-first with a scipy fallback; every other dyadic metric →
+Onager first, degrading per call to in-tree twins (igraph for bulk
+centralities and Louvain, numpy power iteration for Katz, pure-Python
+closed forms for Laplacian / local-reaching / VoteRank, set algebra for
+link prediction — `helpers/graph/graph_fallbacks.py`). Routed lanes fail
+loud: there is no silent Onager fallthrough. Hypergraph lanes read the
+incidence store through `helpers/graph/hyper_arrow.py`.
+CLI:
 `python3 helpers/graph/algorithms.py <cmd> [--top N] [--apply]`;
 `--all --apply` (= `make recompute-graph`) refreshes every metric.
 
@@ -181,6 +246,7 @@ Everything below is Onager-backed unless noted. CLI:
 |---|---|
 | `degree` | degree / (n−1), undirected, reverse rows deduped |
 | `pagerank` | damping default; ranking preserved vs old duckpgq (2026-08-14) |
+| `pagerank-weighted` | weight-carrying PageRank over the economic projection; `weight_transform` defaults to log1p (Spearman 0.989 vs identity on the 22,841-node graph, 2026-12-03) |
 | `eigenvector` | L2-normalised, sign-fixed so max is positive |
 | `closeness` | exact, undirected ((n−1)/Σd) |
 | `betweenness` | exact; `--top N` caps output |
@@ -199,8 +265,13 @@ Everything below is Onager-backed unless noted. CLI:
 layout-dependent), existing edges excluded both directions, positive scores
 only, score-desc. Default projection = non-membership types
 (co_mentioned_in, jv_with, competes_with, same_group) so predictions are not
-trivial sector co-occurrence; `--edge-types a,b` overrides. Live: 3,509
-candidate pairs / 236 entity rows (jaccard). **Opt-in `--apply`** (D13;
+trivial sector co-occurrence; `--edge-types a,b` overrides. At landing
+(2026-08-15): 3,509 candidate pairs / 236 entity rows (jaccard). Live
+2026-12-05: `link_prediction` holds 13,943 entity rows (last computed
+2026-11-25) and the route caps its output with `?top=` (default 10, max
+500) since 2026-12-04; the hyper-native sibling `hyper_link_prediction`
+(`helpers/graph/hyper_predict.py`, jaccard over the prediction-grade
+families) holds 1,537 rows. **Opt-in `--apply`** (D13;
 default dry-run): per-node candidate lists
 `{"method","edge_types","candidates":[{name,score}...]}` under metric
 `link_prediction`; recompute replaces wholesale.
@@ -212,9 +283,13 @@ default dry-run): per-node candidate lists
   (unique = per-node sum/3), avg_clustering, assortativity. Unweighted;
   node set = edge endpoints; **diameter/radius/APL are NULL on disconnected
   projections** (no component collapse); assortativity 0.0 on regular
-  graphs. Live (full edge set, connected): density .0042, 5460 triangles,
-  transitivity .271, avg_clustering .193, assortativity −.405, diameter 8,
-  radius 5, APL 4.32. Consumers: `make graph-stats` ("Structure" section)
+  graphs. At the 2026-08-15 graph (connected): density .0042, 5460
+  triangles, transitivity .271, avg_clustering .193, assortativity −.405,
+  diameter 8, radius 5, APL 4.32. Live 2026-12-05 (cache table
+  `v_graph_structure`, whole-graph all-pairs BFS): diameter 11, radius 6,
+  APL 4.135 over 949,046,048 reachable pairs, 45 components, largest
+  30,807 nodes — the store is no longer connected, so the
+  `graph_metrics()` trio reads NULL there. Consumers: `make graph-stats` ("Structure" section)
   and `/api/graph/stats` (`structure` block; null-safe degradation).
   **Result cached per (generation, edge_types) in the P2.3 query cache**
   (2026-08-15, #106): pure function of the edge set, so repeat calls are
@@ -226,12 +301,16 @@ default dry-run): per-node candidate lists
 
 ### 5.4 Query-layer algorithms (plain SQL / VSS — `query.py`)
 
-- `shortest_path(src, dst, max_hops, as_of)` — recursive CTE (was ANY
-  SHORTEST + CTE fallback pre-retirement; now CTE-only).
-- `find_cycles()` — recursive CTE.
+- `shortest_path(src, dst, max_hops, as_of)` — level-by-level BFS over the
+  materialised undirected adjacency (`e_all_und`), O(max_hops · (V + E));
+  the recursive CTE (`_shortest_path_cte`) survives only as the
+  small-fixture oracle the equivalence tests compare against.
+- `find_cycles()` — recursive CTE walk; `cyclic_components()` (scipy SCC,
+  2026-11-30) is the exact directed-cycle oracle the advisory acyclicity
+  check uses.
 - `semantic_neighbors(company, k, cross_sector, as_of)` — cosine similarity
-  over `v_embeddings` via VSS scalar functions (~3ms @ 1k; brute-force,
-  HNSW macros broken on vss b833341).
+  over `v_embeddings`; the default cosine metric routes through the
+  persistent HNSW index (graph-lane HNSW, 2026-11-22).
 - Pattern queries — plain JOINs over `e_*`: `sector_of`, `sector_members`
   (+ market_cap variants), `theme_members`, hierarchy walks
   (`super_sector_of`, `sectors_in_super`, `sub_sectors_of`), `neighbors`,
@@ -277,6 +356,18 @@ Live semantics check: invested_in edges valid 799 today vs 91 at 2025-06-30
 stable across D (structural edges are undated and dominate), which is the
 honest current-state reading.
 
+Coverage on 2026-12-05: 23,242 of 106,639 edges carry `valid_from` (21.8%)
+— `semantic_peer` 8,886/8,911, `competes_with` 3,525/3,577, `invested_in`
+2,128/2,128, `cited_in` 1,772/2,061, `listed_on_index` 6,604/6,627. The
+four VIGIL RPT families are undated (`same_group` 0/24,729, `supplier_to`
+7/18,286, `subsidiary_of` 35/17,357, `jv_with` 33/1,507): the graph alpha
+lane had dated 33,631 of those rows from `properties.period_end`
+(`helpers/maintenance/date_edges.py`, 2026-10-31), but the 2026-11-11 RPT
+replay re-minted all 61,631 VIGIL rows on 2026-11-12 without `valid_from`
+(`related_party_sync.py` writes no validity window). Every replayed row
+still carries `properties.period_end`, so the dating is re-derivable with
+`date_edges.py --apply`. `home_country` and `listed_in` carry no dates.
+
 Pagerank projection (pagerank_graph_enhancements S1, 2026-09-22): the
 persisted `pagerank` metric runs over the **ECONOMIC projection** —
 `onager.ECONOMIC_EDGE_TYPES`, every non-membership edge type
@@ -303,7 +394,15 @@ the fix: pagerank 17,747 (ECONOMIC) · degree/eigenvector/katz/laplacian/
 local_reaching/louvain/wcc/clustering ≈ 19,053 (centrality universe) ·
 betweenness/closeness/harmonic 1,731 each (scipy-lane contract,
 `graph_analytics_contract`) · voterank/link_prediction payload metrics
-(replace-on-write, store population == last computation). The recompute
+(replace-on-write, store population == last computation). Populations on
+2026-12-05: `pagerank` / `pagerank_weighted` 20,747 (ECONOMIC) · the eight
+centrality-universe metrics 22,220 each · betweenness / closeness /
+harmonic 1,730 each · `link_prediction` 13,943 · `hyper_link_prediction`
+1,537 · the hyper company-only metrics 1,135–1,234. Two of these
+universes are below the full-universe rule (D21): the hyper metrics
+default to the taxonomy families, whose 1,234 members are the
+note-covered companies, and the three routed centralities serve the
+frozen `graph_analytics_contract` list. The recompute
 CLI prints live-vs-stored counts per metric on every `--apply` run, and
 `write_analytics` logs a loud warning when a metric persists one
 distinct value over >1,000 rows — the two drift detectors this arc
@@ -312,7 +411,13 @@ added.
 **Do not wrap `onager_ctr_personalized_pagerank`**: its personalisation
 column is ignored, the restart node is hardcoded to node_id 1, and it errors
 without one (Onager bug, documented in onager.py — revisit on a future
-build). Tests: `tests/test_onager_capabilities.py` (contract, hand-computed
+build). Personalised PPR is therefore served by the first-party lane
+instead: `personalized_pagerank_scores` in `helpers/graph/scipy_bridge.py`
+(Rust kernel first, scipy fallback) over `PPR_INCLUDE_EDGE_TYPES`
+(competes_with, same_group, supplier_to, customer_of, subsidiary_of,
+jv_with, acquired, semantic_peer), persisted seed-keyed in `ppr_results`
+(4,924 rows on 2026-12-05) and served by
+`GET /api/graph/personalized-pagerank`. Tests: `tests/test_onager_capabilities.py` (contract, hand-computed
 values), `tests/test_integration_graph_algorithms.py` (dispatcher + CLI +
 persistence), perf: `graph_link_prediction` benchmark.
 
@@ -321,16 +426,17 @@ D-O1…O6): `doc/design/ontology.md` — the master reference.
 
 ### 5.6 Persistence & refresh
 
-`make recompute-graph` → `--all --apply`: the 15 dyadic metrics (12
-dispatch metrics + `pagerank_weighted` + link_prediction + voterank;
-2026-09-22). Node metrics store
+`make recompute-graph` → `--all --apply`: the 15 dyadic metrics (13
+dispatch metrics + link_prediction + voterank; the 14th dispatch key,
+`pagerank_personalized`, persists to `ppr_results` instead). Node metrics
+store
 `{"value": X}` (louvain adds `"community"`+`"modularity"`; wcc
 `"componentId"`). UPSERT on metric-first PK; recompute replaces wholesale.
 `make qa` warns when `computed_at` < `max(entities.last_updated)` (advisory).
 `make recompute-hyper` → the HGX lanes (`hyper_communities` +
 `hyper_centralities` + `hyper_core_periphery`; also maint-full TIER2,
 after `derive-hyperedges` and before the tail snapshot): 6 hyper
-metrics at ~1.1–1.2k company rows each (`hypermmsbm_community`,
+metrics at 1,110–1,230 company rows each on 2026-12-05 (`hypermmsbm_community`,
 `hysc_community`, `ho_pagerank`, `s_betweenness`, `s_closeness`,
 `core_periphery` — the last is the repo-native core-periphery MLE,
 `hyper_core_periphery_port` 2026-12-03); the eigen trio is
@@ -340,18 +446,27 @@ the same upsert (zero snapshot churn).
 
 ## 6. API surface (`app.py`)
 
+23 routes live on 2026-12-05 (22 GET, 1 POST):
+
 | Route | Backed by |
 |---|---|
 | `GET /api/graph/peers/<name>` | `query.peers` |
-| `GET /api/graph/semantic/<name>` | `query.semantic_neighbors` (VSS, `?k= ?metric= ?cross_sector=`) |
+| `GET /api/graph/semantic/<name>` | `query.semantic_neighbors` (HNSW cosine, `?k= ?metric= ?cross_sector=`) |
 | `GET /api/graph/neighbors/<name>` | ego bundle (sector+peers+jv+siblings+acq+parent+suppliers+customers), `?as_of=` |
 | `GET /api/graph/shortest?a=&b=` | `query.shortest_path` (+`as_of`) |
 | `GET /api/graph/sector/<name>` | `sector_of` / `sector_members` |
 | `GET /api/graph/country/<name>` | `country_companies` (#219 layer; `?market_cap=`) |
 | `GET /api/graph/exposure` | `country_exposure_bundle` (per-country totals + country x sector matrix; `?country= ?sector=`) |
-| `GET /api/graph/stats` | SQLite aggregates + Onager `structure` block (null-safe; Onager block cached per generation, #106) |
+| `GET /api/graph/stats` | store aggregates + `structure` block (null-safe; cached per generation, #106) |
 | `GET /api/graph/metrics/<metric>` | `graph_analytics` reader |
 | `GET /api/graph/co-mentions` `bridges` `edges-by-year` | batch reports |
+| `GET /api/graph/hyper/structure` | hyperedge families overview; `?min_k=` set filter (2026-12-04) |
+| `GET /api/graph/hyper/edge/<edge_type>/<label>` | one hyperedge and its members; `?min_k=` |
+| `GET /api/graph/hyper/neighbors/<path:name>` | shared-hyperedge neighbours; `?min_k=` |
+| `GET /api/graph/personalized-pagerank` | seed PPR read from `ppr_results` (first-party kernel lane) |
+| `GET /api/graph/cloud` `positions` | whole-graph layout (ForceAtlas2, Rust repulsion lane) |
+| `GET /api/graph/suggestions` | relation-suggestion review queue |
+| `GET /api/graph/edition_companies` `near-duplicates` `similar/<path:note_path>` | edition rosters; note-similarity lanes |
 | `POST /api/graph/refresh` | rebuild cache + reset the long-lived connection |
 
 Long-lived cached DuckDB connection (`get_graph_connection()`; lazy,
@@ -361,12 +476,12 @@ JSON 404s scoped to `/api/`; ETag from `_build_meta`. UI: Graph tab in
 
 ## 7. Sync Contract
 
-| Operation | SQLite | DuckDB | Analytics |
+| Operation | Research store | Graph cache (`graph.duckdb`) | Analytics |
 |---|---|---|---|
 | add/rename/delete entity or edge | txn; FK cascades | nothing (read next session) | optional |
 | newsletter parse / derive-* | txn | nothing | optional hook |
 | ad-hoc query | none | open warm session, query | n/a |
-| recompute | read | run algos, write back to SQLite | *is* the refresh |
+| recompute | read | run algos, write back to the research store | *is* the refresh |
 | `make qa` | none | cache-consistency ERROR-if-stale | advisory staleness |
 
 Materialisation write-ups (add entity → INSERT + sector membership in the
@@ -384,15 +499,16 @@ worked examples.
   built_at, source_db, generation, duckdb_version, note_embed_dims,
   note_embed_model. `_is_warm()` opens read-only and checks (the
   note_embed_* pair catches same-dims model swaps).
-- **Staleness:** no auto-detection — after any SQLite-side write
+- **Staleness:** no auto-detection — after any research-store write
   (`parse_newsletter --apply`, `derive-relations`, stubs, ...) rebuild via
   `make graph-rebuild` / `POST /api/graph/refresh` /
   `check_cache_consistency` (per-table counts; runs in `make qa`). Rejected
   alternatives: row-count compare (misses renames), generation counter
   (touches every writer).
 - **Centrality stamp (centrality_rebuild_contract, 2026-09-22):** the
-  rebuild is DATA-ONLY (~2–3s at 56k edges) and DROPS the ten
-  `v_centrality_*` tables — a stamp belongs to one edge set, and the
+  rebuild is DATA-ONLY and DROPS the
+  `v_centrality_*` tables (8 live on 2026-12-05) — a stamp belongs to one
+  edge set, and the
   BFS-family stamp (closeness/harmonic/betweenness, all-pairs over 26k
   nodes) costs minutes. Readers fall back to live compute when the
   tables are absent (algorithms `_cached_central_*`). Re-stamp
@@ -403,7 +519,7 @@ worked examples.
   centrality read after a data-only rebuild pays live compute (~3 min
   for the BFS family on the live graph) — that is the documented price
   until the stamp lane runs. Snapshot contract (graph_perf_l1_bfs_scale
-  S4, 2026-09-23): `snapshot-check` treats the ten tables — and the
+  S4, 2026-09-23): `snapshot-check` treats those tables — and the
   stamp's `louvain_modularity` `_build_meta` key — as EPHEMERAL:
   absent on either side is contract-legal, present-on-both must match
   counts. Parquet export prunes stale `v_centrality_*.parquet` so
@@ -476,24 +592,56 @@ worked examples.
 | D16 | igraph pilot RETIRED and deleted (`helpers/graph/igraph_bridge.py` + tests, operator decision 2026-09-13): the alternate-engine seat passes to the HGX hypergraph lane (hypergraph_incidence_hyx S7) — BSD-3, main-venv, `helpers/graph/hyper_communities.py`. | Lane disposition: Leiden superseded by hy-MMSBM overlapping communities; weighted centralities replaced by HGX higher-order lanes (`RW_stationary_state`, `s_betweenness`/`s_closeness` — s-walk semantics over incidence, a recorded semantics change); `maxflow_mincut` and directed weighted shortest-path RETIRED unserved (directed paths stay SQL BFS per D9). Onager keeps every dyadic SQL lane; reviving a dyadic weighted lane needs its own proposal |
 | D17 | GPL-family deps integration-clean; igraph REOPENED as second dyadic engine in the main venv (operator decision 2026-09-26). First-party code relicensed AGPL-3.0-or-later (commit f8ce2bc5, 2026-09-25), voiding D14's pilot-venv split and D16's license axis. Bridge + tests restored verbatim from commit 720e38ff (deleted at acbba048); igraph declared in pyproject. | Lane disposition: Leiden, weighted centralities, weighted shortest path, maxflow/mincut, isomorphism/motifs are SERVED again (dyadic, igraph); HGX keeps the higher-order seat — both seats live. scipy lane stays primary for L1a closeness/harmonic (shipped, exact, zero-dep); igraph digit-identical there adds nothing. D15's consumer-gated wiring discipline stands: prod route promotion (app.py/API/Onager dispatch handover) still needs a real consumer, not wiring ahead of demand. EasyGraph/Graphina verdicts were technical, unaffected |
 | D18 | Switching policy for promotion decisions (operator ruling 2026-09-26, scipy_exact_universe S6): when a newer/cheaper engine makes a previously-impossible surface computable, classify by the OLD surface state before choosing default vs flag. (a) NULL/skipped/UNSERVED + maintenance-class cost (fits stamp/advisory lane) → DEFAULT it into the standing pipeline automatically — flags on nothing are unwired value, and defaulting protects no existing behaviour; no proposal round-trip needed, only record the convention. (b) existing sampled/approx GATE output whose exact version exceeds the gate budget or memory envelope → OPT-IN flag, cost documented beside it (S3 chains doctrine). (c) existing served output with a frozen contract and a different universe → SEPARATE surface, never overwrite (apply-refusal pattern). | Acting on (a) is automatic next time — no operator round-trip. Applied in S6: structure scalars + full-walk WF centralities stamped by default (`v_graph_structure`, `v_centrality_closeness_full/harmonic_full`, stamp wall 2.75 s → 27.5 s); exact chains stays opt-in per (b); full-walk never overwrites the 1,734-row contract per (c). Full table: doc/local/perf/graph_scaling.md §Switching policy |
+| D19 | Research store cut over to DuckDB (2026-11-21): `memory/research.duckdb` is canonical and `memory/research.db` the frozen SQLite rollback anchor (`FINDATA_RESEARCH_ENGINE=sqlite`). Supersedes D2's "SQLite sole writer" and re-reads D1 as DuckDB-canonical with a SQLite anchor. | One engine behind the selector in `helpers/core/db_engine.py`; the graph cache stays a read-side projection. Record: `doc/improvements/archive/database/duckdb_research_swap_execution.md` |
+| D20 | Algorithm engine is routed per lane through the `ROUTING` table (`helpers/graph/scipy_bridge.py`) — closeness / harmonic → scipy, betweenness → the L1b 2-core fold, s-t lanes and personalized PageRank → scipy with the Rust kernel first; Onager stays first choice for the remaining default dyadic metrics, with in-tree igraph / numpy / pure-Python twins as fallback (betweenness flipped 2026-09-23; kernel-first lanes landed 2026-11-14 → 2026-11-25). Recorded here 2026-12-05. | Refines D9's "Onager for ALL algorithms": the routed lanes are exact and cheaper than the fresh Onager path (fresh betweenness ≈40-50 s cold at VIGIL scale) and fail loud instead of falling through. Records: `doc/improvements/archive/graph/rust_bfs_kernels_stats_trails.md`, `rust_simd_cosine_hop_histogram.md`, `graph_kernels_ppr_lane.md` |
+| D21 | Graph analysis runs over the FULL stock universe at corporate scale — every listed company and every corporate entity the store holds. A vault note is supplementary information on an entity, never a scope criterion; no lane's default population may be narrowed by note coverage (operator ruling 2026-12-05). Recorded consequence, not yet executed: nine of the 23 `graph_analytics` keys are below full scale — the six hyper metrics default to the taxonomy families (`sector,theme,industry,sub_sector`), whose 1,234 members are the note-covered companies (1,220 carry a note), and betweenness / closeness / harmonic serve the 1,730-name `graph_analytics_contract` universe (1,182 companies). The eight centrality-universe metrics and `pagerank` already cover 20,662 companies — every company holding a non-ticker, non-index edge. | A note-covered default scope would have removed 96.7% of `same_group` companies (12,762 of 13,202), 95.7% of `supplier_to` and 95.1% of `subsidiary_of` — the group companies and demerger children have no note by nature. Record: `doc/improvements/proposals/graph_reality_refresh_valid_from_durability.md` (S6) |
 
 ## 11. File Layout
 
 ```text
-helpers/graph/   query.py onager.py algorithms.py stats.py embeddings.py
-                 derive_{co_mentions,events,insights,themes}.py
-                 extract_relations.py _edge_writer.py
-tests/           test_graph.py test_graph_disk.py test_onager_capabilities.py
+helpers/graph/   72 modules (2026-12-05), by role —
+  cache + read     query.py csr.py edge_projection.py sector_membership.py
+                   layout.py embeddings.py as_of.py
+  engines          onager.py scipy_bridge.py l1_betweenness.py l1_mst.py
+                   graph_fallbacks.py algorithm_wrappers.py igraph_bridge.py
+  dispatch+report  algorithms.py stats.py analytics.py
+  dyadic producers extract_relations.py _edge_writer.py derive_co_mentions.py
+                   derive_cited_in.py derive_countries.py derive_indices.py
+                   derive_themes.py derive_insights.py derive_cli.py
+                   (RPT + shareholding sync live in helpers/maintenance/)
+  events           derive_events.py derive_event_participants.py
+  hypergraph       hyperedge_types.py hyper_arrow.py incidence_batch.py
+                   derive_hyperedges.py derive_merger_hyperedges.py
+                   derive_org_membership.py hyper_hif.py hyper_dating.py
+                   backfill_hyper_dates.py
+  hyper consumers  hyper_communities.py hyper_hysc.py hyper_centralities.py
+                   hyper_core_periphery.py core_periphery_mle.py
+                   hyper_spectral.py hyper_spectral_cluster.py hyper_trails.py
+                   hyper_motifs.py hyper_predict.py
+  relations+identity  metapath.py derive_relational_insights.py
+                   context_pack.py name_dedup.py person_dedup.py
+                   speaker_resolution.py speaker_census.py
+  analysis+triage  a2_candidates.py co_supply.py bipartite_communities.py
+                   scipy_matching.py semantic_clusters.py
+                   ppr_edge_attribution.py suggest_relations.py
+                   triage_*.py pattern_gate.py
+Rust/graph_kernels/  all-pairs + limited BFS, personalized PageRank, Brandes
+                   fold, hop histograms, FA2 repulsion, motif-null census,
+                   windowed-shingle affinity (PyO3, parity-gated)
+tests/           test_graph*.py test_hyper*.py test_onager_capabilities.py
                  test_integration_graph_algorithms.py test_graph_stats.py
                  test_api_graph*.py
 doc/             graph_design.md (this file)
-memory/          research.db(+wal)  graph.duckdb(+wal, gitignored)
+memory/          research.duckdb (canonical)  research.db (frozen anchor)
+                 graph.duckdb (cache; gitignored)
 snapshots/       parquet/ (git-tracked, restorable)  _schema.*.sql
 db-backup/       *.snapshot.*.zst + *_backup.*.zst  (local scratch, gitignored)
 ```
 
 Make targets: `graph-smoke` `graph-stats` `graph-algos` `graph-rebuild`
-`update-extensions` `recompute-graph` `snapshot` `maint`.
+`update-extensions` `recompute-graph` `recompute-hyper` `stamp-centrality`
+`derive-hyperedges` `derive-relational-insights` `hyper-predict-bank`
+`snapshot` `maint`.
 
 ---
 ### History (compressed)

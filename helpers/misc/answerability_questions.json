@@ -492,9 +492,9 @@
         "sql": "SELECT COUNT(*) AS n FROM sqlite__graph_edges WHERE (source = 'JSW Energy' OR target = 'JSW Energy') AND edge_type = 'same_group'"
       },
       "expected": [
-        "124"
+        "123"
       ],
-      "note": "re-pinned 2026-11-11 after the ruled rpt_attribution replay (proposal archive/graph/rpt_attribution_filer_resolution_and_group_family.md): filer-subject artifacts corrected under entity-relative attribution SQL widened to either-end 2026-11-11: same_group edges are stored lexicographically (min,max), so source-only missed edges where JSW Energy sorts second."
+      "note": "re-pinned 2026-11-11 after the ruled rpt_attribution replay (proposal archive/graph/rpt_attribution_filer_resolution_and_group_family.md): filer-subject artifacts corrected under entity-relative attribution SQL widened to either-end 2026-11-11: same_group edges are stored lexicographically (min,max), so source-only missed edges where JSW Energy sorts second. Re-pinned 124 -> 123 (2026-12-05): S7c typed RPT roles promote same_group pairs to associate_of/promoted_by/controlled_by_kmp, so one JSW pair is no longer same_group (the declared shrink edge-rallis-india-same-group family)."
     },
     {
       "id": "bank-sql-rel-subsidiaries-redington",
@@ -643,9 +643,9 @@
         "sql": "SELECT COUNT(*) AS n FROM sqlite__hidden_connections"
       },
       "expected": [
-        "41324"
+        "37932"
       ],
-      "note": "re-pinned 2026-11-11 after the ruled rpt_attribution replay (proposal archive/graph/rpt_attribution_filer_resolution_and_group_family.md): filer-subject artifacts corrected under entity-relative attribution re-pinned 2026-11-12 after the name-dedup fold (#508-era derived rebuild); re-pinned 2026-11-17 after gate arc re-derivation (the 2026-11-16 name-dedup fold edited hidden_connections directly — it carries no FK — leaving 41,319 vs the derived 41,328); re-pinned 2026-11-29 by operator ruling (session m02022) after the derive-relational-insights refresh closed the 4 stale cohort fingerprints — honest derived-table refresh 41,328 -> 41,324 on the current edge base, snapshot re-exported in the same cycle so live == snapshot == pin"
+      "note": "re-pinned 2026-11-11 after the ruled rpt_attribution replay (proposal archive/graph/rpt_attribution_filer_resolution_and_group_family.md): filer-subject artifacts corrected under entity-relative attribution re-pinned 2026-11-12 after the name-dedup fold (#508-era derived rebuild); re-pinned 2026-11-17 after gate arc re-derivation (the 2026-11-16 name-dedup fold edited hidden_connections directly — it carries no FK — leaving 41,319 vs the derived 41,328); re-pinned 2026-11-29 by operator ruling (session m02022) after the derive-relational-insights refresh closed the 4 stale cohort fingerprints — honest derived-table refresh 41,328 -> 41,324 on the current edge base, snapshot re-exported in the same cycle so live == snapshot == pin; re-pinned 2026-12-05 by operator ruling (\"do the bank repin now\") after a later derive-relational-insights rebuild dropped one row (41,324 -> 41,323, live == snapshot; the drop pre-dates the 2026-12-05 ticker fills, which do not touch hidden_connections); re-pinned 2026-12-05 in the gate arc after the S7c typed-RPT materialisation + R3 re-derive (41,323 -> 37,932: the role-scoped group sets and the promoted associate/promoter/KMP edges rebuilt hidden_connections on the narrower same_group base; live == snapshot == pin)"
     },
     {
       "id": "bank-sql-insight-overlap-20microns",

@@ -454,6 +454,235 @@ class TestSubprocessFailure:
         assert "helpers/graph/algorithms.py" not in invoked_cmds
 
 
+def _is_stamp_cmd(cmd: list[str]) -> bool:
+    return "stamp-centrality" in cmd and any(str(a).endswith("query.py") for a in cmd)
+
+
+def _is_rebuild_cmd(cmd: list[str]) -> bool:
+    return "rebuild" in cmd and any(str(a).endswith("query.py") for a in cmd)
+
+
+def _is_doc_search_cmd(cmd: list[str]) -> bool:
+    return any("rebuild_doc_search.py" in str(a) for a in cmd)
+
+
+@pytest.fixture()
+def offline(monkeypatch):
+    """Hermetic graph store: not quack-served, and the stamp probe answers
+    ``state["probe"]`` (True = missing, False = present, None = unreadable)
+    instead of reading the real cache."""
+    monkeypatch.setattr(maint, "_graph_store_served", lambda: False)
+    state = {"probe": True}
+    monkeypatch.setattr(maint, "_centrality_stamps_missing", lambda path=None: state["probe"])
+    return state
+
+
+# --------------------------------------------------------------------------- #
+# TestExitRestamp — no exit leaves a centrality-less cache behind             #
+# --------------------------------------------------------------------------- #
+class TestExitRestamp:
+    """A data-only rebuild drops v_centrality_*. --full re-stamps once (TIER2
+    step 8) and then rebuilds AGAIN at step 16 with no stamp after it, so an
+    abort inside the seven-step window — or a clean run whose tail rebuild
+    saw an edge/vertex change — left the cache unstamped (2026-12-05: 15 of
+    16 steps, 36 of 45 objects). The exit path re-stamps when, and only when,
+    the run ends with the stamps dropped."""
+
+    def _last_report(self, mode: str = "maint-full") -> str:
+        return maint.REPORT_PATH.read_text().split(f"# make {mode} — maint report")[-1]
+
+    def test_window_helpers_key_on_the_step_name(self):
+        assert maint._opens_stamp_window("graph-rebuild (refresh DuckDB cache)")
+        assert maint._opens_stamp_window(
+            "graph-rebuild-h (refresh DuckDB cache h_edge/h_incidence — D4)"
+        )
+        assert maint._closes_stamp_window(
+            "stamp-centrality (re-stamp v_centrality_* after the rebuild)"
+        )
+        assert not maint._opens_stamp_window(
+            "recompute-graph (refresh analytics in graph_analytics)"
+        )
+        assert not maint._closes_stamp_window("graph-rebuild (refresh DuckDB cache)")
+        assert _is_stamp_cmd(maint._stamp_cmd())  # the recipe's own command
+
+    def test_stamp_probe_reads_the_cache(self, tmp_path):
+        import contextlib
+
+        import duckdb
+
+        bare = tmp_path / "bare.duckdb"
+        with contextlib.closing(duckdb.connect(str(bare))) as con:
+            con.execute("CREATE TABLE v_node (name VARCHAR)")
+        assert maint._centrality_stamps_missing(bare) is True  # what a rebuild leaves
+        stamped = tmp_path / "stamped.duckdb"
+        with contextlib.closing(duckdb.connect(str(stamped))) as con:
+            con.execute("CREATE TABLE v_centrality_degree (name VARCHAR, score DOUBLE)")
+        assert maint._centrality_stamps_missing(stamped) is False
+        # a cache the probe cannot read answers nothing — None, not a verdict
+        assert maint._centrality_stamps_missing(tmp_path / "absent.duckdb") is None
+
+    def test_full_mode_abort_inside_the_window_restamps_on_exit(self, monkeypatch, offline):
+        calls: list[list[str]] = []
+
+        def fake_popen(cmd, *a, **kw):
+            calls.append(cmd)
+            return _FakeProc(1 if _is_doc_search_cmd(cmd) else 0)
+
+        monkeypatch.setattr(maint.subprocess, "Popen", fake_popen)
+        assert maint.main(["--full"]) == 1  # the abort is still an abort
+        assert sum(1 for c in calls if _is_rebuild_cmd(c)) == 1  # only TIER1's rebuild ran
+        stamps = [c for c in calls if _is_stamp_cmd(c)]
+        assert len(stamps) == 1  # TIER1's own stamp is elided in --full
+        assert _is_stamp_cmd(calls[-1]), "the re-stamp is the last thing the run does"
+        text = self._last_report()
+        assert maint._EXIT_STAMP_LABEL in text
+        assert "FAIL (aborted)" in text  # the verdict does not soften
+
+    def test_clean_full_run_restamps_when_the_tail_rebuild_dropped_the_stamps(
+        self, monkeypatch, offline
+    ):
+        calls: list[list[str]] = []
+
+        def fake_popen(cmd, *a, **kw):
+            calls.append(cmd)
+            return _FakeProc(0)
+
+        monkeypatch.setattr(maint.subprocess, "Popen", fake_popen)
+        assert maint.main(["--full"]) == 0
+        # TIER1 + TIER2 step 7 + the TIER2 tail rebuild (step 16)
+        assert sum(1 for c in calls if _is_rebuild_cmd(c)) == 3
+        assert sum(1 for c in calls if _is_stamp_cmd(c)) == 2  # TIER2 step 8 + the exit re-stamp
+        assert _is_stamp_cmd(calls[-1])
+        text = self._last_report()
+        assert maint._EXIT_STAMP_LABEL in text
+        assert "maint PASS" in text
+
+    def test_clean_full_run_skips_the_exit_restamp_when_the_stamps_survived(
+        self, monkeypatch, offline
+    ):
+        # a hyper-only dirty patch keeps the stamps: nothing to redo
+        offline["probe"] = False
+        calls: list[list[str]] = []
+
+        def fake_popen(cmd, *a, **kw):
+            calls.append(cmd)
+            return _FakeProc(0)
+
+        monkeypatch.setattr(maint.subprocess, "Popen", fake_popen)
+        assert maint.main(["--full"]) == 0
+        assert sum(1 for c in calls if _is_stamp_cmd(c)) == 1  # TIER2 step 8 only
+        assert maint._EXIT_STAMP_LABEL not in self._last_report()
+
+    def test_abort_before_the_rebuild_restamps_nothing(self, monkeypatch, offline):
+        calls: list[list[str]] = []
+
+        def fake_popen(cmd, *a, **kw):
+            calls.append(cmd)
+            if _is_convo_step(cmd):
+                return _FakeProc(0)
+            return _FakeProc(1)  # db_maint fails, before any rebuild
+
+        monkeypatch.setattr(maint.subprocess, "Popen", fake_popen)
+        assert maint.main([]) == 1
+        assert not any(_is_stamp_cmd(c) for c in calls)
+
+    def test_plain_mode_abort_after_its_stamp_restamps_nothing(self, monkeypatch, offline):
+        calls: list[list[str]] = []
+
+        def fake_popen(cmd, *a, **kw):
+            calls.append(cmd)
+            if _is_convo_step(cmd):
+                return _FakeProc(0)
+            if any("csr.py" in str(a) for a in cmd):  # the step after TIER1's stamp
+                return _FakeProc(1)
+            return _FakeProc(0)
+
+        monkeypatch.setattr(maint.subprocess, "Popen", fake_popen)
+        assert maint.main([]) == 1
+        assert sum(1 for c in calls if _is_stamp_cmd(c)) == 1  # the recipe's, none extra
+
+    def test_failed_rebuild_opens_no_window(self, monkeypatch, offline):
+        calls: list[list[str]] = []
+
+        def fake_popen(cmd, *a, **kw):
+            calls.append(cmd)
+            if _is_rebuild_cmd(cmd):
+                return _FakeProc(1)  # the swap never happened: nothing was dropped
+            return _FakeProc(0)
+
+        monkeypatch.setattr(maint.subprocess, "Popen", fake_popen)
+        assert maint.main([]) == 1
+        assert not any(_is_stamp_cmd(c) for c in calls)
+
+    def test_unreadable_cache_still_restamps(self, monkeypatch, offline):
+        # the probe can only VETO: a cache held by a writer (2026-12-05: the
+        # quack server restarting) must not silently skip the re-stamp
+        offline["probe"] = None
+        calls: list[list[str]] = []
+
+        def fake_popen(cmd, *a, **kw):
+            calls.append(cmd)
+            return _FakeProc(1 if _is_doc_search_cmd(cmd) else 0)
+
+        monkeypatch.setattr(maint.subprocess, "Popen", fake_popen)
+        assert maint.main(["--full"]) == 1
+        assert sum(1 for c in calls if _is_stamp_cmd(c)) == 1  # the step record decides
+
+    def test_a_failed_recipe_stamp_is_not_retried(self, monkeypatch, offline):
+        calls: list[list[str]] = []
+
+        def fake_popen(cmd, *a, **kw):
+            calls.append(cmd)
+            if _is_stamp_cmd(cmd):
+                return _FakeProc(1)
+            return _FakeProc(0)
+
+        monkeypatch.setattr(maint.subprocess, "Popen", fake_popen)
+        assert maint.main([]) == 1  # plain mode: TIER1's stamp is the failing step
+        assert sum(1 for c in calls if _is_stamp_cmd(c)) == 1  # once, not again on exit
+
+    def test_exit_restamp_is_skipped_not_run_when_the_store_became_served(self, monkeypatch):
+        served = {"on": False}
+        monkeypatch.setattr(maint, "_graph_store_served", lambda: served["on"])
+        calls: list[list[str]] = []
+
+        def fake_popen(cmd, *a, **kw):
+            calls.append(cmd)
+            if _is_doc_search_cmd(cmd):
+                served["on"] = True  # the server comes up mid-run
+                return _FakeProc(1)
+            return _FakeProc(0)
+
+        monkeypatch.setattr(maint.subprocess, "Popen", fake_popen)
+        assert maint.main(["--full"]) == 1
+        assert not any(_is_stamp_cmd(c) for c in calls)  # a served store refuses the swap
+        assert f"{maint._EXIT_STAMP_LABEL} | 0.00 | ⊘ SKIP (served store)" in self._last_report()
+
+    def test_failed_exit_restamp_is_a_reported_failure(self, monkeypatch, offline):
+        def fake_popen(cmd, *a, **kw):
+            if _is_doc_search_cmd(cmd):
+                return _FakeProc(1)
+            if _is_stamp_cmd(cmd):
+                return _FakeProc(1, ["graph.duckdb is served by the quack server\n"])
+            return _FakeProc(0)
+
+        monkeypatch.setattr(maint.subprocess, "Popen", fake_popen)
+        assert maint.main(["--full"]) == 1
+        text = self._last_report()
+        assert f"## {maint._EXIT_STAMP_LABEL} (FAILED)" in text
+        assert "graph.duckdb is served by the quack server" in text
+
+    def test_dry_run_never_probes_nor_restamps(self, monkeypatch):
+        def boom(path=None):
+            raise AssertionError("a dry run must not touch the cache")
+
+        monkeypatch.setattr(maint, "_centrality_stamps_missing", boom)
+        calls: list[list[str]] = []
+        monkeypatch.setattr(maint.subprocess, "Popen", lambda cmd, *a, **kw: calls.append(cmd))
+        assert maint.main(["--full", "--dry-run"]) == 0
+        assert calls == []
+
+
 # --------------------------------------------------------------------------- #
 # TestReport — the qa-style run log (outputs/maint_report.md)                        #
 # --------------------------------------------------------------------------- #

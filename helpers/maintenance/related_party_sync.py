@@ -27,6 +27,7 @@ import re
 import sqlite3
 import sys
 import urllib.request
+from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 
@@ -49,6 +50,7 @@ _NAME_DEDUP_PLAN = Path(__file__).resolve().parents[2] / "findata" / "Misc" / "_
 
 from helpers.core import jsonio  # noqa: E402  (orjson parse cutover; dumps stay stdlib per db_scaling_tuning §6.3 criteria)
 from helpers.core.db_engine import is_duckdb_conn  # noqa: E402
+from helpers.maintenance.date_edges import period_end_date  # noqa: E402  (the one RPT dating rule)
 from helpers.misc.duckdb_lock import connect_with_lock_retry  # noqa: E402  (post-bootstrap)
 from helpers.maintenance.shareholding_sync import (  # noqa: E402  (post-bootstrap)
     _normalize,
@@ -254,6 +256,190 @@ def classify_relationship(text: str | None, rel_group: str | None = None) -> str
     return None
 
 
+# --------------------------------------------------------------------------- #
+# S7 — typed RPT roles (first cut, 2026-12-05 census). DRY-RUN ONLY.
+# --------------------------------------------------------------------------- #
+# classify_relationship above still decides the edge. This names the relation
+# the filing text carries, so ``same_group`` can stop standing for fellow
+# subsidiaries, promoters, associates and common control at once. Nothing
+# mints from it: ``--roles-plan`` prints the mapping for review against the
+# filer sets first.
+
+#: The role vocabulary. Upward: ultimate_parent, parent. Downward:
+#: subsidiary, step_down_subsidiary. Lateral: fellow_subsidiary. Interests
+#: short of control: associate, joint_venture, investor. Named control:
+#: promoter, common_control, group_company (an untyped member). Outside the
+#: group: kmp_controlled_entity, government_controlled, trust, benefit_plan.
+#: Persons, no corporate edge: kmp, kmp_relative. Residual:
+#: related_party_unspecified.
+RPT_ROLES = (
+    "ultimate_parent",
+    "parent",
+    "subsidiary",
+    "step_down_subsidiary",
+    "fellow_subsidiary",
+    "associate",
+    "joint_venture",
+    "promoter",
+    "common_control",
+    "group_company",
+    "kmp_controlled_entity",
+    "government_controlled",
+    "trust",
+    "investor",
+    "benefit_plan",
+    "kmp",
+    "kmp_relative",
+    "related_party_unspecified",
+)
+
+# "subsidiar" misses the filings' own misspellings (census: "subsidary" 199
+# rows, "subsidairies" 183) — the five-class ladder drops them to this day.
+_SUBSIDIARY_MARKERS = ("subsidiar", "subsidary", "subsidair")
+_KMP_ENTITY_MARKERS = (
+    "entities",
+    "enterprise",
+    "companies",
+    "concern",
+    "controlled",
+    "significant influence",
+    "owned",
+    "interested",
+)
+_RELATIVE_MARKERS = ("relative", "close member", "family")
+_BENEFIT_MARKERS = ("benefit plan", "provident", "gratuity", "pension", "superannuation")
+_KMP_GROUPS = ("KMP", "Relatives", "KMP/Dir Controlled")
+_GOVERNMENT_MARKERS = ("government", "govt", "psu", "state-owned")
+_COMMON_CONTROL_MARKERS = (
+    "common control",
+    "joint control",
+    "jointly controlled",
+    "sister concern",
+)
+#: Roles the five-class ladder already names correctly — a row that lands
+#: anywhere else under its class is a MEANING-CHANGING move.
+_ROLES_EXPECTED_FOR_CLASS = {
+    "sub_fwd": ("subsidiary",),
+    "sub_rev": ("parent", "ultimate_parent", "step_down_subsidiary"),
+    "jv_with": ("joint_venture",),
+}
+#: Roles the ladder drops on purpose: a person, or nothing to name.
+_PERSON_ROLES = ("kmp", "kmp_relative", "related_party_unspecified")
+
+
+def classify_role(text: str | None, rel_group: str | None = None) -> str:
+    """Relationship text -> one of :data:`RPT_ROLES` (the S7 first cut).
+
+    The order is the census's lesson. Benefit plans first ("post
+    employment benefit plan" is not personnel). The KMP family then splits
+    three ways: entities the KMP CONTROL are companies, relatives are
+    persons, the rest are officers. The lateral rules run BEFORE the
+    upward ones, because a tail that names the top of the tree
+    ("fellow subsidiaries and subsidiaries of ultimate holding company")
+    is lateral, not a parent — and ``of the company`` is the filer itself.
+    One exception: a step-down text outranks the lateral tail, because
+    "step-down subsidiary of <name>" names a grandchild of <name>, not a
+    co-member of anything.
+    """
+    t = _norm_rel(text)
+    g = rel_group or ""
+    if any(m in t for m in _BENEFIT_MARKERS) or g == "Employee Benefits":
+        return "benefit_plan"
+    if any(m in t for m in _PERSONNEL_MARKERS if m != "promoter of") or g in _KMP_GROUPS:
+        if any(m in t for m in _KMP_ENTITY_MARKERS):
+            return "kmp_controlled_entity"
+        return "kmp_relative" if any(m in t for m in _RELATIVE_MARKERS) else "kmp"
+    if "trust" in t or g == "Trust":
+        return "trust"
+    if any(m in t for m in _GOVERNMENT_MARKERS) or g == "Govt/PSU":
+        return "government_controlled"
+    if "promoter" in t:
+        return "promoter"
+    if any(m in t for m in _COMMON_CONTROL_MARKERS):
+        return "common_control"
+    if "joint venture" in t:
+        return "joint_venture"
+    if "associat" in t or "significant influence" in t:
+        return "associate"
+    is_sub = any(m in t for m in _SUBSIDIARY_MARKERS)
+    # step-down outranks the lateral tail: "step-down subsidiary of <name>"
+    # names a grandchild of <name> (the A-prime polarity), never a co-member
+    if any(m in t for m in _POLARITY_REV):
+        return "step_down_subsidiary"
+    if "fellow" in t or (is_sub and " of " in t and "of the company" not in t):
+        return "fellow_subsidiary"
+    if "ultimate holding compan" in t or "ultimate parent" in t:
+        return "ultimate_parent"
+    if "holding compan" in t or "parent compan" in t or t in ("parent", "holding"):
+        return "parent"
+    if is_sub or "wholly owned" in t or "wholly-owned" in t:
+        return "subsidiary"
+    if "group compan" in t or "group entit" in t:
+        return "group_company"
+    if "investor" in t or "shareholder" in t or g == "Investor":
+        return "investor"
+    return "related_party_unspecified"
+
+
+def roles_plan(con) -> dict:
+    """Census of :func:`classify_role` over ``rpt_transactions`` (read-only).
+
+    Returns ``total`` source rows, ``roles`` -> rows / distinct filers /
+    distinct texts, ``moves`` -> {(five-class outcome, role): rows} for the
+    MEANING-CHANGING moves only, and ``examples`` -> role -> folded texts
+    with their row counts, the review list.
+    """
+    by_role: Counter = Counter()
+    filers: dict[str, set] = defaultdict(set)
+    texts: dict[str, Counter] = defaultdict(Counter)
+    moves: Counter = Counter()
+    total = 0
+    for rel, grp, sym, n in con.execute(
+        "SELECT relationship, rel_group, symbol, COUNT(*) FROM rpt_transactions GROUP BY 1, 2, 3"
+    ).fetchall():
+        total += n
+        role = classify_role(rel, grp)
+        by_role[role] += n
+        filers[role].add(sym)
+        texts[role][rel] += n
+        edge_class = classify_relationship(rel, grp) or "None"
+        expected = _ROLES_EXPECTED_FOR_CLASS.get(edge_class)
+        if edge_class == "None":
+            changed = role not in _PERSON_ROLES
+        elif edge_class == "same_group":
+            changed = role != "fellow_subsidiary"
+        else:
+            changed = expected is not None and role not in expected
+        if changed:
+            moves[(edge_class, role)] += n
+    return {
+        "total": total,
+        "roles": {
+            r: {"rows": by_role[r], "filers": len(filers[r]), "texts": len(texts[r])}
+            for r, _s in sorted(by_role.items(), key=lambda kv: (-kv[1], kv[0]))
+        },
+        "moves": dict(sorted(moves.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "examples": {r: texts[r].most_common() for r in by_role},
+    }
+
+
+def _print_roles_plan(plan: dict, examples: int = 6) -> None:
+    total = plan["total"]
+    print(f"typed-role plan over rpt_transactions: {total:,} rows (dry-run — nothing is minted)")
+    print(f"  {'role':28} {'rows':>8} {'share':>6} {'filers':>7} {'texts':>6}")
+    for role, s in plan["roles"].items():
+        print(
+            f"  {role:28} {s['rows']:8,} {s['rows'] / total:6.1%} {s['filers']:7,} {s['texts']:6}"
+        )
+    print("\nmeaning-changing moves (today's five-class outcome -> role), rows:")
+    for (edge_class, role), n in plan["moves"].items():
+        print(f"  {edge_class:11} -> {role:26} {n:8,}")
+    for role, ex in plan["examples"].items():
+        print(f"\n[{role}] top texts:")
+        for rel, n in ex[:examples]:
+            print(f"  {n:7,}  {rel}")
+
+
 # Canonical SQL form of classify_relationship's guarded ladder (R6a/C1),
 # evaluated over ``r`` = regexp_replace(lower(relationship), '\\s+', ' ',
 # 'g') — see _PAIRS_SQL for the embedding. Kept as the reference block;
@@ -434,7 +620,10 @@ def build_pairs(con: duckdb.DuckDBPyConnection) -> list[dict]:
     rows = con.execute(_PAIRS_SQL).fetchall()
     out = []
     for sym, ent, cname, cp, rel, grp, ttype, amt, pend, url, cls in rows:
-        if cls is None:
+        role = classify_role(rel, grp)
+        # S7c: KMP-controlled entities are not a group relation (the five-class
+        # ladder drops them) but they are minted as `controlled_by_kmp`.
+        if cls is None and role != "kmp_controlled_entity":
             continue
         clean = _clean_counterparty(cp)
         if clean is None:
@@ -448,6 +637,7 @@ def build_pairs(con: duckdb.DuckDBPyConnection) -> list[dict]:
                 "counter": clean,
                 "relationship": rel,
                 "rel_group": grp,
+                "rpt_role": role,
                 "txn_type": ttype,
                 "amount": amt,
                 "period_end": pend,
@@ -566,6 +756,20 @@ def _resolve_party(  # the shared disclosed-party resolution ladder  # noqa: C90
                     new_entities_lk[_loose_key(raw)] = ck
                 hit = display
     return hit
+
+
+def _valid_from(props: object) -> str | None:
+    """``properties.period_end`` ('31-MAR-2026') -> ISO ``valid_from``.
+
+    The loader stamps the filing period on every RPT edge it mints, so a
+    replay re-mints DATED rows. 2026-11-11 lesson: the entity-subject
+    replay re-created 61,631 VIGIL rows with no validity window and silently
+    wiped the graph_alpha_lane dating (same_group 10,299 / supplier_to
+    16,007 / subsidiary_of 7,325 dated -> 0 / 7 / 35). The rule itself —
+    one period, or the later of a two-way row's two — lives in the dating
+    lane (``date_edges.period_end_date``), never a second copy here.
+    """
+    return period_end_date(props)
 
 
 def _period_sort(period: str | None) -> tuple[int, int, int]:
@@ -755,7 +959,20 @@ def apply_pairs(  # noqa: C901  # the filer/subject/counter/edge-class resolutio
         if cls == "same_group" and (subject in noncompany or cp_ent in noncompany):
             n_noncompany_dropped += 1
             continue  # institutional investor — portfolio holding, not group membership
-        if cls == "sub_fwd":
+        # S7c: roles with a meaning of their own become first-class edge
+        # types instead of riding `same_group` (or being dropped). The
+        # direction convention follows each type's name, like subsidiary_of
+        # (child -> parent): associate_of src IS the associate of dst;
+        # promoted_by src IS promoted by dst; controlled_by_kmp src IS
+        # controlled by a KMP/relative of dst.
+        role = p.get("rpt_role") or classify_role(p["relationship"], p["rel_group"])
+        if cls == "same_group" and role == "associate":
+            src, dst, etype, symm = cp_ent, subject, "associate_of", 0
+        elif cls == "same_group" and role == "promoter":
+            src, dst, etype, symm = subject, cp_ent, "promoted_by", 0
+        elif cls is None and role == "kmp_controlled_entity":
+            src, dst, etype, symm = cp_ent, subject, "controlled_by_kmp", 0
+        elif cls == "sub_fwd":
             src, dst, etype, symm = cp_ent, subject, "subsidiary_of", 0
         elif cls == "sub_rev":
             src, dst, etype, symm = subject, cp_ent, "subsidiary_of", 0
@@ -781,6 +998,7 @@ def apply_pairs(  # noqa: C901  # the filer/subject/counter/edge-class resolutio
                     {
                         "relationship": p["relationship"],
                         "rel_group": p["rel_group"],
+                        "rpt_role": classify_role(p["relationship"], p["rel_group"]),
                         "txn_type": p["txn_type"],
                         "amount_during_period": p["amount"],
                         "period_end": p["period_end"],
@@ -907,12 +1125,14 @@ def apply_pairs(  # noqa: C901  # the filer/subject/counter/edge-class resolutio
                 if is_duckdb_conn(conn):
                     cur = conn.execute(
                         "INSERT INTO graph_edges (source, target, edge_type, weight, "
-                        'properties, source_ref, "symmetric", source_tier) '
+                        'properties, source_ref, "symmetric", source_tier, valid_from) '
                         "SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), "
                         "unnest(?::VARCHAR[]), 1.0, unnest(?::VARCHAR[]), "
-                        "unnest(?::VARCHAR[]), unnest(?::BIGINT[]), 'external' "
+                        "unnest(?::VARCHAR[]), unnest(?::BIGINT[]), 'external', "
+                        "unnest(?::VARCHAR[])::DATE "
                         "ON CONFLICT(source, target, edge_type) DO UPDATE SET "
-                        "properties=excluded.properties, source_ref=excluded.source_ref",
+                        "properties=excluded.properties, source_ref=excluded.source_ref, "
+                        "valid_from=COALESCE(graph_edges.valid_from, excluded.valid_from)",
                         (
                             [e["src"] for e in edges],
                             [e["dst"] for e in edges],
@@ -920,6 +1140,7 @@ def apply_pairs(  # noqa: C901  # the filer/subject/counter/edge-class resolutio
                             [e["props"] for e in edges],
                             [e["source_ref"] for e in edges],
                             [1 if e["symm"] else 0 for e in edges],
+                            [_valid_from(e["props"]) for e in edges],
                         ),
                     )
                     n_written += cur.rowcount
@@ -927,10 +1148,11 @@ def apply_pairs(  # noqa: C901  # the filer/subject/counter/edge-class resolutio
                     for e in edges:
                         cur = conn.execute(
                             "INSERT INTO graph_edges (source, target, edge_type, weight, "
-                            "properties, source_ref, symmetric, source_tier) "
-                            "VALUES (?, ?, ?, 1.0, ?, ?, ?, 'external') "
+                            "properties, source_ref, symmetric, source_tier, valid_from) "
+                            "VALUES (?, ?, ?, 1.0, ?, ?, ?, 'external', ?) "
                             "ON CONFLICT(source, target, edge_type) DO UPDATE SET "
-                            "properties=excluded.properties, source_ref=excluded.source_ref",
+                            "properties=excluded.properties, source_ref=excluded.source_ref, "
+                            "valid_from=COALESCE(graph_edges.valid_from, excluded.valid_from)",
                             (
                                 e["src"],
                                 e["dst"],
@@ -938,6 +1160,7 @@ def apply_pairs(  # noqa: C901  # the filer/subject/counter/edge-class resolutio
                                 e["props"],
                                 e["source_ref"],
                                 e["symm"],
+                                _valid_from(e["props"]),
                             ),
                         )
                         n_written += cur.rowcount
@@ -983,6 +1206,11 @@ _BUY_TYPES = ("Purchase of goods or services", "Purchase of fixed assets")
 _SUPPLY_TYPES_SQL = ", ".join("'" + x + "'" for x in _SALE_TYPES + _BUY_TYPES)
 
 
+#: The period of a pair is its LATEST filing period, so every period
+#: aggregate is arg_max over the parsed ISO column. ``MAX(period_end_date)``
+#: sorts the 'DD-MON-YYYY' strings lexicographically — '31-DEC-2025' beat
+#: '30-JUN-2026' for 1,771 of 19,661 live pairs (2026-12-05 census), dating
+#: them to a real but stale period and skewing the same-period two-way test.
 _SUPPLY_SQL = """
     SELECT symbol, counter_party,
            MAX(CASE WHEN transaction_type IN ('Sale of goods or services',
@@ -991,13 +1219,15 @@ _SUPPLY_SQL = """
            MAX(CASE WHEN transaction_type IN ('Purchase of goods or services',
                                               'Purchase of fixed assets')
                     THEN TRY_CAST(amount_during_period AS DOUBLE) END) AS buy_amt,
-           MAX(period_end_date) AS period_end,
-           MAX(CASE WHEN transaction_type IN ('Sale of goods or services',
-                                              'Sale of fixed assets')
-                    THEN period_end_date END) AS sale_period,
-           MAX(CASE WHEN transaction_type IN ('Purchase of goods or services',
-                                              'Purchase of fixed assets')
-                    THEN period_end_date END) AS buy_period,
+           arg_max(period_end_date, period_end_date_parsed) AS period_end,
+           arg_max(period_end_date,
+                   CASE WHEN transaction_type IN ('Sale of goods or services',
+                                                  'Sale of fixed assets')
+                        THEN period_end_date_parsed END) AS sale_period,
+           arg_max(period_end_date,
+                   CASE WHEN transaction_type IN ('Purchase of goods or services',
+                                                  'Purchase of fixed assets')
+                        THEN period_end_date_parsed END) AS buy_period,
            any_value(xbrl_url) AS xbrl_url,
            any_value(relationship) AS relationship
     FROM rpt_transactions
@@ -1087,6 +1317,7 @@ def apply_supply_pairs(  # noqa: C901
                 "period_end": p["period_end"],
                 "xbrl_url": p["xbrl_url"],
                 "relationship": p["relationship"],
+                "rpt_role": classify_role(p["relationship"]),
                 "counter_display": p["counter_display"],
             },
             sort_keys=True,
@@ -1111,6 +1342,7 @@ def apply_supply_pairs(  # noqa: C901
                         "two_way": "cross-period",
                         "xbrl_url": p["xbrl_url"],
                         "relationship": p["relationship"],
+                        "rpt_role": classify_role(p["relationship"]),
                         "counter_display": p["counter_display"],
                     },
                     sort_keys=True,
@@ -1127,11 +1359,12 @@ def apply_supply_pairs(  # noqa: C901
             for src, dst, props, ref in edges:
                 cur = conn.execute(
                     "INSERT INTO graph_edges (source, target, edge_type, weight, "
-                    "properties, source_ref, symmetric, source_tier) "
-                    "VALUES (?, ?, 'supplier_to', 1.0, ?, ?, 0, 'external') "
+                    "properties, source_ref, symmetric, source_tier, valid_from) "
+                    "VALUES (?, ?, 'supplier_to', 1.0, ?, ?, 0, 'external', ?) "
                     "ON CONFLICT(source, target, edge_type) DO UPDATE SET "
-                    "properties=excluded.properties, source_ref=excluded.source_ref",
-                    (src, dst, props, ref),
+                    "properties=excluded.properties, source_ref=excluded.source_ref, "
+                    "valid_from=COALESCE(graph_edges.valid_from, excluded.valid_from)",
+                    (src, dst, props, ref, _valid_from(props)),
                 )
                 n_written += cur.rowcount
     return len(edges), n_written, n_cross
@@ -1535,11 +1768,12 @@ def cure_subsidiary_backfill(conn: sqlite3.Connection, *, apply: bool = False) -
             for src, dst, etype, props, ref in reclass:
                 conn.execute(
                     "INSERT INTO graph_edges (source, target, edge_type, weight, "
-                    "properties, source_ref, symmetric, source_tier) "
-                    "VALUES (?, ?, ?, 1.0, ?, ?, 1, 'external') "
+                    "properties, source_ref, symmetric, source_tier, valid_from) "
+                    "VALUES (?, ?, ?, 1.0, ?, ?, 1, 'external', ?) "
                     "ON CONFLICT(source, target, edge_type) DO UPDATE SET "
-                    "properties=excluded.properties, source_ref=excluded.source_ref",
-                    (src, dst, etype, props, ref),
+                    "properties=excluded.properties, source_ref=excluded.source_ref, "
+                    "valid_from=COALESCE(graph_edges.valid_from, excluded.valid_from)",
+                    (src, dst, etype, props, ref, _valid_from(props)),
                 )
             conn.executemany(
                 "DELETE FROM graph_edges WHERE id = ?",
@@ -1551,6 +1785,39 @@ def cure_subsidiary_backfill(conn: sqlite3.Connection, *, apply: bool = False) -
 # --------------------------------------------------------------------------- #
 # CLI
 # --------------------------------------------------------------------------- #
+def backfill_rpt_roles(conn: sqlite3.Connection, *, apply: bool = False) -> dict:
+    """S7a: stamp ``properties.rpt_role`` on RPT edges minted before the
+    role existed. Reads only the stored ``relationship`` / ``rel_group``
+    (the same inputs the mint uses), so a rerun is a no-op once every row
+    carries the key. Returns ``{"rows", "changed", "roles"}``."""
+    rows = conn.execute(
+        "SELECT id, properties FROM graph_edges "
+        "WHERE source_ref LIKE 'vigil:rpt:%' "
+        "AND edge_type IN ('same_group', 'subsidiary_of', 'jv_with', 'supplier_to') "
+        "AND properties IS NOT NULL"
+    ).fetchall()
+    changed: list[tuple[int, str]] = []
+    roles: Counter = Counter()
+    for eid, raw in rows:
+        try:
+            props = json.loads(raw)
+        except TypeError, ValueError:
+            continue
+        if not isinstance(props, dict) or "rpt_role" in props:
+            continue
+        role = classify_role(props.get("relationship"), props.get("rel_group"))
+        props["rpt_role"] = role
+        roles[role] += 1
+        changed.append((eid, json.dumps(props, sort_keys=True)))
+    if apply and changed:
+        with conn:
+            conn.executemany(
+                "UPDATE graph_edges SET properties = ? WHERE id = ?",
+                [(props, eid) for eid, props in changed],
+            )
+    return {"rows": len(rows), "changed": len(changed), "roles": dict(roles)}
+
+
 def main(argv: list[str] | None = None) -> int:  # noqa: C901  # pass-per-flag CLI
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--download", action="store_true", help="bulk download + load the RPT table")
@@ -1584,7 +1851,45 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901  # pass-per-flag C
         "the guarded ladder (dry-run; --apply writes; then graph-rebuild chain)",
     )
     ap.add_argument("--max-new-entities", type=int, default=60000)
+    ap.add_argument(
+        "--roles-plan",
+        action="store_true",
+        help="S7: print the typed-role plan over rpt_transactions (read-only) and exit",
+    )
+    ap.add_argument(
+        "--roles-examples", type=int, default=6, help="texts listed per role in --roles-plan"
+    )
+    ap.add_argument(
+        "--roles-backfill",
+        action="store_true",
+        help="S7a: stamp properties.rpt_role on RPT edges minted before the role existed "
+        "(dry-run; --apply writes)",
+    )
     args = ap.parse_args(argv)
+
+    if args.roles_backfill:
+        from helpers.core.db import connect as sqlite_connect, DEFAULT_DB_PATH  # noqa: PLC0415
+
+        conn = sqlite_connect(DEFAULT_DB_PATH)
+        try:
+            plan = backfill_rpt_roles(conn, apply=args.apply)
+        finally:
+            conn.close()
+        for role, n in sorted(plan["roles"].items(), key=lambda kv: (-kv[1], kv[0])):
+            print(f"  {role:28s} {n:>7,}")
+        print(
+            f"roles backfill: {plan['changed']:,} of {plan['rows']:,} RPT edges "
+            + ("APPLIED" if args.apply else "dry-run — no writes (--apply to write)")
+        )
+        return 0
+
+    if args.roles_plan:
+        src = duckdb.connect(str(SOURCES_DB), read_only=True, **memory_cap_config())
+        try:
+            _print_roles_plan(roles_plan(src), examples=args.roles_examples)
+        finally:
+            src.close()
+        return 0
 
     if args.cure_subsidiary:
         from helpers.core.db import connect as sqlite_connect, DEFAULT_DB_PATH  # noqa: PLC0415
@@ -1658,7 +1963,20 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901  # pass-per-flag C
         # fully derived from rpt_transactions — purge the previous run's
         # edges before re-applying so re-keyed pairs cannot survive as
         # stale edges (the write path is upsert-only).
-        ptypes = ["subsidiary_of", "same_group", "jv_with"] if args.group else []
+        ptypes = (
+            [
+                "subsidiary_of",
+                "same_group",
+                "jv_with",
+                # S7c typed roles: derived from the same pairs, so a re-run
+                # must purge them too or a re-promoted pair leaves a stale row.
+                "associate_of",
+                "promoted_by",
+                "controlled_by_kmp",
+            ]
+            if args.group
+            else []
+        )
         if args.supply_chain:
             ptypes.append("supplier_to")
         pcounts = purge_rpt_edges(conn, ptypes, dry_run=not args.apply)

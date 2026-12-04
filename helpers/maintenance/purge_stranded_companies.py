@@ -48,6 +48,10 @@ _ORPHAN_PREDICATE = """
             OR EXISTS (SELECT 1 FROM relations r WHERE r.target = e.name)
         )
     )
+    AND NOT (
+        e.file_path IS NULL AND e.ticker IS NULL AND
+        EXISTS (SELECT 1 FROM hyper_incidences hi WHERE hi.entity_name = e.name)
+    )
 """  # relation-homed = two equality EXISTS, same split as check_orphan_companies:
 # DuckDB cannot decorrelate `EXISTS (... source = e.name OR target = e.name)`
 # (9.6 s per query on the live store, 2026-11-28); the split form binds in ~40 ms.
@@ -61,6 +65,8 @@ _OTHER_REFS = """
     + (SELECT COUNT(*) FROM relations WHERE source = e.name OR target = e.name)
     + (SELECT COUNT(*) FROM event_participants WHERE participant = e.name)
     + (SELECT COUNT(*) FROM entity_tags WHERE entity_name = e.name)
+    + (SELECT COUNT(*) FROM graph_analytics WHERE entity_name = e.name)
+    + (SELECT COUNT(*) FROM graph_analytics_contract WHERE entity_name = e.name)
     + (SELECT COUNT(*) FROM ppr_results WHERE entity = e.name)
 """
 

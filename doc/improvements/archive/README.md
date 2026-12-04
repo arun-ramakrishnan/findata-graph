@@ -130,6 +130,10 @@ commit, referenced by nothing). Entry numbers point at
 
 ## graph/ — Graph layer — algorithms, DuckPGQ retirement, Onager, knowledge-model design
 
+- [`graph_reality_refresh_valid_from_durability.md`](graph/graph_reality_refresh_valid_from_durability.md) — Graph reality refresh: live census + design-doc refresh, `loop_members` on the live store, SCC loop truth, durable RPT edge dating, typed RPT roles (S7a/b/c: `rpt_role` stamp/backfill, group scoping, `associate_of`/`promoted_by`/`controlled_by_kmp`, schema v19), D21 full-universe ruling, two-way supplier dating, hyper freshness, maint exit re-stamp, scaling-gate register; S9 remains owed as its own arc (typed DATE columns, full-universe metric extension) — completed.md #607
+
+- [`hyper_cli_gate_adoption.md`](graph/hyper_cli_gate_adoption.md) — Hyper lanes from the CLI and gate runs: `set_view(min_k)` + `--min-k` on every hyper lane (HIF SQL keep-set), `make hyper-check` freshness pin, `hyper-spectral-check` + `hyper-core-periphery-check` gate pins, `company_query` core-periphery/shared-hyperedge sections; S6 edge dating delivered by `hyper_edge_dating` (#599) — completed.md #606
+
 - [`rust_kernel_trials_motif_null_and_shingles.md`](graph/rust_kernel_trials_motif_null_and_shingles.md) —
   Rust abi3 entrants for the motif configuration-null census and windowed-shingle
   affinity (Rust default, Mojo automatic backup, Python oracle last; exact parity
@@ -792,7 +796,11 @@ commit, referenced by nothing). Entry numbers point at
 
 ## data/ — Certified data-question surfaces over the store
 
+- [`company_ticker_exchange_normalisation.md`](data/company_ticker_exchange_normalisation.md) — Normalise the company ticker and exchange layer: NSE-preferred `.NS` note tickers with ISIN backfill, `listed_in` → exchange (22 exchange entities; 930 legacy country rows retyped `home_country`), empty/duplicate-ticker hygiene, 16 duplicate-identity folds, NSE SME master wiring, index refresh — completed.md #604
+
 - [`hyper_sql_macros.md`](data/hyper_sql_macros.md) — Certified SQL macros for the hyper layer: `co_members`, `shared_hyperedges`, `hyperedge_profile`, `metric_lookup` (ranks on the JSON `value` numerically, returns `computed_at`), `hyper_neighbors` (SQL twin of `/api/graph/hyper/neighbors`); registry 10→15, term catalog rows, 17 tests incl. SQL-vs-route agreement, no bank rows (needs operator sign-off) — completed.md #601
+
+- [`company_ticker_exchange_residue.md`](data/company_ticker_exchange_residue.md) — Company ticker/exchange residue: US venue edges for plain tickers from the exchange master (266 edges; 86 master-less symbols stay in the worklist), `.W/.U/.R` instrument series resolve to their base symbol's venue (10/10), `-SM.NS` index constituents match with a Luhn ISIN guard (11 dummy rows deleted, 17 `listed_on_index`), note-vs-entity ticker sync pinned by an error-level integrity check (3 notes rewritten) — completed.md #605
 
 ## okf/ — OKF v0.2 — provenance vocabulary, activation, sources maintenance, read-side
 

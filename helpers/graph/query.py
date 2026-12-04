@@ -223,7 +223,8 @@ def _with_generation_cache(fn):
 # longer declared — pattern queries are plain SQL JOINs over the e_* tables.
 # The bump forces every existing .duckdb cache cold so no stale fin_graph /
 # __duckpgq_internal catalog entries survive.
-_SCHEMA_VERSION = "18"  # 18: country layer C1 rework — e_home_country (company -> country)
+_SCHEMA_VERSION = "19"  # 19: S7c typed RPT roles (e_associate/e_promoted/e_kmp_controlled)
+# 18: country layer C1 rework — e_home_country (company -> country)
 # 17: persistent centrality cache — v_centrality_* tables
 # 16: index-membership fill — v_index / e_listed_on_index
 # 15: h_edge/h_incidence materialised (D4)
@@ -314,6 +315,36 @@ EDGE_REGISTRY: dict[str, dict[str, str]] = {
         "src_kind": "company",
         "dst_kind": "company",
         "label": "SameGroup",
+    },
+    # S7c (graph_reality_refresh_valid_from_durability): typed RPT roles
+    # promoted out of same_group/dropped. Directed by name, like
+    # subsidiary_of: associate_of src IS the associate of dst; promoted_by
+    # src IS promoted by dst; controlled_by_kmp src IS controlled by a
+    # KMP/relative of dst. Endpoint kinds stay open (RPT counterparties can
+    # be institutions or persons, and the projection must not lose rows).
+    "associate_of": {
+        "table": "e_associate",
+        "src": "associate_name",
+        "dst": "company_name",
+        "src_kinds": "company,institution,person",
+        "dst_kinds": "company,institution,person",
+        "label": "AssociateOf",
+    },
+    "promoted_by": {
+        "table": "e_promoted",
+        "src": "company_name",
+        "dst": "promoter_name",
+        "src_kinds": "company,institution,person",
+        "dst_kinds": "company,institution,person",
+        "label": "PromotedBy",
+    },
+    "controlled_by_kmp": {
+        "table": "e_kmp_controlled",
+        "src": "controlled_name",
+        "dst": "company_name",
+        "src_kinds": "company,institution,person",
+        "dst_kinds": "company,institution,person",
+        "label": "ControlledByKmp",
     },
     "supplier_to": {
         "table": "e_supplier",
@@ -1224,6 +1255,7 @@ _EXTRA_MATERIALIZED = (
     "v_edition",
     "v_institution",
     "v_country",
+    "v_exchange",
     "v_index",
     "v_embeddings",
     "v_note_embeddings",
@@ -1569,6 +1601,7 @@ def _patch_vertices(con: duckdb.DuckDBPyConnection) -> None:
         "v_edition",
         "v_institution",
         "v_country",
+        "v_exchange",
         "v_index",
     ):
         con.execute(f"DROP TABLE IF EXISTS {t}")

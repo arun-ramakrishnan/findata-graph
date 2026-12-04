@@ -618,7 +618,9 @@ def fetch_nse() -> list[Row]:
             binary=True,
         )
     except Exception as exc:  # noqa: BLE001 - surface the lane failure
-        raise RuntimeError("NSE SME master unavailable — refusing to fold NSE without sme rows") from exc
+        raise RuntimeError(
+            "NSE SME master unavailable — refusing to fold NSE without sme rows"
+        ) from exc
     stext = sb.decode("utf-8-sig", "replace") if isinstance(sb, bytes) else sb
     sme = [r for r in _parse(stext) if r["segment"] == "sme"]
     if not sme:
@@ -951,7 +953,7 @@ INSTRUMENT_SERIES = frozenset({"RE", "WQ", "PP", "IV", "RR"})
 def is_instrument_series(symbol: str) -> bool:
     """True for ``<SYMBOL>-<series>`` rows whose series is an instrument."""
     head, sep, tail = symbol.rpartition("-")
-    return bool(head) and sep and tail.upper() in INSTRUMENT_SERIES
+    return bool(head) and bool(sep) and tail.upper() in INSTRUMENT_SERIES
 
 
 def seed_stubs(
@@ -1129,11 +1131,11 @@ def _apply_staged(lane: str, run_date: str, apply: bool, sink: dict[str, list[Ro
     print(f"[{lane}] applied={len(rows)} new={len(new)} gone={len(gone)}", flush=True)
 
 
-def _writer(inbox: Queue, expected: int, run_date: str, apply: bool) -> dict[str, list[Row]]:
+def _writer(inbox: Queue, expected: int, run_date: str, apply: bool) -> dict[str, list]:
     """The designated writer: consumes ``expected`` hand-offs (a lane name,
     or an exception from a fetch worker) and applies each the moment it
     arrives. Returns the (new, gone, errors) sink."""
-    sink: dict[str, list[Row]] = {"new": [], "gone": [], "errors": []}
+    sink: dict[str, list] = {"new": [], "gone": [], "errors": []}
     for _ in range(expected):
         item = inbox.get()
         if isinstance(item, BaseException):
@@ -1203,7 +1205,7 @@ def main() -> int:  # noqa: C901  # arg-dispatch main (flag-per-lane CLI; exit c
 
     lanes = args.lanes or sorted(LANES)
     run_date = time.strftime("%Y-%m-%d")
-    sink: dict[str, list[Row]] = {"new": [], "gone": [], "errors": []}
+    sink: dict[str, list] = {"new": [], "gone": [], "errors": []}
     seeded: list[tuple[str, str]] = []
 
     # --------------------------------------------------------------- #
@@ -1262,7 +1264,8 @@ def main() -> int:  # noqa: C901  # arg-dispatch main (flag-per-lane CLI; exit c
             print(f"[FETCH-ONLY] staged {n_staged} lanes -> {FETCH_SCRATCH}")
             return 0
         if sink["errors"]:
-            raise sink["errors"][0]
+            err = sink["errors"][0]
+            raise err if isinstance(err, BaseException) else RuntimeError(str(err))
         all_new, all_gone = sink["new"], sink["gone"]
 
     if args.apply and not args.no_seed:

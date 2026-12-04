@@ -610,17 +610,36 @@ class TestRPTDisclosureSets:
         )
         c.commit()
         groups, roles, counts = dh.collect_rpt_disclosure_sets(c)
-        # filer-keyed: ONE set, both endpoints are members
+        # filer-keyed: ONE set; S7b scopes it by dominant typed role. Alpha
+        # and Beta tie fellow-vs-associate 1-1 -> lexicographic 'associate',
+        # which is significant influence, not common control -> dropped.
         assert set(groups) == {"vigil:rpt:TCS"}
-        assert groups["vigil:rpt:TCS"] == {"Alpha", "Beta", "Gamma", "Delta"}
+        assert groups["vigil:rpt:TCS"] == {"Gamma", "Delta"}
         # dominant folded class: fellow subsidiary 3 dyads vs associate 2
         assert roles[("vigil:rpt:TCS", "Delta")] == "fellow subsidiary"
         assert roles[("vigil:rpt:TCS", "Gamma")] == "fellow subsidiary"
-        # 1-1 vote tie -> deterministic lexicographic winner
-        assert roles[("vigil:rpt:TCS", "Alpha")] == "associate"
-        assert roles[("vigil:rpt:TCS", "Beta")] == "associate"
+        assert ("vigil:rpt:TCS", "Alpha") not in roles
+        assert ("vigil:rpt:TCS", "Beta") not in roles
         # fold provenance recorded: 4 raw (filer, class) spellings -> 2 folded
-        assert counts == {"pre_fold_sets": 4, "post_fold_sets": 2}
+        assert counts["pre_fold_sets"] == 4
+        assert counts["post_fold_sets"] == 2
+        assert counts["members_dropped_by_role"] == 2
+        assert counts["sets_dropped_by_role"] == 0
+
+    def test_set_of_only_non_group_roles_is_dropped(self, conn):
+        conn.executemany(
+            "INSERT INTO graph_edges (source, target, edge_type, properties, source_ref) "
+            "VALUES (?, ?, 'same_group', ?, 'vigil:rpt:IPCA')",
+            [
+                ("Eps", "Alpha", json.dumps({"relationship": "Associate company"})),
+                ("Beta", "Gamma", json.dumps({"relationship": "Trust"})),
+            ],
+        )
+        conn.commit()
+        groups, roles, counts = dh.collect_rpt_disclosure_sets(conn)
+        assert "vigil:rpt:IPCA" not in groups
+        assert counts["sets_dropped_by_role"] == 1
+        assert counts["members_dropped_by_role"] == 4
 
     def test_curated_group_sets_coexist(self, conn):
         # the fixture's $.group dyad (M Group) is untouched; the base
@@ -1731,3 +1750,43 @@ class TestEditionTitleVariantFold:
             "Anchor and Ambitions",
             "<edition title>",
         }
+
+
+class TestCounterpartyTierCollision:
+    """Regression (2026-12-05 maint abort): two entities sharing a tier made
+    the apply-time scalar subquery return multiple rows — DuckDB 2.x errors
+    on that instead of picking a random row. Resolution now happens in
+    Python, deterministically, and the apply writes the exact name."""
+
+    def test_case_variant_collision_resolves_deterministically(self, conn):
+        c = TestCounterpartyResolution._events_conn(conn)
+        c.execute("INSERT INTO entities (name, entity_type) VALUES ('BETA', 'company')")
+        c.commit()
+        # 'beta' matches both 'Beta' (exact tier misses, NOCASE tier) and
+        # 'BETA' — one deterministic row must win, no error
+        n_ok, n_bad, names = dh.resolve_counterparties(c, dry_run=False)
+        assert (n_ok, n_bad) == (1, 1) and names == ["Ghost CP Co"]
+        row = c.execute("SELECT counterparty_entity FROM events WHERE entity = 'Alpha'").fetchone()
+        assert row[0] in ("Beta", "BETA")  # whichever tier pick, it is ONE stored name
+
+    def test_resolution_is_stable_across_runs(self, conn):
+        c = TestCounterpartyResolution._events_conn(conn)
+        c.execute("INSERT INTO entities (name, entity_type) VALUES ('BETA', 'company')")
+        c.execute("INSERT INTO entities (name, entity_type) VALUES ('Beta ', 'company')")
+        c.commit()
+        first = dh._resolve_entity_tiered("beta", *_tier_dicts(c))
+        second = dh._resolve_entity_tiered("beta", *_tier_dicts(c))
+        assert first == second and first is not None
+
+
+def _tier_dicts(conn):
+    names: set = set()
+    nocase: dict = {}
+    norm: dict = {}
+    for name, normalized in conn.execute(
+        "SELECT name, normalized_name FROM entities ORDER BY name"
+    ).fetchall():
+        names.add(name)
+        nocase.setdefault(name.lower(), name)
+        norm.setdefault((normalized or "").replace("_", " ").lower(), name)
+    return names, nocase, norm

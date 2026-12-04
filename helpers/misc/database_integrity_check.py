@@ -82,6 +82,9 @@ _KNOWN_EDGE_TYPES: tuple[str, ...] = (
     "competes_with",
     "jv_with",
     "same_group",
+    "associate_of",
+    "promoted_by",
+    "controlled_by_kmp",
     "supplier_to",
     "customer_of",
     "acquired",
@@ -174,6 +177,12 @@ _CHECKS: tuple[Check, ...] = (
         "check_duplicate_tickers",
         "error",
         "Semantic Uniqueness (duplicate tickers)",
+    ),
+    Check(
+        "note_ticker_sync",
+        "check_note_ticker_sync",
+        "error",
+        "Note Ticker Sync",
     ),
     Check(
         "fuzzy_duplicates",
@@ -552,7 +561,18 @@ class DatabaseIntegrityChecker:
         # Both directions of these types are the SAME fact, not a bug, so
         # they are exempted from the circular count (which pre-VIGIL meant
         # a corrupted insertion). The exempted count stays visible below.
-        _TWO_WAY_TYPES = ("supplier_to", "subsidiary_of", "same_group", "jv_with")
+        _TWO_WAY_TYPES = (
+            "supplier_to",
+            "subsidiary_of",
+            "same_group",
+            "jv_with",
+            # S7c typed RPT roles: each filer declares its own direction, so a
+            # pair both sides declare (A<->B) is two real disclosures, not a
+            # corrupted insertion. They stay visible as the exempt count.
+            "associate_of",
+            "promoted_by",
+            "controlled_by_kmp",
+        )
         _two_way_ph = ", ".join("?" for _ in _TWO_WAY_TYPES)
         circular = one(
             "SELECT COUNT(*) FROM relations r1 WHERE r1.source < r1.target "  # noqa: S608  # constant list, parameterized
@@ -1126,6 +1146,12 @@ class DatabaseIntegrityChecker:
         exemption — subsidiary_of/same_group/jv_with/supplier_to is their
         home. The junk signature (pathless, tickerless, edgeless) stays
         counted; note-backed companies must keep their part_of home.
+        S7c (2026-12-05): hyperedge-homed counter-parties (pathless,
+        tickerless, but an incidence of a non-sector hyperedge such as the
+        RPT ``group``/``subsidiary`` families) are the same class as the
+        VIGIL row-homed ones and join the exemption: the incidence IS their
+        home. The junk signature (pathless, tickerless, and no edge and no
+        hyperedge) still counts.
         """
         conn = self.get_connection()
         cur = conn.cursor()
@@ -1157,13 +1183,21 @@ class DatabaseIntegrityChecker:
             "(EXISTS (SELECT 1 FROM relations r WHERE r.source = e.name) "
             "OR EXISTS (SELECT 1 FROM relations r WHERE r.target = e.name))"
         )
+        # Hyperedge-homed is the same equality EXISTS shape (semi-join):
+        # an incidence of any hyperedge is a home (S7c docstring above).
+        hyper_homed = (
+            "EXISTS (SELECT 1 FROM hyper_incidences hi WHERE hi.entity_name = e.name)"
+            if has_incidence_store
+            else "FALSE"
+        )
         row = cur.execute(
             "SELECT "  # noqa: S608  # membership_predicate / relation_homed are module-constant branches, not user input
             "(SELECT COUNT(*) FROM entities WHERE entity_type='company') AS total, "
             "(SELECT COUNT(*) FROM entities e WHERE e.entity_type='company' AND NOT "
             f"{membership_predicate} "
             "AND NOT (e.file_path IS NULL AND e.ticker IS NOT NULL AND e.ticker <> '') "
-            f"AND NOT (e.file_path IS NULL AND e.ticker IS NULL AND {relation_homed})) "
+            f"AND NOT (e.file_path IS NULL AND e.ticker IS NULL AND {relation_homed}) "
+            f"AND NOT (e.file_path IS NULL AND e.ticker IS NULL AND {hyper_homed})) "
             "AS orphans"
         ).fetchone()
         total, orphans = row[0], row[1]
@@ -1465,6 +1499,46 @@ class DatabaseIntegrityChecker:
             "duplicate_ticker_groups": duplicates,
             "errors": len(duplicates),
         }
+
+    def check_note_ticker_sync(self) -> dict:
+        """ERROR: a note-backed company's frontmatter ticker must equal the
+        entity's ticker.
+
+        The store is the resolved value (NSE-preferred, master-verified);
+        a note that disagrees makes the ticker trail unauditable and sends
+        readers to the wrong scrip. Only the frontmatter block is read, and
+        only when BOTH sides are non-empty (a null on either side is
+        "unknown", not a conflict). Measured 2026-12-05: 3 stale notes
+        (Gujarat Energy, Shiprocket, Sandhar), all reconciled.
+        """
+        conn = self.get_connection()
+        cur = conn.cursor()
+        rows = cur.execute(
+            "SELECT name, ticker, file_path FROM entities "
+            "WHERE entity_type = 'company' AND ticker IS NOT NULL AND ticker <> '' "
+            "AND file_path IS NOT NULL"
+        ).fetchall()
+        mismatches: list[dict] = []
+        for name, ticker, file_path in rows:
+            p = self.base_path / file_path
+            try:
+                text = p.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            parts = text.split("---", 2)
+            if len(parts) < 3 or parts[0].strip():
+                continue  # no frontmatter block
+            m = re.search(r"(?m)^ticker:[ \t]*['\"]?([^'\"\n#]+?)['\"]?[ \t]*(?:#.*)?$", parts[1])
+            if not m:
+                continue
+            note_ticker = m.group(1).strip()
+            if note_ticker.lower() in ("", "null", "none", "~"):
+                continue  # unknown on the note side is not a conflict
+            if note_ticker.lower() != ticker.lower():
+                mismatches.append(
+                    {"name": name, "entity": ticker, "note": note_ticker, "path": file_path}
+                )
+        return {"mismatches": mismatches, "errors": len(mismatches)}
 
     # ------------------------------------------------------------------ #
     # Confirmed-intentional ticker sharing (parent + brand-note pairs —    #
@@ -2315,7 +2389,28 @@ class DatabaseIntegrityChecker:
             }
             if etype in _SHOULD_BE_DATED:
                 warning_total += missing_from
-        return {"by_type": by_type, "warnings": warning_total, "errors": 0}
+        # 2026-12-05: an RPT row that still carries its filing period in
+        # properties but has no valid_from was re-minted undated — the
+        # 2026-11-11 entity-subject replay wiped 33,631 dated rows exactly
+        # this way and nothing surfaced it. Re-datable with
+        # helpers/maintenance/date_edges.py --apply.
+        try:
+            undated_rpt = (
+                cur.execute(
+                    "SELECT COUNT(*) FROM graph_edges WHERE valid_from IS NULL "
+                    "AND source_ref LIKE 'vigil:rpt:%' "
+                    "AND CAST(properties AS VARCHAR) LIKE '%period_end%'"
+                ).fetchone()[0]
+                or 0
+            )
+        except Exception:  # noqa: BLE001  # pre-provenance fixture store: no source_ref/properties columns
+            undated_rpt = 0
+        return {
+            "by_type": by_type,
+            "undated_rpt_rows": undated_rpt,
+            "warnings": warning_total + undated_rpt,
+            "errors": 0,
+        }
 
     def check_index_prune_plan(self) -> dict:
         """ADVISORY: would `derive_indices --prune-absent` actually write anything?

@@ -3296,6 +3296,18 @@ _EDGE_SEMANTICS: dict[str, dict[str, object]] = {
         "symmetric": True,
         "semantics": "Company ↔ company (promoter group)",
     },
+    "associate_of": {
+        "symmetric": False,
+        "semantics": "Associate → company (significant influence)",
+    },
+    "promoted_by": {
+        "symmetric": False,
+        "semantics": "Company → promoter",
+    },
+    "controlled_by_kmp": {
+        "symmetric": False,
+        "semantics": "KMP-controlled entity → company",
+    },
     "cited_in": {
         "symmetric": False,
         "semantics": "Company/sector → edition (OKF provenance)",

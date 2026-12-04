@@ -17727,3 +17727,45 @@ The exchange layer was currency-valid but consumer-stale: note tickers preferred
 - **Price sidecar** relabeled for 97 moved tickers (533 collision rows collapsed; 0 duplicate dates).
 
 Gates: eval gate ACCEPT v22; `make maint` 10/10 (three quack-stop windows); `make snapshot-check` 0 mismatches; `database_integrity_check` rc 0 (100% validation); `verify_notes` rc 0; `frontmatter_schema` 0 fatal/0 advisory; `make static-checks` rc 0; targeted suites 30 + 12 + 317 passed. Proposal `archive/data/company_ticker_exchange_normalisation.md`.
+
+## 605. Close the company ticker/exchange residue — US venue edges from the exchange master, instrument-series suffixes, index stubs, note-ticker sync
+
+**Date:** filed + executed 2026-12-05 · **Area:** `helpers/graph/derive_countries.py`, `helpers/core/countries.py`, `helpers/maintenance/index_sync.py`, `helpers/graph/derive_indices.py`, `helpers/misc/database_integrity_check.py`, note corpus.
+
+Four residue lines left open by #604, closed:
+
+- **R1/R2**: plain US symbols resolve their venue through the exchange master (`master_symbol_venues`, read-only attach of `sources.duckdb`): 266 edges (179 NASDAQ, 78 NYSE, 9 NYSEAMER); 86 master-less symbols (ADRs, numeric HK codes) stay in `country_worklist.json`. `.W/.U/.R` instrument series resolve to their base symbol's venue (10/10).
+- **R3**: `-SM.NS` NSE SME tickers match the stored Yahoo symbol; malformed-ISIN constituents are dropped by a Luhn guard (11 `DUMMYINXGN` fixture rows deleted), the G.M. Breweries stub was seeded; `derive_indices --apply` worklist 21 → 0, 17 `listed_on_index` edges.
+- **R4**: three notes rewritten to their entity ticker (`GUJENERGY.NS`, `SHIPROCKET.NS`, `SANDHAR.NS`); a new error-level `note_ticker_sync` integrity check pins note frontmatter ticker == entity ticker.
+
+Gates: eval gate ACCEPT (239 questions, 0 reasons); live apply 3 exchange entities + 14 `home_country` + 280 `listed_in` edges; `make snapshot-check` green; `database_integrity_check` rc 0; `make static-checks`-level proposal lifecycle `([], [])`; md-lint clean; targeted suites 23 + 42 + 113 + 55 passed. Proposal `archive/data/company_ticker_exchange_residue.md`.
+
+## 606. Hyper lanes from the command line and gate runs — shared `--min-k` set filter, freshness pin, QA pins, `company_query` consumer
+
+**Date:** filed 2026-12-03, executed 2026-12-03 (S6 2026-12-05) · **Area:** `helpers/graph/hyper_arrow.py`, `helpers/validators/hyper_freshness.py`, `helpers/validators/hyper_core_periphery_check.py`, `helpers/research/company_query.py`, `tests/run_gate_report.py`.
+
+- **S1**: `set_view(incidence, *, min_k=1)` + `--min-k` on every hyper lane CLI (SQL keep-set for HIF); each lane reports kept/dropped by cause.
+- **S2**: `make hyper-check` freshness pin (six metrics exist, stored entities ⊆ incidence population), wired as the advisory `hyper-fresh-check` gate step.
+- **S3**: `hyper-spectral-check` advisory step + new `hyper-core-periphery-check` (planted-core recovery, seed sensitivity, ≈0.34 s).
+- **S4**: `company_query snapshot` gained `core_periphery` (value/rank/of/seed/n_iter) and `shared_hyperedges` sections (16 total).
+- **S5**: gate pins for the hyper steps in `tests/test_run_gate_report.py`.
+- **S6**: prediction-grade hyperedge dating executed by the separate `hyper_edge_dating` arc (#599) — 198 dated hyperedges / 2151 dated incidences.
+
+Verification: 193 passed, 1 skipped; ruff check + format clean. Proposal `archive/graph/hyper_cli_gate_adoption.md`.
+
+## 607. Graph reality refresh — live census, doc refresh, ownership/loop truth, durable RPT edge dating, typed RPT roles, scaling-gate register
+
+**Date:** filed + executed 2026-12-05 · **Area:** `doc/design/{db_schema,graph_design,ontology}.md`, `helpers/maintenance/{related_party_sync,date_edges,maint,purge_stranded_companies}.py`, `helpers/graph/{derive_hyperedges,query}.py`, `helpers/misc/database_integrity_check.py`, `helpers/validators/{graph_scale_watch,hyper_freshness}.py`, `helpers/research/company_query.py`.
+
+- **S1**: design docs refreshed to the live store (entities, edges, hyperedges, cache, routing).
+- **S2**: `loop_members` on the live `ultimate_parent` table + tracked DDL (the `company_query group` crash).
+- **S3**: the four relational-insight tables re-derived with SCC loop truth applied.
+- **S4**: RPT edge dating restored and made durable in the loader (`valid_from` at mint); integrity counter; `jv_with` joins Class A; latest period by date.
+- **S5**: row-provenance convergence (maint-full PRE_FULL pass, 19,712 rows stamped) + the TIER2 tail (S9).
+- **S6**: operator ruling D21 — no analysis scoping; the analysis runs at full stock-universe / corporate scale, notes are attributes.
+- **S7 (a/b/c)**: typed RPT roles from `classify_role` over 4,925 relationship texts: `properties.rpt_role` stamped at mint and backfilled on 18,254 of 56,904 edges; the `group` hyperedge sets scoped by dominant role (602 → 534 sets, 2,380 members dropped); `associate_of` / `promoted_by` / `controlled_by_kmp` promoted to first-class edge types (schema v19; live 2,928 / 3,638 / 5,095, `same_group` 19,735). Eval gate ACCEPT with `--expect-shrink edge-rallis-india-same-group` (239 questions, 0 reasons).
+- **S8**: two-way supplier dating (all 61,631 VIGIL rows dated), hyper freshness on hyperedge change with created_at preservation, scale-watch lane scope, layout-ceiling watcher.
+- **S10**: `maint.py` exit re-stamp — no maint-full exit leaves a centrality-less graph cache.
+- By-product fixes: the orphan check and `purge_stranded_companies` now exempt hyperedge-homed counter-parties (they are homed by the incidence, same class as the VIGIL relation-homed ones); the typed RPT edge types are exempt from the circular counter (each filer declares its own direction); `v_exchange` added to the materializer's drop lists; `shareholding_sync` ticker compare `NOT IN ('', '0')`.
+
+Proposal `archive/graph/graph_reality_refresh_valid_from_durability.md`.

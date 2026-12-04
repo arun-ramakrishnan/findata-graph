@@ -1746,3 +1746,62 @@ class TestConnectionIsReadOnly:
             conn = checker.get_connection()
             with pytest.raises(sqlite3.OperationalError, match="readonly"):
                 conn.execute("INSERT INTO entities (name) VALUES ('x')")
+
+
+# --- check_note_ticker_sync -------------------------------------------------
+
+
+class TestCheckNoteTickerSync:
+    def _note(self, tmp_path: Path, name: str, ticker: str | None) -> str:
+        rel = f"findata/Companies/Test/{name}.md"
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        line = f"ticker: {ticker}" if ticker is not None else "ticker: null"
+        p.write_text(f"---\ntitle: {name}\n{line}\n---\n\nbody ticker: BODY.NS\n", encoding="utf-8")
+        return rel
+
+    def test_agreeing_note_is_clean(self, tmp_path):
+        with _make_checker_db(tmp_path) as (db_path, checker):
+            rel = self._note(tmp_path, "Co A", "A.NS")
+            conn = sqlite3.connect(db_path)
+            conn.execute(
+                "INSERT INTO entities (name, entity_type, ticker, file_path) VALUES (?,?,?,?)",
+                ("Co A", "company", "A.NS", rel),
+            )
+            conn.commit()
+            conn.close()
+
+            r = checker.check_note_ticker_sync()
+            assert r["mismatches"] == []
+            assert r["errors"] == 0
+
+    def test_stale_note_ticker_flagged(self, tmp_path):
+        with _make_checker_db(tmp_path) as (db_path, checker):
+            rel = self._note(tmp_path, "Gujarat Energy", "GUJGASLTD.NS")
+            conn = sqlite3.connect(db_path)
+            conn.execute(
+                "INSERT INTO entities (name, entity_type, ticker, file_path) VALUES (?,?,?,?)",
+                ("Gujarat Energy", "company", "GUJENERGY.NS", rel),
+            )
+            conn.commit()
+            conn.close()
+
+            r = checker.check_note_ticker_sync()
+            assert r["errors"] == 1
+            assert r["mismatches"][0]["note"] == "GUJGASLTD.NS"
+            assert r["mismatches"][0]["entity"] == "GUJENERGY.NS"
+
+    def test_body_ticker_line_ignored_and_null_skipped(self, tmp_path):
+        with _make_checker_db(tmp_path) as (db_path, checker):
+            rel_a = self._note(tmp_path, "Null Co", None)  # body says BODY.NS
+            rel_b = self._note(tmp_path, "No Ticker Co", "B.NS")
+            conn = sqlite3.connect(db_path)
+            conn.executemany(
+                "INSERT INTO entities (name, entity_type, ticker, file_path) VALUES (?,?,?,?)",
+                [("Null Co", "company", "A.NS", rel_a), ("No Ticker Co", "company", "B.NS", rel_b)],
+            )
+            conn.commit()
+            conn.close()
+
+            r = checker.check_note_ticker_sync()
+            assert r["errors"] == 0  # null note ticker and the body line never count

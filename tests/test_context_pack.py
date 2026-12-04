@@ -69,6 +69,9 @@ def con(tmp_path: Path):
         "e_exposed_to",
         "e_cited_in",
         "e_comention",
+        "e_associate",
+        "e_promoted",
+        "e_kmp_controlled",
     ):
         cols = {
             "e_subsidiary": ("subsidiary_name", "parent_name"),
@@ -82,6 +85,9 @@ def con(tmp_path: Path):
             "e_exposed_to": ("company_id", "theme_id"),
             "e_cited_in": ("company_id", "edition_id"),
             "e_comention": ("a_name", "b_name"),
+            "e_associate": ("associate_name", "company_name"),
+            "e_promoted": ("company_name", "promoter_name"),
+            "e_kmp_controlled": ("controlled_name", "company_name"),
         }[tbl]
         c.execute(
             f"CREATE TABLE {tbl}({cols[0]} BIGINT, {cols[1]} BIGINT, weight DOUBLE,"

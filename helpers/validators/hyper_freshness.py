@@ -14,7 +14,14 @@ Contract:
     population (an entity that left the store is a stale row);
   - a metric may be SMALLER than the population (the lanes drop singletons,
     giants and off-component nodes by design), so only absence of stored
-    entities from the population fails, not missing population members.
+    entities from the population fails, not missing population members;
+  - a metric's last run must postdate the newest hyperedge: a hyperedge's
+    ``created_at`` is re-stamped only when its content changes (the derive
+    writers delete-and-reinsert changed labels and leave the rest alone),
+    so a metric whose newest row is older was computed over a different
+    hypergraph. Live 2026-12-05: 2,157 hyperedges re-derived on Dec 4, all
+    six metrics last run Nov 25 - Dec 3, and this check passed. A DELETED
+    hyperedge leaves no stamp — this catches additions and rewrites only.
 
 Read-only: one ``GROUP BY metric`` over ``graph_analytics`` and one
 ``SELECT DISTINCT entity_name`` over ``hyper_incidences``. Remediation is
@@ -25,14 +32,17 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from helpers.core.db import DEFAULT_DB_PATH, connect  # noqa: E402
-from helpers.core.db_engine import table_exists  # noqa: E402
+from helpers.core.db_engine import is_duckdb_conn, table_exists  # noqa: E402
 
 # The six metrics `make recompute-hyper` refreshes (Makefile:740-744).
 HYPER_METRICS: tuple[str, ...] = (
@@ -45,6 +55,46 @@ HYPER_METRICS: tuple[str, ...] = (
 )
 
 REMEDIATION = "run `make recompute-hyper` to refresh graph_analytics"
+
+#: The families `make recompute-hyper` computes over — the union of the three
+#: lanes' DEFAULT_SOURCES (hyper_communities is the superset). The freshness
+#: comparison is scoped to them: a mint in `subsidiary`/`supply`/`edition`
+#: cannot stale a metric that never reads that family (2026-12-05: maint-full's
+#: S0 prune re-minted 2,138 out-of-scope rows and the unscoped rule cried wolf
+#: on a green store). Drift-pinned by
+#: test_hyper_freshness.test_scope_matches_the_lane_defaults.
+SCOPE_FAMILIES: frozenset[str] = frozenset({"sector", "theme", "industry", "sub_sector"})
+
+
+def _has_column(conn: Any, table: str, column: str) -> bool:
+    """Engine-agnostic column probe (fixture stores build bare tables)."""
+    if is_duckdb_conn(conn):
+        row = conn.execute(
+            "SELECT 1 FROM information_schema.columns WHERE table_name = ? AND column_name = ?",
+            (table, column),
+        ).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT 1 FROM pragma_table_info(?) WHERE name = ?", (table, column)
+        ).fetchone()
+    return row is not None
+
+
+def _as_naive(raw: object) -> datetime | None:
+    """A TIMESTAMP or ISO text ('T' or space) -> naive UTC datetime; else None.
+
+    Parsed per value on purpose: a SQL MAX over a text column is only
+    chronological while every value shares one ISO shape.
+    """
+    dt = raw if isinstance(raw, datetime) else None
+    if dt is None and isinstance(raw, str):
+        try:
+            dt = datetime.fromisoformat(raw.strip())
+        except ValueError:
+            return None
+    if dt is None:
+        return None
+    return dt.astimezone(UTC).replace(tzinfo=None) if dt.tzinfo else dt
 
 
 def check_hyper_freshness(db_path: str | Path | None = None) -> tuple[int, list[str]]:
@@ -65,20 +115,36 @@ def check_hyper_freshness(db_path: str | Path | None = None) -> tuple[int, list[
                 f"({REMEDIATION})"
             ]
         stored: dict[str, set[str]] = {}
-        for metric, name in conn.execute(
-            "SELECT metric, entity_name FROM graph_analytics WHERE metric IN ("  # noqa: S608  # IN-list is ?-bound placeholders over a module constant
+        ran_at: dict[str, list[datetime]] = {}
+        for metric, name, computed_at in conn.execute(
+            "SELECT metric, entity_name, computed_at FROM graph_analytics WHERE metric IN ("  # noqa: S608  # IN-list is ?-bound placeholders over a module constant
             + ",".join("?" for _ in HYPER_METRICS)
             + ")",
             HYPER_METRICS,
         ).fetchall():
             stored.setdefault(metric, set()).add(name)
+            stamp = _as_naive(computed_at)
+            if stamp:
+                ran_at.setdefault(metric, []).append(stamp)
         population = {
             r[0]
             for r in conn.execute("SELECT DISTINCT entity_name FROM hyper_incidences").fetchall()
         }
+        minted: list[tuple[str, datetime]] = []
+        if _has_column(conn, "hyper_edges", "created_at"):
+            marks = ",".join("?" for _ in SCOPE_FAMILIES)
+            minted = [
+                (family, stamp)
+                for family, raw in conn.execute(  # noqa: S608  # IN-list over the module constant
+                    f"SELECT edge_type, created_at FROM hyper_edges WHERE edge_type IN ({marks})",
+                    sorted(SCOPE_FAMILIES),
+                ).fetchall()
+                if (stamp := _as_naive(raw))
+            ]
     finally:
         conn.close()
 
+    newest = max((stamp for _f, stamp in minted), default=None)
     failed = False
     for metric in HYPER_METRICS:
         rows = stored.get(metric)
@@ -94,10 +160,30 @@ def check_hyper_freshness(db_path: str | Path | None = None) -> tuple[int, list[
                 f"  {metric:22} DRIFTED ({len(orphaned)} stored entit(y/ies) not in the "
                 f"incidence population, e.g. {sample}) — {REMEDIATION}"
             )
-        else:
-            lines.append(f"  {metric:22} OK ({len(rows)} rows)")
+            continue
+        runs = ran_at.get(metric)
+        if newest is not None and runs:
+            newer = [family for family, stamp in minted if stamp > max(runs)]
+            if newer:
+                failed = True
+                by_family = ", ".join(
+                    f"{family} +{n}"
+                    for family, n in sorted(Counter(newer).items(), key=lambda kv: (-kv[1], kv[0]))[
+                        :4
+                    ]
+                )
+                lines.append(
+                    f"  {metric:22} STALE (last run {max(runs):%Y-%m-%d %H:%M}, "
+                    f"{len(newer)} hyperedge(s) minted after it: {by_family}) — {REMEDIATION}"
+                )
+                continue
+        lines.append(f"  {metric:22} OK ({len(rows)} rows)")
     if failed:
         return 1, ["hyper-freshness: FAIL"] + lines
+    if newest is not None and ran_at:
+        lines.append(
+            f"  newest in-scope hyperedge {newest:%Y-%m-%d %H:%M}; every metric ran after it"
+        )
     return 0, ["hyper-freshness: OK (6 metrics present, no population drift)"] + lines
 
 

@@ -529,7 +529,11 @@ def main() raises:
         "'semantic_peer','invested_in',"  # Relations 2.0: E3 / E5
         "'home_country','listed_in',"  # Country C1 home market + listing venue
         "'listed_on_index',"  # index-membership fill
-        "'rated_by','regulated_by','approved_by','penalized_by'"  # Country I2
+        "'rated_by','regulated_by','approved_by','penalized_by',"  # Country I2
+        # S7c typed RPT roles (2026-12-05): promoted from same_group by
+        # classify_role. Keep in step with _KNOWN_EDGE_TYPES in
+        # helpers/misc/database_integrity_check.py.
+        "'associate_of','promoted_by','controlled_by_kmp'"
     )
     var rel_total = to_i(
         conn.execute("SELECT COUNT(*) FROM relations").fetchone()[0]
@@ -582,7 +586,10 @@ def main() raises:
     # these types are the SAME fact, so they are exempt from the circular
     # count (which pre-VIGIL meant a corrupted insertion). Ported
     # 2026-10-14; without this guard every two-way pair read as circular.
-    var TWO_WAY = String("'supplier_to','subsidiary_of','same_group','jv_with'")
+    var TWO_WAY = String(
+        "'supplier_to','subsidiary_of','same_group','jv_with',"
+        "'associate_of','promoted_by','controlled_by_kmp'"
+    )
     var rel_circ = to_i(
         conn.execute(
             "SELECT COUNT(*) FROM relations r1 WHERE r1.source < r1.target "
@@ -809,7 +816,13 @@ def main() raises:
         " AND NOT (e.file_path IS NULL AND e.ticker IS NOT"
         " NULL AND e.ticker <> '') AND NOT (e.file_path IS NULL AND e.ticker IS"
         " NULL AND EXISTS (SELECT 1 FROM relations r WHERE r.source=e.name OR"
-        " r.target=e.name)))"
+        " r.target=e.name))"
+        # S7c (2026-12-05): hyperedge-homed counter-parties (an incidence of
+        # any hyperedge is their home). Mirrors the Python original; equality
+        # EXISTS only so DuckDB can decorrelate it.
+        " AND NOT (e.file_path IS NULL AND e.ticker IS NULL AND"
+        " EXISTS (SELECT 1 FROM hyper_incidences hi WHERE hi.entity_name ="
+        " e.name)))"
     ).fetchone()
     var oc_total = to_i(oc_row[0])
     var oc_orphan = to_i(oc_row[1])

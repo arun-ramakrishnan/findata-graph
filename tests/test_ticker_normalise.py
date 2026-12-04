@@ -56,6 +56,12 @@ class TestHelpers:
         assert 0.8 < tn.name_ratio("Kaveri Seeds", "kaveri seed co") < 1.0
         assert tn.name_ratio("", "x") == 0.0
 
+    def test_qline_verified_listed_on_nse_sme(self):
+        # The 2026-12-04 web pass called Q-Line Biotech private; the NSE SME
+        # master has QLINE (INE1G2W01011) and the note itself said "Listed on
+        # NSE SME (ticker not yet captured)". The master wins a web guess.
+        assert tn.VERIFIED_TICKERS["Q-Line Biotech"][0] == "QLINE.NS"
+
     def test_yahoo_ticker_conventions(self):
         assert tn.yahoo_ticker("NSE", "TCS") == "TCS.NS"
         assert tn.yahoo_ticker("BSE", "532540") == "532540.BO"

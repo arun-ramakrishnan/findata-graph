@@ -138,6 +138,112 @@ class TestDateEdges(unittest.TestCase):
         self.assertEqual(census2["same_group"]["undated"], 2)  # only unresolvable remain
 
 
+class TestPeriodEndDate(unittest.TestCase):
+    """THE one RPT dating rule — the lane and the RPT loader both call it."""
+
+    def test_period_end_wins(self):
+        self.assertEqual(de.period_end_date({"period_end": "31-MAR-2026"}), "2026-03-31")
+
+    def test_two_way_row_takes_the_later_filing(self):
+        """A cross-period survivor quotes both filings; an earlier date would
+        leak the later one into an as-of view."""
+        self.assertEqual(
+            de.period_end_date(
+                {"sale_period_end": "31-MAR-2026", "purchase_period_end": "31-MAR-2025"}
+            ),
+            "2026-03-31",
+        )
+        self.assertEqual(
+            de.period_end_date(
+                {"sale_period_end": "30-JUN-2025", "purchase_period_end": "31-MAR-2026"}
+            ),
+            "2026-03-31",
+        )
+
+    def test_one_side_alone_still_dates(self):
+        self.assertEqual(de.period_end_date({"purchase_period_end": "30-SEP-2025"}), "2025-09-30")
+
+    def test_no_evidence_is_none(self):
+        self.assertIsNone(de.period_end_date({}))
+        self.assertIsNone(de.period_end_date({"period_end": "March 2026?"}))
+        self.assertIsNone(de.period_end_date({"sale_period_end": "FY26"}))
+        self.assertIsNone(de.period_end_date({"period_end": 20260331}))  # not a string
+        self.assertIsNone(de.period_end_date(None))
+        self.assertIsNone(de.period_end_date("not json"))
+        self.assertIsNone(de.period_end_date("[1, 2]"))
+
+    def test_accepts_a_json_string(self):
+        props = {"sale_period_end": "31-MAR-2026", "purchase_period_end": "31-MAR-2025"}
+        self.assertEqual(de.period_end_date(json.dumps(props)), "2026-03-31")
+
+
+class TestPlanTwoWayRows(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.conn = sqlite3.connect(self.tmp / "twoway.db")
+        self.conn.executescript(
+            """
+            CREATE TABLE graph_edges (
+                source TEXT, target TEXT, edge_type TEXT,
+                weight REAL DEFAULT 1.0, valid_from DATE, valid_to DATE,
+                source_ref TEXT, properties TEXT DEFAULT '{}'
+            );
+            """
+        )
+        self.conn.executemany(
+            "INSERT INTO graph_edges (source, target, edge_type, source_ref, properties) "
+            "VALUES (?,?,?,?,?)",
+            [
+                # cross-period survivor: both directions' periods, no period_end
+                (
+                    "M",
+                    "N",
+                    "supplier_to",
+                    "vigil:rpt:M",
+                    json.dumps(
+                        {
+                            "sale_period_end": "31-MAR-2026",
+                            "purchase_period_end": "31-MAR-2025",
+                            "two_way": "cross-period",
+                        }
+                    ),
+                ),
+                # periods absent from the row -> stays undated
+                ("U", "V", "supplier_to", "vigil:rpt:U", json.dumps({"two_way": "cross-period"})),
+            ],
+        )
+        self.conn.commit()
+
+    def tearDown(self):
+        self.conn.close()
+        self._tmp.cleanup()
+
+    def _dates(self):
+        plan_rows, census = de.plan(self.conn)
+        by_src = dict(self.conn.execute("SELECT source, rowid FROM graph_edges").fetchall())
+        return {src: dict(plan_rows).get(rid) for src, rid in by_src.items()}, census
+
+    def test_cross_period_survivor_dates_to_the_later_filing(self):
+        dates, _census = self._dates()
+        self.assertEqual(dates["M"], "2026-03-31")
+        self.assertIsNone(dates["U"])
+
+    def test_second_plan_after_apply_leaves_only_the_evidence_free_row(self):
+        plan_rows, _census = de.plan(self.conn)
+        with self.conn:
+            self.conn.executemany(
+                "UPDATE graph_edges SET valid_from = ? WHERE rowid = ?",
+                [(d, rid) for rid, d in plan_rows],
+            )
+        plan2, census2 = de.plan(self.conn)
+        self.assertEqual(plan2, [])
+        self.assertEqual(census2["supplier_to"]["already_dated"], 1)
+        self.assertEqual(census2["supplier_to"]["unresolvable"], 1)
+
+
 def _make_edition_vault(root: Path) -> Path:
     """A vault whose editions print the issue date in the body."""
     vault = root / "vault"

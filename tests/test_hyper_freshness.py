@@ -22,16 +22,26 @@ EDGES = [
 POPULATION = {"Alpha", "Beta", "Gamma"}
 
 
-def _store(path: Path, *, metrics: dict[str, list[str]] | None = None) -> None:
+def _store(
+    path: Path,
+    *,
+    metrics: dict[str, list[str]] | None = None,
+    created: dict[str, str] | None = None,
+    computed_at: str | dict[str, str] = "2026-12-03T00:00:00",
+) -> None:
     """Hyper incidence store + a graph_analytics carrying ``metrics``.
 
     Default: every hyper metric present over the full population (green).
+    ``created`` stamps each hyperedge label's ``created_at``, turning the
+    hyperedge-change rule on (a bare ``hyper_edges`` skips it). ``computed_at``
+    is one stamp for every metric or a per-metric map.
     """
     if metrics is None:
         metrics = {m: sorted(POPULATION) for m in hf.HYPER_METRICS}
     conn = connect(path)
     conn.execute(
-        "CREATE TABLE hyper_edges (id BIGINT, edge_type VARCHAR, label VARCHAR, weight DOUBLE)"
+        "CREATE TABLE hyper_edges (id BIGINT, edge_type VARCHAR, label VARCHAR, weight DOUBLE"
+        + (", created_at VARCHAR)" if created is not None else ")")
     )
     conn.execute(
         "CREATE TABLE hyper_incidences (edge_id BIGINT, entity_name VARCHAR, weight DOUBLE)"
@@ -41,14 +51,20 @@ def _store(path: Path, *, metrics: dict[str, list[str]] | None = None) -> None:
         "computed_at VARCHAR)"
     )
     for i, (edge_type, label, members) in enumerate(EDGES, start=1):
-        conn.execute("INSERT INTO hyper_edges VALUES (?, ?, ?, NULL)", (i, edge_type, label))
+        if created is not None:
+            conn.execute(
+                "INSERT INTO hyper_edges VALUES (?, ?, ?, NULL, ?)",
+                (i, edge_type, label, created[label]),
+            )
+        else:
+            conn.execute("INSERT INTO hyper_edges VALUES (?, ?, ?, NULL)", (i, edge_type, label))
         for m in members:
             conn.execute("INSERT INTO hyper_incidences VALUES (?, ?, NULL)", (i, m))
     for metric, names in metrics.items():
+        stamp = computed_at[metric] if isinstance(computed_at, dict) else computed_at
         for name in names:
             conn.execute(
-                "INSERT INTO graph_analytics VALUES (?, ?, '{}', '2026-12-03T00:00:00')",
-                (metric, name),
+                "INSERT INTO graph_analytics VALUES (?, ?, '{}', ?)", (metric, name, stamp)
             )
     conn.close()
 
@@ -106,3 +122,91 @@ def test_absent_store_fails_without_creating_it(tmp_path: Path):
     assert rc == 1
     assert "absent" in lines[0]
     assert not store.exists()
+
+
+#: The live shape on 2026-12-05: one family re-derived on Dec 4 after every
+#: lane's last run.
+REDERIVED = {"Banking": "2026-09-13 09:15:11", "Digital": "2026-12-04 22:03:24"}
+
+
+def test_metrics_older_than_the_newest_hyperedge_fail(tmp_path: Path):
+    # presence + entity-subset alone passed this store; the metrics describe
+    # a hypergraph that no longer exists
+    store = tmp_path / "stale.duckdb"
+    _store(store, created=REDERIVED, computed_at="2026-12-03 18:20:32")
+    rc, lines = hf.check_hyper_freshness(store)
+    assert rc == 1
+    body = "\n".join(lines)
+    assert body.count("STALE") == len(hf.HYPER_METRICS)
+    assert "1 hyperedge(s) minted after it: theme +1" in body  # the family, named
+    assert "make recompute-hyper" in body
+
+
+def test_metrics_run_after_the_newest_hyperedge_are_ok(tmp_path: Path):
+    store = tmp_path / "after.duckdb"
+    _store(store, created=REDERIVED, computed_at="2026-12-04 22:03:24")  # same second counts
+    rc, lines = hf.check_hyper_freshness(store)
+    assert rc == 0
+    assert "newest in-scope hyperedge 2026-12-04 22:03" in "\n".join(lines)
+
+
+def test_only_the_lanes_that_ran_before_the_change_are_stale(tmp_path: Path):
+    # recomputing one lane clears that lane's verdict and no other
+    store = tmp_path / "one.duckdb"
+    fresh = "2026-12-04 22:03:25"
+    _store(
+        store,
+        created=REDERIVED,
+        computed_at={m: fresh for m in hf.HYPER_METRICS}
+        | {"core_periphery": "2026-12-03 18:20:32"},
+    )
+    rc, lines = hf.check_hyper_freshness(store)
+    assert rc == 1
+    body = "\n".join(lines)
+    assert body.count("STALE") == 1
+    assert "core_periphery" in body.split("STALE")[0].splitlines()[-1]
+    assert "last run 2026-12-03 18:20" in body
+    assert body.count(" OK (") == len(hf.HYPER_METRICS) - 1
+
+
+def test_unparseable_stamps_never_fail(tmp_path: Path):
+    # a stamp the parser cannot read is missing evidence, not a verdict
+    store = tmp_path / "junk.duckdb"
+    _store(store, created={"Banking": "13-Sep-2026", "Digital": ""}, computed_at="not a date")
+    rc, lines = hf.check_hyper_freshness(store)
+    assert rc == 0
+    assert "newest hyperedge" not in "\n".join(lines)
+
+
+def test_scope_matches_the_lane_defaults():
+    """The freshness scope is the union of the three lanes' DEFAULT_SOURCES —
+    a lane that widens its default must widen the check consciously."""
+    from helpers.graph.hyper_centralities import DEFAULT_SOURCES as C
+    from helpers.graph.hyper_communities import DEFAULT_SOURCES as M
+    from helpers.graph.hyper_core_periphery import DEFAULT_SOURCES as P
+
+    assert set(hf.SCOPE_FAMILIES) == set(M) | set(C) | set(P)
+
+
+def test_out_of_scope_mints_do_not_flag(tmp_path: Path):
+    """2026-12-05: maint's S0 prune re-minted 2,138 subsidiary/supply rows
+    after every lane — out-of-scope families cannot stale the taxonomy-scope
+    metrics."""
+    store = tmp_path / "scope.duckdb"
+    metrics = {m: sorted(POPULATION) for m in hf.HYPER_METRICS}
+    # in-scope families minted well before the metric runs: only the
+    # out-of-scope supply mint is late
+    _store(
+        store,
+        metrics=metrics,
+        created={"Banking": "2026-09-13 09:15:11", "Digital": "2026-09-13 09:15:11"},
+        computed_at="2026-12-03 18:20:32",
+    )
+    conn = __import__("duckdb").connect(str(store))
+    conn.execute(
+        "INSERT INTO hyper_edges VALUES (9, 'supply', 'Big Buyer', 1.0, '2026-12-05 11:34:31')"
+    )
+    conn.close()
+    rc, lines = hf.check_hyper_freshness(store)
+    assert rc == 0  # supply is not in SCOPE_FAMILIES
+    assert not any("STALE" in ln for ln in lines)

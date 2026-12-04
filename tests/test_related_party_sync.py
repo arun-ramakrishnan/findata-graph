@@ -215,6 +215,15 @@ class TestGroupPass:
         # fellow sub -> same_group, canonical order, symmetric
         sg = [r for r in rows if r[2] == "same_group"][0]
         assert sg[0] < sg[1] and sg[3] == 1
+        # 2026-12-05: every minted RPT edge carries its filing period as
+        # valid_from — a replay must never re-mint undated rows again.
+        dated = dict(
+            conn.execute(
+                "SELECT id, valid_from FROM graph_edges WHERE edge_type IN "
+                "('subsidiary_of', 'same_group')"
+            ).fetchall()
+        )
+        assert len(dated) == 3 and set(dated.values()) == {"2026-03-31"}
         kinds = dict(conn.execute("SELECT name, entity_type FROM entities").fetchall())
         assert kinds["TVS Motor (Singapore) Pte"] == "company"  # created
 
@@ -694,6 +703,152 @@ class TestSymmetricEmissionPrecision:
             dry_run=False,
         )
         assert (n_edges, n_cross) == (2, 0)
+
+    def test_supplier_period_is_latest_by_date_not_by_string(self, lane):
+        """'31-DEC-2025' sorts AFTER '30-JUN-2026' as a string, so MAX() over
+        the printed period picked a stale filing. The latest period by the
+        parsed date must win — for the pair and for the valid_from it stamps."""
+        con, conn = lane
+        _seed_rpt(
+            con,
+            [
+                (
+                    "TVSMOTOR",
+                    "TVS Motor Company Limited",
+                    "Sundaram Auto",
+                    "Fellow Subsidiary",
+                    "Group Companies",
+                    "Sale of goods or services",
+                    "1500",
+                    "31-DEC-2025",
+                    "2025-12-31",
+                    "https://x/s1.xml",
+                ),
+                (
+                    "TVSMOTOR",
+                    "TVS Motor Company Limited",
+                    "Sundaram Auto",
+                    "Fellow Subsidiary",
+                    "Group Companies",
+                    "Sale of goods or services",
+                    "900",
+                    "30-JUN-2026",
+                    "2026-06-30",
+                    "https://x/s2.xml",
+                ),
+            ],
+        )
+        conn.execute(
+            "INSERT INTO entities VALUES ('Sundaram Auto', 'company', 'Sundaram_Auto', NULL)"
+        )
+        conn.commit()
+        pairs = rps.build_supply_pairs(con)
+        assert pairs[0]["period_end"] == "30-JUN-2026"
+        assert pairs[0]["sale_period"] == "30-JUN-2026"
+        assert pairs[0]["buy_period"] is None
+        rps.apply_supply_pairs(
+            conn,
+            pairs,
+            {"TVSMOTOR": "TVS Motor Company"},
+            {"SUNDARAM_AUTO": "Sundaram Auto"},
+            dry_run=False,
+        )
+        (valid_from,) = conn.execute(
+            "SELECT valid_from FROM graph_edges WHERE edge_type='supplier_to'"
+        ).fetchone()
+        assert valid_from == "2026-06-30"
+
+    def test_supplier_same_period_two_way_judged_by_date(self, lane):
+        """Each direction's LATEST period is the same while the string maxima
+        differ; the pair is genuinely two-way and keeps both edges."""
+        con, conn = lane
+        _seed_rpt(
+            con,
+            [
+                (
+                    "TVSMOTOR",
+                    "TVS Motor Company Limited",
+                    "Sundaram Auto",
+                    "Fellow Subsidiary",
+                    "Group Companies",
+                    ttype,
+                    amount,
+                    period,
+                    parsed,
+                    f"https://x/{i}.xml",
+                )
+                for i, (ttype, amount, period, parsed) in enumerate(
+                    [
+                        ("Sale of goods or services", "1500", "31-MAR-2026", "2026-03-31"),
+                        ("Sale of goods or services", "900", "30-JUN-2026", "2026-06-30"),
+                        ("Purchase of goods or services", "700", "31-DEC-2025", "2025-12-31"),
+                        ("Purchase of goods or services", "800", "30-JUN-2026", "2026-06-30"),
+                    ]
+                )
+            ],
+        )
+        conn.execute(
+            "INSERT INTO entities VALUES ('Sundaram Auto', 'company', 'Sundaram_Auto', NULL)"
+        )
+        conn.commit()
+        pairs = rps.build_supply_pairs(con)
+        assert (pairs[0]["sale_period"], pairs[0]["buy_period"]) == ("30-JUN-2026", "30-JUN-2026")
+        n_edges, _, n_cross = rps.apply_supply_pairs(
+            conn,
+            pairs,
+            {"TVSMOTOR": "TVS Motor Company"},
+            {"SUNDARAM_AUTO": "Sundaram Auto"},
+            dry_run=False,
+        )
+        assert (n_edges, n_cross) == (2, 0)
+
+    def test_two_way_cross_period_row_is_dated_to_the_later_filing(self, lane):
+        """A cross-period survivor carries both directions' periods and no
+        single period_end; its valid_from is the LATER one, because the row's
+        properties quote both filings — an earlier date would leak the later
+        filing into an as-of view."""
+        con, conn = lane
+        _seed_rpt(
+            con,
+            [
+                (
+                    "TVSMOTOR",
+                    "TVS Motor Company Limited",
+                    "Sundaram Auto",
+                    "Fellow Subsidiary",
+                    "Group Companies",
+                    ttype,
+                    amount,
+                    period,
+                    parsed,
+                    f"https://x/{i}.xml",
+                )
+                for i, (ttype, amount, period, parsed) in enumerate(
+                    [
+                        ("Sale of goods or services", "1500", "31-MAR-2026", "2026-03-31"),
+                        ("Purchase of goods or services", "700", "31-MAR-2025", "2025-03-31"),
+                    ]
+                )
+            ],
+        )
+        conn.execute(
+            "INSERT INTO entities VALUES ('Sundaram Auto', 'company', 'Sundaram_Auto', NULL)"
+        )
+        conn.commit()
+        n_edges, written, n_cross = rps.apply_supply_pairs(
+            conn,
+            rps.build_supply_pairs(con),
+            {"TVSMOTOR": "TVS Motor Company"},
+            {"SUNDARAM_AUTO": "Sundaram Auto"},
+            dry_run=False,
+        )
+        assert (n_edges, written, n_cross) == (1, 1, 1)
+        (props, valid_from) = conn.execute(
+            "SELECT properties, valid_from FROM graph_edges WHERE edge_type='supplier_to'"
+        ).fetchone()
+        p = json.loads(props)
+        assert "period_end" not in p  # only the two direction-specific keys
+        assert valid_from == "2026-03-31"
 
     def test_classify_mirror_agrees_with_sql(self, lane):
         """The load-bearing pin: classify_relationship reproduces the
@@ -1711,3 +1866,269 @@ class TestLooseKeyTwinIndex:
         ).fetchall()
         assert len(rows) == 1, f"one mint besides the filer, got {rows}"
         assert written == 2, "each filing still writes its edge"
+
+
+# --------------------------------------------------------------------------- #
+# S7 — typed roles: the dry-run ladder (nothing mints from it yet)
+# --------------------------------------------------------------------------- #
+_ROLE_CASES = [
+    # upward / downward / lateral
+    ("ultimate holding company", "Group Companies", "ultimate_parent"),
+    ("holding company", "Group Companies", "parent"),
+    ("Parent", "Group Companies", "parent"),
+    ("subsidiary", "Group Companies", "subsidiary"),
+    ("wholly owned subsidiary of the company", "Group Companies", "subsidiary"),
+    ("Subsidary", "Group Companies", "subsidiary"),  # the filing's own misspelling
+    ("a subsidiary of Tech Mahindra Limited", "Group Companies", "fellow_subsidiary"),
+    ("fellow subsidiary", "Group Companies", "fellow_subsidiary"),
+    ("step-down subsidiary of X", "Group Companies", "step_down_subsidiary"),
+    # lateral tails that name the top of the tree are NOT parents
+    (
+        "fellow subsidiaries and subsidiaries of ultimate holding company",
+        "Group Companies",
+        "fellow_subsidiary",
+    ),
+    ("joint venture of ultimate holding company", "Group Companies", "joint_venture"),
+    ("associate of parent company", "Group Companies", "associate"),
+    # interests short of control / named control
+    ("associate", "Group Companies", "associate"),
+    ("joint venture", "Group Companies", "joint_venture"),
+    ("promoter group", "Promoter Group", "promoter"),
+    ("entity under common control", "Common Control/Influence", "common_control"),
+    (
+        "entities with joint control or significant influence over entity",
+        "Common Control/Influence",
+        "common_control",
+    ),
+    ("group company", "Group Companies", "group_company"),
+    ("investor", "Investor", "investor"),
+    # outside the group
+    (
+        "entities controlled by the government that has control over the company",
+        "Group Companies",
+        "government_controlled",
+    ),
+    ("trust", "Trust", "trust"),
+    ("post employment benefit plan", "Employee Benefits", "benefit_plan"),
+    # the KMP family splits three ways
+    (
+        "entities over which key management personnel have control or significant influence",
+        "KMP/Dir Controlled",
+        "kmp_controlled_entity",
+    ),
+    ("director", "KMP", "kmp"),
+    ("company secretary", "KMP", "kmp"),
+    ("key managerial personnel (kmp) of Sundaram Auto", "Group Companies", "kmp"),
+    ("relative of director", "Relatives", "kmp_relative"),
+    ("kmp, close member of the family of a director", "Relatives", "kmp_relative"),
+    # nothing to name
+    ("other related party", "Other Related Party", "related_party_unspecified"),
+    (None, "Uncaptured", "related_party_unspecified"),
+]
+
+
+@pytest.mark.parametrize(("rel", "grp", "role"), _ROLE_CASES)
+def test_classify_role(rel, grp, role):
+    assert rps.classify_role(rel, grp) == role
+
+
+def test_every_role_in_the_vocabulary_is_reachable():
+    # every declared role is produced by at least one case above
+    produced = {rps.classify_role(rel, grp) for rel, grp, _ in _ROLE_CASES}
+    assert set(rps.RPT_ROLES) <= produced
+
+
+def test_roles_plan_counts_and_flags_meaning_changes(lane):
+    con, _conn = lane
+    _seed_rpt(
+        con,
+        [
+            (
+                "TCS",
+                "TCS Limited",
+                "Rallis India",
+                "Fellow Subsidiary",
+                "Group Companies",
+                "Sale of goods or services",
+                "10",
+                "31-MAR-2026",
+                "2026-03-31",
+                "u",
+            ),
+            (
+                "TCS",
+                "TCS Limited",
+                "Associate Co",
+                "Associate",
+                "Group Companies",
+                "Sale of goods or services",
+                "10",
+                "31-MAR-2026",
+                "2026-03-31",
+                "u",
+            ),
+            (
+                "TCS",
+                "TCS Limited",
+                "Director Kin",
+                "Relative of director",
+                "Relatives",
+                "Sale of goods or services",
+                "10",
+                "31-MAR-2026",
+                "2026-03-31",
+                "u",
+            ),
+        ],
+    )
+    plan = rps.roles_plan(con)
+    assert plan["total"] == 3
+    assert plan["roles"]["fellow_subsidiary"]["rows"] == 1
+    assert plan["roles"]["fellow_subsidiary"]["filers"] == 1
+    # a fellow subsidiary is what same_group already means: not a move
+    assert ("same_group", "fellow_subsidiary") not in plan["moves"]
+    # an associate minted as a group member IS a move; a relative is not
+    assert plan["moves"][("same_group", "associate")] == 1
+    assert ("None", "kmp_relative") not in plan["moves"]
+
+
+class TestRoleStamp:
+    """S7a: every RPT edge carries its typed role in properties."""
+
+    def test_minted_edges_carry_rpt_role(self, lane):
+        con, conn = lane
+        _seed_rpt(
+            con,
+            [
+                (
+                    "TVSMOTOR",
+                    "TVS Motor Company Limited",
+                    "TVS Motor (Singapore) Pte Limited",
+                    "Wholly owned subsidiary",
+                    "Group Companies",
+                    "Investment",
+                    "1000",
+                    "31-MAR-2026",
+                    "2026-03-31",
+                    "https://x/1.xml",
+                ),
+                (
+                    "TVSMOTOR",
+                    "TVS Motor Company Limited",
+                    "TVS Holdings Limited",
+                    "Associate company",
+                    "Group Companies",
+                    "Any other transaction",
+                    None,
+                    "31-MAR-2026",
+                    "2026-03-31",
+                    "https://x/2.xml",
+                ),
+            ],
+        )
+        companies = {"TVSMOTOR": "TVS Motor Company"}
+        pairs = rps.build_pairs(con)
+        rps.apply_pairs(conn, pairs, companies, {}, dry_run=False)
+        roles = {
+            json.loads(props)["rpt_role"]
+            for (props,) in conn.execute("SELECT properties FROM graph_edges").fetchall()
+        }
+        assert roles == {
+            rps.classify_role("Wholly owned subsidiary", "Group Companies"),
+            rps.classify_role("Associate company", "Group Companies"),
+        }
+        assert "subsidiary" in roles and "associate" in roles
+
+    def test_roles_backfill_stamps_and_is_idempotent(self, lane):
+        _con, conn = lane
+        conn.execute("INSERT INTO entities VALUES ('Peer Co', 'company', 'Peer_Co', NULL)")
+        conn.execute(
+            "INSERT INTO graph_edges (source, target, edge_type, weight, properties, "
+            "source_ref, symmetric) VALUES ('TVS Motor Company', 'Peer Co', "
+            "'same_group', 1.0, ?, 'vigil:rpt:TVSMOTOR', 1)",
+            (json.dumps({"relationship": "Promoter Group", "rel_group": "Promoter"}),),
+        )
+        conn.commit()
+        plan = rps.backfill_rpt_roles(conn, apply=False)
+        assert plan["changed"] == 1 and plan["roles"] == {"promoter": 1}
+        # dry-run wrote nothing
+        assert "rpt_role" not in json.loads(
+            conn.execute("SELECT properties FROM graph_edges").fetchone()[0]
+        )
+        rps.backfill_rpt_roles(conn, apply=True)
+        props = json.loads(conn.execute("SELECT properties FROM graph_edges").fetchone()[0])
+        assert props["rpt_role"] == "promoter"
+        assert props["relationship"] == "Promoter Group"  # nothing else touched
+        again = rps.backfill_rpt_roles(conn, apply=True)
+        assert again["changed"] == 0
+
+
+class TestRolePromotion:
+    """S7c: associate / promoter / KMP-controlled roles are edge types."""
+
+    def _mint(self, lane, rows):
+        con, conn = lane
+        _seed_rpt(con, rows)
+        pairs = rps.build_pairs(con)
+        rps.apply_pairs(conn, pairs, {"TVSMOTOR": "TVS Motor Company"}, {}, dry_run=False)
+        return {
+            (src, dst, etype, symm)
+            for src, dst, etype, symm in conn.execute(
+                "SELECT source, target, edge_type, symmetric FROM graph_edges"
+            ).fetchall()
+        }
+
+    def test_associate_is_directed_associate_of(self, lane):
+        rows = [
+            (
+                "TVSMOTOR",
+                "TVS Motor Company Limited",
+                "TVS Holdings Limited",
+                "Associate company",
+                "Group Companies",
+                "Any other transaction",
+                None,
+                "31-MAR-2026",
+                "2026-03-31",
+                "https://x/1.xml",
+            )
+        ]
+        assert self._mint(lane, rows) == {("TVS Holdings", "TVS Motor Company", "associate_of", 0)}
+
+    def test_promoter_is_promoted_by_from_the_company(self, lane):
+        rows = [
+            (
+                "TVSMOTOR",
+                "TVS Motor Company Limited",
+                "Sundaram Clayton Limited",
+                "Promoter Group",
+                "Promoter",
+                "Any other transaction",
+                None,
+                "31-MAR-2026",
+                "2026-03-31",
+                "https://x/1.xml",
+            )
+        ]
+        assert self._mint(lane, rows) == {
+            ("TVS Motor Company", "Sundaram Clayton", "promoted_by", 0)
+        }
+
+    def test_kmp_controlled_entity_is_minted_not_dropped(self, lane):
+        rows = [
+            (
+                "TVSMOTOR",
+                "TVS Motor Company Limited",
+                "Sundaram Auto Components",
+                "Entities controlled by KMP",
+                "KMP/Dir Controlled",
+                "Any other transaction",
+                None,
+                "31-MAR-2026",
+                "2026-03-31",
+                "https://x/1.xml",
+            )
+        ]
+        assert self._mint(lane, rows) == {
+            ("Sundaram Auto Components", "TVS Motor Company", "controlled_by_kmp", 0)
+        }

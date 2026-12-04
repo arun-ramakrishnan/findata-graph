@@ -3,7 +3,7 @@ title: "Normalise the company ticker and exchange layer — NSE-preferred note t
 status: executed
 filed: "2026-12-04"
 executed: "2026-12-04"
-completed_md: 604
+completed_md: "604"
 area: "data"
 slices:
   - id: S1
@@ -290,3 +290,32 @@ by Fabtech Technologies Cleanrooms Ltd). Applied as the 15th/16th folds:
 final `make maint` 10/10 re-stamped the cache — integrity rc 0, snapshot
 rc 0). Kelvin marked verified-unlisted (no ticker; evidence recorded in
 note + `VERIFIED_TICKERS`).
+
+### Addendum — 2026-12-05 (re-audit after the archive; S5 tail filled)
+
+The proposal was archived on 2026-12-04 with S7 marked executed but logged
+"partial". A 2026-12-05 re-audit (dry run of `ticker_normalise.py`) found the
+frontmatter honest for everything else and exactly two open items:
+
+- **S9 was already applied** (it exists only in the execution-log prose, not
+  in the slice list): `entity_identifiers` holds 0 `NSE:`/`BSE:` pseudo-ISIN
+  rows.
+- **S7's owed India web verification was done** by the 2026-12-04 close-out
+  subagent batches: 118 note-backed names are recorded verified-unlisted,
+  0 unverified, 0 duplicates.
+- **S5 still had 2 fills** (`PAPADMALJI` Papadmalji Agro Foods Ltd
+  INE1V7901010, `QLINE` Q-Line Biotech Ltd INE1G2W01011, both NSE SME).
+  Applied: `PAPADMALJI.NS`, `QLINE.NS`; both ISINs registered. Papadmalji has
+  no note; `Q_Line_Biotech.md` had its `listed: false` dropped and its ticker
+  written.
+- **QLINE contradiction resolved:** the 2026-12-04 web pass had called
+  Q-Line Biotech private/unlisted, but the NSE SME master lists it and the
+  note itself said "Listed on NSE SME (ticker not yet captured)". The master
+  won; the `VERIFIED_TICKERS` entry moved from unlisted to a `.NS` fill, with
+  a regression pin in `tests/test_ticker_normalise.py`. `make
+  derive-countries` then inserted the 2 `home_country` + 2 `listed_in`
+  edges.
+
+Re-run after the fix: S1 move 0 (42 genuine BSE-only/InvIT/delisted
+residuals), S3/S4/S5/S9 all no-ops, S7 fill 0 / unlisted 118 / unverified 0.
+Nothing is pending; the archive stands.

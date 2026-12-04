@@ -981,9 +981,11 @@ def section_rpt_summary(src: Sources, name: str, ticker: str | None) -> dict:
     rows = src.fetch(
         "sources",
         "rpt_transactions",
-        "SELECT period_end_date, count(*), count(DISTINCT counter_party), "
-        "sum(TRY_CAST(amount_during_period AS DOUBLE)) FROM {t} WHERE symbol = ? GROUP BY 1 "
-        "ORDER BY 1 DESC",
+        # ordered by the ISO sibling: the printed period is 'DD-MON-YYYY',
+        # whose text order is not chronological
+        "SELECT period_end_date, MAX(period_end_date_parsed), count(*), "
+        "count(DISTINCT counter_party), sum(TRY_CAST(amount_during_period AS DOUBLE)) "
+        "FROM {t} WHERE symbol = ? GROUP BY 1 ORDER BY 2 DESC",
         [stem],
     )
     if not rows:
@@ -997,7 +999,7 @@ def section_rpt_summary(src: Sources, name: str, ticker: str | None) -> dict:
     return {
         "symbol": stem,
         "periods": [
-            {"period_end": r[0], "txns": r[1], "counterparties": r[2], "amount_sum": r[3]}
+            {"period_end": r[0], "txns": r[2], "counterparties": r[3], "amount_sum": r[4]}
             for r in rows
         ],
         "top_counterparties": [{"name": r[0], "txns": r[1]} for r in parties],

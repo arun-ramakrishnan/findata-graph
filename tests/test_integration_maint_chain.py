@@ -45,6 +45,8 @@ from helpers.graph import embeddings as emb  # noqa: E402
 from helpers.graph import query  # noqa: E402
 from helpers.graph import csr  # noqa: E402
 from helpers.graph import derive_cited_in as dci  # noqa: E402
+from helpers.graph import derive_countries as dco  # noqa: E402
+from helpers.graph import derive_indices as din  # noqa: E402
 from helpers.graph import derive_hyperedges as dh_mod  # noqa: E402
 from helpers.graph import hyper_arrow as har  # noqa: E402
 from helpers.core import git_state  # noqa: E402
@@ -551,6 +553,18 @@ def _shim_derive_cited_in(p, mp, args):
     return _rc(dci._cli(list(args)))
 
 
+def _shim_derive_countries(p, mp, args):
+    mp.setattr(dco, "WORKLIST", p.root / "findata" / "Misc" / "country_worklist.json")
+    mp.setattr(dco, "connect", lambda *a, **k: db_connect(str(p.db)))
+    return _rc(dco._cli(list(args)))
+
+
+def _shim_derive_indices(p, mp, args):
+    mp.setattr(din, "WORKLIST", p.root / "findata" / "Misc" / "index_worklist.json")
+    mp.setattr(din, "connect", lambda *a, **k: db_connect(str(p.db)))
+    return _rc(din._cli(list(args)))
+
+
 def _shim_static_checks_full(p, mp, args):
     # The --full validation backstop reads the REAL repo (not the sandbox
     # vault, which carries intentional defects) and is covered by its own
@@ -592,6 +606,8 @@ _SHIMS = {
     "helpers/misc/backfill_identifiers.py": _shim_identifiers,
     "helpers/maintenance/fold_identifiers.py": _shim_fold_identifiers,
     "helpers/graph/derive_cited_in.py": _shim_derive_cited_in,
+    "helpers/graph/derive_countries.py": _shim_derive_countries,
+    "helpers/graph/derive_indices.py": _shim_derive_indices,
     "helpers/validators/static_checks.py": _shim_static_checks_full,
     "helpers/validators/frontmatter_schema.py": _shim_frontmatter_report,
     "helpers/graph/derive_hyperedges.py": _shim_derive_hyperedges,
@@ -688,6 +704,8 @@ EXPECTED_FULL_SCRIPTS = [
     "helpers/maintenance/build_sector_hierarchy.py",
     "helpers/graph/embeddings.py",
     "helpers/maintenance/rebuild_doc_search.py",
+    "helpers/graph/derive_countries.py",
+    "helpers/graph/derive_indices.py",
     "helpers/graph/query.py",
     "helpers/graph/query.py",
     "helpers/graph/algorithms.py",
@@ -814,6 +832,12 @@ class TestMaintChain:
         # repo's graph store happens to be served, and the order
         # assertion reads a phantom mismatch (2026-10-24 gate arc).
         monkeypatch.setattr(maint, "_graph_store_served", lambda: False)
+        # The exit re-stamp probe reads the REAL repo's graph cache (its
+        # default path is module PROJECT_ROOT), which the hermetic chain
+        # never touches: pin the "stamps survived" verdict so the chain is
+        # deterministic. The exit re-stamp's own behavior is covered by
+        # tests/test_maint.py::TestExitRestamp.
+        monkeypatch.setattr(maint, "_centrality_stamps_missing", lambda *a, **k: False)
         record = _make_dispatcher(project, monkeypatch, [])
         assert maint.main(["--full"]) == 0
         executed = _scripts(record)
@@ -842,6 +866,12 @@ class TestMaintChain:
         bytes identical, and derived tables (events/quotes plus the
         doc_search sidecar in canonical row order) unchanged."""
         monkeypatch.setattr(maint, "_graph_store_served", lambda: False)
+        # The exit re-stamp probe reads the REAL repo's graph cache (its
+        # default path is module PROJECT_ROOT), which the hermetic chain
+        # never touches: pin the "stamps survived" verdict so the chain is
+        # deterministic. The exit re-stamp's own behavior is covered by
+        # tests/test_maint.py::TestExitRestamp.
+        monkeypatch.setattr(maint, "_centrality_stamps_missing", lambda *a, **k: False)
         record = _make_dispatcher(project, monkeypatch, [])
         assert maint.main(["--full"]) == 0
         expected = _full_expected_steps()

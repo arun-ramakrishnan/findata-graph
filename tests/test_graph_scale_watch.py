@@ -487,3 +487,100 @@ def test_live_hyper_thresholds_match_doctrine() -> None:
     assert graph_scale_watch.H_INCIDENCE_FIRE == 250_000
     assert graph_scale_watch.MAX_HYPEREDGE_WARN == 1_000
     assert graph_scale_watch.CLIQUE_TAX_WARN == 3_400_000
+
+
+def _mk_hyper_family_db(tmp_path: Path, families: dict[str, tuple[int, ...]]) -> Path:
+    """Cache whose hyperedges carry a family (``h_edge.edge_type``), so the
+    watcher can split all-family counts from the lane scope."""
+    db = _mk_db(tmp_path, doubled=10, directed=5)
+    con = duckdb.connect(str(db))
+    con.execute("CREATE TABLE h_edge (id BIGINT, edge_type VARCHAR)")
+    con.execute("CREATE TABLE h_incidence (edge_id BIGINT, entity_name VARCHAR)")
+    eid = 0
+    for family, groups in families.items():
+        for m in groups:
+            con.execute("INSERT INTO h_edge VALUES (?, ?)", [eid, family])
+            con.executemany(
+                "INSERT INTO h_incidence VALUES (?, ?)",
+                [(eid, f"n{i}") for i in range(m)],
+            )
+            eid += 1
+    con.close()
+    return db
+
+
+def test_hyper_giant_outside_lane_scope_does_not_warn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A giant in an opt-in family (country/india, 6,016 members live) is a
+    property of the data, not a lane-budget signal: the WARNs decide on the
+    lane scope and the all-family number still prints."""
+    monkeypatch.setattr(graph_scale_watch, "MAX_HYPEREDGE_WARN", 5)
+    monkeypatch.setattr(graph_scale_watch, "CLIQUE_TAX_WARN", 20)
+    db = _mk_hyper_family_db(tmp_path, {"country": (50,), "sector": (3,)})
+    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "max hyperedge=50 all families, 3 in lane scope" in out
+    assert "clique tax=1,228 / 3 dyads" in out
+    assert "WARN" not in out
+
+
+def test_hyper_giant_inside_lane_scope_still_warns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(graph_scale_watch, "MAX_HYPEREDGE_WARN", 5)
+    db = _mk_hyper_family_db(tmp_path, {"sector": (50,), "country": (2,)})
+    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    out = capsys.readouterr().out
+    assert rc == 0, "report-only — never a gate failure"
+    assert "max hyperedge 50 >= 5 in lane scope" in out
+    assert "all families 50)" in out
+
+
+def test_lane_scope_matches_hyper_lane_defaults() -> None:
+    """The scope is the union of the lanes' own DEFAULT_SOURCES — never a
+    second hand-kept list."""
+    from helpers.graph.hyper_communities import DEFAULT_SOURCES as communities
+    from helpers.graph.hyper_core_periphery import DEFAULT_SOURCES as core_periphery
+
+    assert set(graph_scale_watch.LANE_SCOPE_FAMILIES) == set(communities) | set(core_periphery)
+
+
+def _mk_layout_db(tmp_path: Path, nodes: int) -> Path:
+    db = _mk_hyper_db(tmp_path, groups=(2,))
+    con = duckdb.connect(str(db))
+    con.execute("CREATE TABLE v_node (id BIGINT)")
+    con.execute("INSERT INTO v_node SELECT i FROM range(?)" + " t(i)", [nodes])
+    con.close()
+    return db
+
+
+def test_layout_ceiling_warns_near_the_refusal_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(graph_scale_watch, "LAYOUT_MAX_NODES", 100)
+    db = _mk_layout_db(tmp_path, nodes=90)
+    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    out = capsys.readouterr().out
+    assert rc == 0, "report-only — never a gate failure"
+    assert "layout-ceiling-watch: v_node=90 of 100 (90%)" in out
+    assert "layout-ceiling-watch: v_node=90 of 100 (90%) WARN" in out
+
+
+def test_layout_ceiling_ok_below_fraction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(graph_scale_watch, "LAYOUT_MAX_NODES", 100)
+    db = _mk_layout_db(tmp_path, nodes=64)
+    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "layout-ceiling-watch: v_node=64 of 100 (64%) OK" in out
+
+
+def test_layout_ceiling_constant_matches_layout() -> None:
+    from helpers.graph import layout
+
+    assert graph_scale_watch.LAYOUT_MAX_NODES == layout._MAX_NODES
+    assert graph_scale_watch.LAYOUT_WARN_FRACTION == 0.8

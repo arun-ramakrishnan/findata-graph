@@ -112,6 +112,12 @@ VERIFIED_TICKERS: dict[str, tuple[str | None, str]] = {
         "001399.SZ",
         "web: HKC Corporation Ltd, Shenzhen main board 001399 (IPO 2026-06-26); no SZSE master in the store — fill by hand",
     ),
+    # The earlier web pass called this private; the NSE SME master has it
+    # (the note itself says "Listed on NSE SME (ticker not yet captured)").
+    "Q-Line Biotech": (
+        "QLINE.NS",
+        "NSE master QLINE 'Q-Line Biotech Limited' INE1G2W01011 (SME, series ST)",
+    ),
     # S7 web-verified unlisted (None = verified not publicly traded)
     "Abhyudaya Co-operative Bank": (None, "web: multi-state scheduled cooperative bank, unlisted"),
     "Accelya Holding World": (
@@ -278,7 +284,6 @@ VERIFIED_TICKERS: dict[str, tuple[str | None, str]] = {
     ),
     "PhonePe": (None, "web: privately held, backed by Walmart"),
     "Q Tech India": (None, "web: private limited (Dixon acquired 51% Sep 2025); unlisted"),
-    "Q-Line Biotech": (None, "web: private diagnostics/biotech"),
     "RPG Enterprises": (None, "web: holding group, not a listed entity"),
     "Reliance Consumer Products": (None, "web: unlisted subsidiary of Reliance Industries"),
     "Reliance Retail": (None, "web: unlisted subsidiary of Reliance Industries"),
@@ -758,7 +763,7 @@ def plan_fills(con, names: list[tuple[str, str | None]], masters: dict[str, list
             " and ticker != '' and entity_type = 'company'"
         ).fetchall()
     }
-    out: dict[str, list[dict]] = {"fill": [], "unlisted": [], "unverified": [], "dup": []}
+    out: dict[str, list] = {"fill": [], "unlisted": [], "unverified": [], "dup": []}
     for name, path in names:
         if name in VERIFIED_TICKERS:
             ticker, evidence = VERIFIED_TICKERS[name]
@@ -868,7 +873,7 @@ def plan_s4(con) -> list[dict]:
         v = con.execute(
             "select entity_type, file_path, ticker from entities where name = ?", [variant]
         ).fetchone()
-        rec = {"canonical": canon, "variant": variant, "status": "fold"}
+        rec: dict = {"canonical": canon, "variant": variant, "status": "fold"}
         if v is None:
             rec["status"] = "already-absent"
         elif c is None:
@@ -1095,12 +1100,12 @@ def _price_census(tickers: list[str]) -> dict:
         for i in range(0, len(tickers), 500):
             chunk = tickers[i : i + 500]
             ph = ",".join("?" * len(chunk))
-            n = con.execute(
+            row_n = con.execute(
                 f"select count(distinct symbol) from px where symbol in ({ph})", chunk
-            ).fetchone()[0]
-            m = con.execute(f"select count(*) from px where symbol in ({ph})", chunk).fetchone()[0]
-            with_prices += n
-            total += m
+            ).fetchone()
+            row_m = con.execute(f"select count(*) from px where symbol in ({ph})", chunk).fetchone()
+            with_prices += row_n[0] if row_n else 0
+            total += row_m[0] if row_m else 0
     finally:
         con.close()
     return {"checked": len(tickers), "with_prices": with_prices, "rows": total}

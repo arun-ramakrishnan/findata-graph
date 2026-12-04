@@ -61,6 +61,9 @@ if str(_REPO_ROOT) not in sys.path:
 from helpers.core.countries import (  # noqa: E402
     COUNTRY_VOCABULARY,  # noqa: F401  # re-export: the home_country target set
     EXCHANGE_VOCABULARY,  # noqa: F401  # re-export: the listed_in target set
+    INSTRUMENT_SUFFIXES,
+    MASTER_EXCHANGE_COUNTRIES,
+    MASTER_EXCHANGE_NAMES,
     PLAIN_TICKER_OVERRIDES,  # noqa: F401  # re-export (tests + curation docs)
     TICKER_SUFFIX_TO_COUNTRY,  # noqa: F401  # re-export
     TICKER_SUFFIX_TO_EXCHANGE,  # noqa: F401  # re-export
@@ -86,6 +89,41 @@ SOURCE_REF = "derive:exchanges:ticker-suffix"
 LEGACY_EDGE_TYPE = "listed_in"
 LEGACY_SOURCE_REF = "derive:countries:ticker-suffix"
 WORKLIST = _REPO_ROOT / "findata" / "Misc" / "country_worklist.json"
+SOURCES_DB = _REPO_ROOT / "memory" / "data" / "sources.duckdb"
+
+
+def master_symbol_venues(conn) -> dict[str, str]:
+    """symbol -> exchange-master code, read from the sources store.
+
+    The suffix alone cannot say which venue a plain US symbol trades on, but
+    the exchange master can. Empty when the store is missing or the
+    connection cannot attach it (SQLite unit fixtures): callers then keep the
+    conservative today-behavior (no venue, worklisted).
+    """
+    if not SOURCES_DB.is_file():
+        return {}
+    try:
+        conn.execute(f"ATTACH '{SOURCES_DB}' AS src_master (READ_ONLY)")
+    except Exception:  # noqa: BLE001  # already attached, or a non-DuckDB fixture
+        pass
+    try:
+        rows = conn.execute(
+            "SELECT symbol, exchange FROM src_master.exchange_listings"
+            " WHERE exchange IN ('NASDAQ','NYSE','NYSEAMER')"
+        ).fetchall()
+    except Exception:  # noqa: BLE001  # no src_master in this connection
+        return {}
+    return {sym: ex for sym, ex in rows}
+
+
+def _instrument_base(ticker: str | None) -> tuple[str, str] | tuple[None, None]:
+    """(base symbol, instrument suffix) for a warrant/unit/rights series."""
+    t = (ticker or "").strip()
+    if "." not in t:
+        return None, None
+    base, suf = t[: t.rfind(".")], t[t.rfind(".") :].upper()
+    return (base, suf) if suf in INSTRUMENT_SUFFIXES else (None, None)
+
 
 # The ticker maps + classify_ticker / classify_venue live in
 # helpers/core/countries.py (shared with geo_converge / sync_tags /
@@ -117,8 +155,29 @@ def derive_rows(conn) -> tuple[list, list, list, dict]:
         "SELECT name, ticker, sector_classification FROM entities "
         "WHERE entity_type = 'company' ORDER BY name"
     ).fetchall()
+    master = master_symbol_venues(conn)
+    ticker_by_name = {n: t for n, t, _ in rows}
     for name, ticker, sector in rows:
+        # Instrument series (warrants/units/rights) carry no venue or country
+        # of their own: resolve the BASE symbol, entity ticker first, master
+        # second, and never guess (R2).
+        base, isuf = _instrument_base(ticker)
+        series_venue: tuple[str, str] | None = None
+        series_country: str | None = None
+        if isuf and base:
+            base_ticker = ticker_by_name.get(base) or ""
+            venue_name, _vvia = classify_venue(base_ticker)
+            if venue_name:
+                series_venue = (venue_name, f"instrument:{isuf}:base-entity")
+                series_country = classify_ticker(base_ticker)[0]
+            else:
+                code = master.get(base)
+                if code and code in MASTER_EXCHANGE_NAMES:
+                    series_venue = (MASTER_EXCHANGE_NAMES[code], f"instrument:{isuf}:master")
+                    series_country = MASTER_EXCHANGE_COUNTRIES.get(code)
         country, via = classify_ticker(ticker)
+        if country is None and series_country:
+            country, via = series_country, f"instrument:{isuf}"
         if country is None:
             worklist.append(
                 {
@@ -126,13 +185,19 @@ def derive_rows(conn) -> tuple[list, list, list, dict]:
                     "ticker": ticker,
                     "sector": sector,
                     "geography_tag": geo_tags.get(name),
-                    "reason": via,
+                    "reason": "instrument_suffix_no_base" if isuf else via,
                 }
             )
             continue
         counts[country] = counts.get(country, 0) + 1
         home.append((name, country, {"ticker": ticker, "via": via}, HOME_SOURCE_REF))
         exchange, vvia = classify_venue(ticker)
+        if exchange is None and series_venue:
+            exchange, vvia = series_venue
+        elif exchange is None and ticker and "." not in ticker:
+            code = master.get(ticker)
+            if code and code in MASTER_EXCHANGE_NAMES:
+                exchange, vvia = MASTER_EXCHANGE_NAMES[code], "plain:master"
         if exchange:
             venue.append((name, exchange, {"ticker": ticker, "via": vvia}, SOURCE_REF))
     return home, venue, worklist, counts

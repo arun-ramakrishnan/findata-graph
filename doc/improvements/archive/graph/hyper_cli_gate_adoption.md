@@ -1,35 +1,35 @@
 ---
 title: "Hyper lanes from the command line and gate runs — shared set filter, freshness pin, QA pins, a CLI consumer"
-status: proposed
+status: executed
 filed: "2026-12-03"
-executed: null
-completed_md: null
+executed: "2026-12-05"
+completed_md: "606"
 area: "graph"
 slices:
   - id: S1
     title: "Shared set view: `set_view()` in hyper_arrow.py + `--min-k` on every hyper lane CLI"
-    status: proposed
-    executed: null
+    status: executed
+    executed: "2026-12-03"
   - id: S2
     title: "`make hyper-check` freshness pin for the six hyper metrics (advisory leg, qa promotion after burn-in)"
-    status: proposed
-    executed: null
+    status: executed
+    executed: "2026-12-03"
   - id: S3
     title: "Hyper QA pins as gate steps: `hyper-spectral-check` + new `hyper-core-periphery-check`"
-    status: proposed
-    executed: null
+    status: executed
+    executed: "2026-12-03"
   - id: S4
     title: "`company_query snapshot` reads the hyper layer: core-periphery rank + shared hyperedges"
-    status: proposed
-    executed: null
+    status: executed
+    executed: "2026-12-03"
   - id: S5
     title: "Gate-step teeth: tests for the hyper gate steps and validator"
-    status: proposed
-    executed: null
+    status: executed
+    executed: "2026-12-03"
   - id: S6
     title: "Date the prediction-grade hyperedges (valid_from backfill) — unblocks the predict bank's temporal split"
-    status: deferred
-    executed: null
+    status: executed
+    executed: "2026-12-05"
 ---
 
 <!-- schema: doc/okf/frontmatter.proposal.v1.json — the bold-line header
@@ -157,6 +157,12 @@ event date and the triage journal. Unblocks the temporal split in the
 predict bank and any "as of" hyper consumer. Deferred: it is a producer
 change with an eval-gate bullet, not a CLI wiring.
 
+**Delivered 2026-12-05 by the separate `hyper_edge_dating` arc**
+(archived, completed.md #599): 198 dated hyperedges / 2151 dated
+incidences across the edition, event, jv, merger and demerger families.
+Merger/demerger dates come from the corporate record (XBRL/web), not the
+triage journal, which is gitignored and carries no date.
+
 ## 3. Gate budget
 
 | Step | Leg | Cost | Notes |
@@ -187,3 +193,27 @@ change with an eval-gate bullet, not a CLI wiring.
   re-derive it.
 - Not verified: the current advisory gate's time budget, and whether
   `hyper_predict_bank.py` runs green on the live store today.
+
+## 6. Resolution (executed 2026-12-03; S6 2026-12-05)
+
+- **S1:** `set_view(incidence, *, min_k=1)` in `helpers/graph/hyper_arrow.py`;
+  `--min-k` on the hyper_communities, hyper_centralities,
+  hyper_core_periphery, hyper_spectral, hyper_spectral_cluster, hyper_predict,
+  hyper_trails and hyper_hif lanes (SQL keep-set for HIF), each printing the
+  kept/dropped split by cause; tests in `tests/test_hyper_arrow_live_path.py`.
+- **S2:** `helpers/validators/hyper_freshness.py`; `make hyper-check`
+  (`hyper-fresh` alias); advisory gate step `hyper-fresh-check`; live verdict
+  OK; teeth in `tests/test_hyper_freshness.py`.
+- **S3:** `hyper-spectral-check` as an advisory step; new
+  `helpers/validators/hyper_core_periphery_check.py` +
+  `make hyper-core-periphery-check` (planted core 0.987 vs 0.623 at seed 42,
+  seed-sensitivity, `--live` opt-in refit, ≈0.34 s);
+  `tests/test_hyper_core_periphery_check.py`.
+- **S4:** `company_query snapshot` is now 16 sections: `core_periphery`
+  (value/rank/of/seed/n_iter) and `shared_hyperedges` (top co-members over
+  k≥3 per family); `doc/reference/company_query.md` updated; live smoke
+  HDFC Bank coreness 0.340, rank 977/1233.
+- **S5:** `test_advisory_gate_includes_hyper_pins` in
+  `tests/test_run_gate_report.py` pins the three hyper steps.
+- **S6:** executed by `hyper_edge_dating` (#599) as noted in §2.
+- Verification: 193 passed, 1 skipped; ruff check + format clean.
