@@ -7,7 +7,9 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "1e042d2e67f16485"
+  "fingerprint": "1e042d2e67f16485",
+  "helpers": [],
+  "helpers_fingerprint": ""
  },
  {
   "scope": "app",
@@ -17,7 +19,9 @@
   "reviewed": "2026-09-18",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "d091777e768dfe46"
+  "fingerprint": "d091777e768dfe46",
+  "helpers": [],
+  "helpers_fingerprint": ""
  },
  {
   "scope": "app",
@@ -27,7 +31,12 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "2b0c4099b80b6125"
+  "fingerprint": "2b0c4099b80b6125",
+  "helpers": [
+   "_doc_title",
+   "_iter_doc_files"
+  ],
+  "helpers_fingerprint": "49402ed2d085116b"
  },
  {
   "scope": "app",
@@ -37,7 +46,12 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "533ac8ef7f83e07c"
+  "fingerprint": "533ac8ef7f83e07c",
+  "helpers": [
+   "_doc_title",
+   "_resolve_doc_path"
+  ],
+  "helpers_fingerprint": "b84fca403e09c6b3"
  },
  {
   "scope": "app",
@@ -47,7 +61,14 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "40709b6ab6ba7a11"
+  "fingerprint": "40709b6ab6ba7a11",
+  "helpers": [
+   "_doc_title",
+   "_docs_index_search",
+   "_iter_doc_files",
+   "_snippet"
+  ],
+  "helpers_fingerprint": "c15a41397dc778b0"
  },
  {
   "scope": "app",
@@ -57,7 +78,11 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "146aaed88caa2257"
+  "fingerprint": "146aaed88caa2257",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -67,7 +92,12 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "0da365909fccdb2b"
+  "fingerprint": "0da365909fccdb2b",
+  "helpers": [
+   "get_db_connection",
+   "parse_yaml_frontmatter"
+  ],
+  "helpers_fingerprint": "29aafc50f3a33f08"
  },
  {
   "scope": "app",
@@ -77,7 +107,13 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "9b9039d435044af5"
+  "fingerprint": "9b9039d435044af5",
+  "helpers": [
+   "_entity_file_path",
+   "_resolve_entity_with_type_or_404",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "ba41638aa2161751"
  },
  {
   "scope": "app",
@@ -87,7 +123,11 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "4d06b20f3bdcdc27"
+  "fingerprint": "4d06b20f3bdcdc27",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -97,7 +137,12 @@
   "reviewed": "2026-10-19",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "23699a444d51aca1"
+  "fingerprint": "23699a444d51aca1",
+  "helpers": [
+   "_sqlite_edge_union_sql",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "ffcde7ded3ef1fa6"
  },
  {
   "scope": "app",
@@ -107,7 +152,11 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "60a0547a5e533b6d"
+  "fingerprint": "60a0547a5e533b6d",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -117,7 +166,11 @@
   "reviewed": "2026-09-18",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "a8a96eed23cedb02"
+  "fingerprint": "a8a96eed23cedb02",
+  "helpers": [
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "2659dbe8cf7969f7"
  },
  {
   "scope": "app",
@@ -127,7 +180,11 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "e6e7669f98e52a7c"
+  "fingerprint": "e6e7669f98e52a7c",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -137,7 +194,11 @@
   "reviewed": "2026-09-18",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "dac1327e58dde846"
+  "fingerprint": "dac1327e58dde846",
+  "helpers": [
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "2659dbe8cf7969f7"
  },
  {
   "scope": "app",
@@ -147,7 +208,11 @@
   "reviewed": "2026-09-18",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "02802858004af623"
+  "fingerprint": "02802858004af623",
+  "helpers": [
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "2659dbe8cf7969f7"
  },
  {
   "scope": "app",
@@ -157,7 +222,11 @@
   "reviewed": "2026-09-18",
   "method": "source+observed",
   "verdict": "clean",
-  "fingerprint": "02802858004af623"
+  "fingerprint": "02802858004af623",
+  "helpers": [
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "2659dbe8cf7969f7"
  },
  {
   "scope": "app",
@@ -167,7 +236,13 @@
   "reviewed": "2026-09-18",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "6e0530f4b3e38260"
+  "fingerprint": "6e0530f4b3e38260",
+  "helpers": [
+   "_hyper_min_k_or_400",
+   "_hyper_present",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "aec5dab00f04a7d1"
  },
  {
   "scope": "app",
@@ -177,7 +252,15 @@
   "reviewed": "2026-09-18",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "681c4d6bbbbd99a8"
+  "fingerprint": "681c4d6bbbbd99a8",
+  "helpers": [
+   "_hyper_min_k_or_400",
+   "_hyper_neighbors_set_view",
+   "_hyper_present",
+   "_resolve_entity_with_type_or_404",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "268cb3ef14c38fac"
  },
  {
   "scope": "app",
@@ -187,7 +270,15 @@
   "reviewed": "2026-09-18",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "2d4a075fb723295a"
+  "fingerprint": "2d4a075fb723295a",
+  "helpers": [
+   "_hyper_blocks",
+   "_hyper_min_k_or_400",
+   "_hyper_present",
+   "_hyper_structure_set_view",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "f2ecbb8f4fce17b2"
  },
  {
   "scope": "app",
@@ -198,7 +289,15 @@
   "method": "source+observed",
   "verdict": "clean",
   "fingerprint": "2d4a075fb723295a",
-  "note": "new opt-in ?min_k=N path (int>=1 else 400, never reaches SQL) runs the shared set_view guard over all 57k incidences in Python — 235-300 ms vs 54 ms default, bounded by store size, no amplification; default SQL path gains an ORDER BY tiebreak"
+  "note": "new opt-in ?min_k=N path (int>=1 else 400, never reaches SQL) runs the shared set_view guard over all 57k incidences in Python — 235-300 ms vs 54 ms default, bounded by store size, no amplification; default SQL path gains an ORDER BY tiebreak",
+  "helpers": [
+   "_hyper_blocks",
+   "_hyper_min_k_or_400",
+   "_hyper_present",
+   "_hyper_structure_set_view",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "f2ecbb8f4fce17b2"
  },
  {
   "scope": "app",
@@ -209,7 +308,11 @@
   "method": "source",
   "verdict": "clean",
   "fingerprint": "81cb8436589a2cbf",
-  "note": "re-review 2026-11-20 gate triage: metric name allowlist-gated (400 otherwise), all SQL bound-parameter (WHERE metric = ?); delta since 2026-10-30 is the db_swap engine-agnostic connection wiring + ruff format — no new input paths"
+  "note": "re-review 2026-11-20 gate triage: metric name allowlist-gated (400 otherwise), all SQL bound-parameter (WHERE metric = ?); delta since 2026-10-30 is the db_swap engine-agnostic connection wiring + ruff format — no new input paths",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -219,7 +322,12 @@
   "reviewed": "2026-09-18",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "cdbc4770a9ffcb81"
+  "fingerprint": "cdbc4770a9ffcb81",
+  "helpers": [
+   "_cached_near_duplicates",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "c504891de3d50d05"
  },
  {
   "scope": "app",
@@ -230,7 +338,17 @@
   "method": "source+live",
   "verdict": "clean",
   "fingerprint": "99f835d8cb52f9a5",
-  "note": "route handler unchanged (fingerprint intact) but its helper _company_neighbors_bundle changed: adds core_periphery + shared_hyperedges annotations from the research store, bound-parameter SQL, degrades to None/{} instead of 500"
+  "note": "route handler unchanged (fingerprint intact) but its helper _company_neighbors_bundle changed: adds core_periphery + shared_hyperedges annotations from the research store, bound-parameter SQL, degrades to None/{} instead of 500",
+  "helpers": [
+   "_company_neighbors_bundle",
+   "_parse_as_of_or_400",
+   "_resolve_entity_with_type_or_404",
+   "_sector_neighbors_bundle",
+   "_sub_sector_neighbors_bundle",
+   "_super_sector_neighbors_bundle",
+   "_theme_neighbors_bundle"
+  ],
+  "helpers_fingerprint": "15605f31cdfe8f45"
  },
  {
   "scope": "app",
@@ -240,7 +358,14 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "580f47597efdcc00"
+  "fingerprint": "580f47597efdcc00",
+  "helpers": [
+   "_hyper_features",
+   "_hyper_min_k_or_400",
+   "_resolve_entity_or_404",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "250166ed1d707229"
  },
  {
   "scope": "app",
@@ -250,7 +375,11 @@
   "reviewed": "2026-09-18",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "01fa25e8edcca0a9"
+  "fingerprint": "01fa25e8edcca0a9",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -260,7 +389,11 @@
   "reviewed": "2026-09-18",
   "method": "source+observed",
   "verdict": "clean",
-  "fingerprint": "01fa25e8edcca0a9"
+  "fingerprint": "01fa25e8edcca0a9",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -270,7 +403,13 @@
   "reviewed": "2026-12-03",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "c5b5a94005ed3da1"
+  "fingerprint": "c5b5a94005ed3da1",
+  "helpers": [
+   "_is_same_origin_request",
+   "_reset_graph_connection",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "78cd5c6e1f6a07d4"
  },
  {
   "scope": "app",
@@ -280,7 +419,13 @@
   "reviewed": "2026-12-03",
   "method": "source",
   "verdict": "note:low (SEC-5 no auth on mutating POST; deploy-gated, Phase 4 dormant; same-origin guard added 081af879d strengthens CSRF posture)",
-  "fingerprint": "c5b5a94005ed3da1"
+  "fingerprint": "c5b5a94005ed3da1",
+  "helpers": [
+   "_is_same_origin_request",
+   "_reset_graph_connection",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "78cd5c6e1f6a07d4"
  },
  {
   "scope": "app",
@@ -290,7 +435,12 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "2e9203f4b172e9c7"
+  "fingerprint": "2e9203f4b172e9c7",
+  "helpers": [
+   "get_db_connection",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "ea3681cc4f147ec4"
  },
  {
   "scope": "app",
@@ -300,7 +450,12 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "aa76713de754fc92"
+  "fingerprint": "aa76713de754fc92",
+  "helpers": [
+   "_resolve_entity_or_404",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "1a70b79908eb6d0d"
  },
  {
   "scope": "app",
@@ -310,7 +465,13 @@
   "reviewed": "2026-09-28",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "b2e4b6b1df957ab6"
+  "fingerprint": "b2e4b6b1df957ab6",
+  "helpers": [
+   "_parse_as_of_or_400",
+   "_resolve_entity_or_404",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "d57c443441edf4a6"
  },
  {
   "scope": "app",
@@ -320,7 +481,11 @@
   "reviewed": "2026-09-18",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "73721099a015705c"
+  "fingerprint": "73721099a015705c",
+  "helpers": [
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "2659dbe8cf7969f7"
  },
  {
   "scope": "app",
@@ -330,7 +495,11 @@
   "reviewed": "2026-09-18",
   "method": "source+observed",
   "verdict": "clean",
-  "fingerprint": "73721099a015705c"
+  "fingerprint": "73721099a015705c",
+  "helpers": [
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "2659dbe8cf7969f7"
  },
  {
   "scope": "app",
@@ -340,7 +509,14 @@
   "reviewed": "2026-10-19",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "ee492eab3a000734"
+  "fingerprint": "ee492eab3a000734",
+  "helpers": [
+   "_hyper_present",
+   "_sqlite_edge_union_sql",
+   "get_db_connection",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "927c2f658237a161"
  },
  {
   "scope": "app",
@@ -350,7 +526,11 @@
   "reviewed": "2026-09-23",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "dc812a6c7f60700a"
+  "fingerprint": "dc812a6c7f60700a",
+  "helpers": [
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "2659dbe8cf7969f7"
  },
  {
   "scope": "app",
@@ -360,7 +540,11 @@
   "reviewed": "2026-09-23",
   "method": "source+observed",
   "verdict": "note:low",
-  "fingerprint": "dc812a6c7f60700a"
+  "fingerprint": "dc812a6c7f60700a",
+  "helpers": [
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "2659dbe8cf7969f7"
  },
  {
   "scope": "app",
@@ -371,7 +555,13 @@
   "method": "source",
   "verdict": "clean",
   "fingerprint": "10a84ec990df5682",
-  "note": "re-review 2026-11-20 gate triage: db_swap S2 engine-agnostic probe swap (_research_has_column/_research_table_exists) + ruff format; both lookups stay bound-parameter, the only f-string reflects store-read registry data into the JSON response, not SQL"
+  "note": "re-review 2026-11-20 gate triage: db_swap S2 engine-agnostic probe swap (_research_has_column/_research_table_exists) + ruff format; both lookups stay bound-parameter, the only f-string reflects store-read registry data into the JSON response, not SQL",
+  "helpers": [
+   "_research_has_column",
+   "_research_table_exists",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "91b5e2cf1415888b"
  },
  {
   "scope": "app",
@@ -381,7 +571,11 @@
   "reviewed": "2026-09-18",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "85d90dbe93d72f8b"
+  "fingerprint": "85d90dbe93d72f8b",
+  "helpers": [
+   "_scripts_index_search"
+  ],
+  "helpers_fingerprint": "20dbd3ffe43b46b3"
  },
  {
   "scope": "app",
@@ -392,7 +586,13 @@
   "method": "source+live",
   "verdict": "clean",
   "fingerprint": "69ad25607d23a8e5",
-  "note": "re-review 2026-11-16 after S2 DuckDB sidecar branch (duckdb_fts_sql_topk_regression): q/doc_type flow parameterized in search_notes_duckdb (tokens as ? params; doc_type via where_extra params); FTS match strings are query-language expressions with token quoting (fts_match_expr) — no SQL interpolation of user input; sidecar opened read-only; syntax errors converted to 400 (not 500)"
+  "note": "re-review 2026-11-16 after S2 DuckDB sidecar branch (duckdb_fts_sql_topk_regression): q/doc_type flow parameterized in search_notes_duckdb (tokens as ? params; doc_type via where_extra params); FTS match strings are query-language expressions with token quoting (fts_match_expr) — no SQL interpolation of user input; sidecar opened read-only; syntax errors converted to 400 (not 500)",
+  "helpers": [
+   "_search_legacy_fts5",
+   "_search_params",
+   "_sidecar_search_or_bad_request"
+  ],
+  "helpers_fingerprint": "3ef88cf63fa5fd9f"
  },
  {
   "scope": "app",
@@ -402,7 +602,13 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "d1e9385999f6e5e3"
+  "fingerprint": "d1e9385999f6e5e3",
+  "helpers": [
+   "_super_sector_hierarchy",
+   "get_db_connection",
+   "parse_yaml_frontmatter"
+  ],
+  "helpers_fingerprint": "94e6ec7b57d1a49f"
  },
  {
   "scope": "app",
@@ -412,7 +618,11 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "3a57303ff6e63346"
+  "fingerprint": "3a57303ff6e63346",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -422,7 +632,9 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "d94a630f9f46ed3c"
+  "fingerprint": "d94a630f9f46ed3c",
+  "helpers": [],
+  "helpers_fingerprint": ""
  },
  {
   "scope": "app",
@@ -432,7 +644,9 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "d8f1f6c67b8f2564"
+  "fingerprint": "d8f1f6c67b8f2564",
+  "helpers": [],
+  "helpers_fingerprint": ""
  },
  {
   "scope": "app",
@@ -442,7 +656,9 @@
   "reviewed": "2026-08-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "13a88863378ef0ae"
+  "fingerprint": "13a88863378ef0ae",
+  "helpers": [],
+  "helpers_fingerprint": ""
  },
  {
   "scope": "extractors",
@@ -493,7 +709,12 @@
   "reviewed": "2026-09-19",
   "method": "source+observed+remediated",
   "verdict": "REMEDIATED",
-  "fingerprint": "cdbc4770a9ffcb81"
+  "fingerprint": "cdbc4770a9ffcb81",
+  "helpers": [
+   "_cached_near_duplicates",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "c504891de3d50d05"
  },
  {
   "scope": "extractors",
@@ -534,7 +755,9 @@
   "method": "source",
   "fingerprint": "1e042d2e67f16485",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [],
+  "helpers_fingerprint": ""
  },
  {
   "scope": "app",
@@ -545,7 +768,9 @@
   "method": "source",
   "fingerprint": "1e042d2e67f16485",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [],
+  "helpers_fingerprint": ""
  },
  {
   "scope": "app",
@@ -556,7 +781,9 @@
   "method": "source",
   "fingerprint": "d091777e768dfe46",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [],
+  "helpers_fingerprint": ""
  },
  {
   "scope": "app",
@@ -567,7 +794,9 @@
   "method": "source",
   "fingerprint": "d091777e768dfe46",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [],
+  "helpers_fingerprint": ""
  },
  {
   "scope": "app",
@@ -578,7 +807,12 @@
   "method": "source",
   "fingerprint": "2b0c4099b80b6125",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "_doc_title",
+   "_iter_doc_files"
+  ],
+  "helpers_fingerprint": "49402ed2d085116b"
  },
  {
   "scope": "app",
@@ -589,7 +823,12 @@
   "method": "source",
   "fingerprint": "2b0c4099b80b6125",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "_doc_title",
+   "_iter_doc_files"
+  ],
+  "helpers_fingerprint": "49402ed2d085116b"
  },
  {
   "scope": "app",
@@ -600,7 +839,12 @@
   "method": "source",
   "fingerprint": "533ac8ef7f83e07c",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "_doc_title",
+   "_resolve_doc_path"
+  ],
+  "helpers_fingerprint": "b84fca403e09c6b3"
  },
  {
   "scope": "app",
@@ -611,7 +855,12 @@
   "method": "source",
   "fingerprint": "533ac8ef7f83e07c",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "_doc_title",
+   "_resolve_doc_path"
+  ],
+  "helpers_fingerprint": "b84fca403e09c6b3"
  },
  {
   "scope": "app",
@@ -622,7 +871,14 @@
   "method": "source",
   "fingerprint": "40709b6ab6ba7a11",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "_doc_title",
+   "_docs_index_search",
+   "_iter_doc_files",
+   "_snippet"
+  ],
+  "helpers_fingerprint": "c15a41397dc778b0"
  },
  {
   "scope": "app",
@@ -633,7 +889,14 @@
   "method": "source",
   "fingerprint": "40709b6ab6ba7a11",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "_doc_title",
+   "_docs_index_search",
+   "_iter_doc_files",
+   "_snippet"
+  ],
+  "helpers_fingerprint": "c15a41397dc778b0"
  },
  {
   "scope": "app",
@@ -644,7 +907,11 @@
   "method": "source",
   "fingerprint": "146aaed88caa2257",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -655,7 +922,11 @@
   "method": "source",
   "fingerprint": "146aaed88caa2257",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -666,7 +937,12 @@
   "method": "source",
   "fingerprint": "0da365909fccdb2b",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "get_db_connection",
+   "parse_yaml_frontmatter"
+  ],
+  "helpers_fingerprint": "29aafc50f3a33f08"
  },
  {
   "scope": "app",
@@ -677,7 +953,12 @@
   "method": "source",
   "fingerprint": "0da365909fccdb2b",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "get_db_connection",
+   "parse_yaml_frontmatter"
+  ],
+  "helpers_fingerprint": "29aafc50f3a33f08"
  },
  {
   "scope": "app",
@@ -688,7 +969,13 @@
   "method": "source",
   "fingerprint": "9b9039d435044af5",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "_entity_file_path",
+   "_resolve_entity_with_type_or_404",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "ba41638aa2161751"
  },
  {
   "scope": "app",
@@ -699,7 +986,13 @@
   "method": "source",
   "fingerprint": "9b9039d435044af5",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "_entity_file_path",
+   "_resolve_entity_with_type_or_404",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "ba41638aa2161751"
  },
  {
   "scope": "app",
@@ -710,7 +1003,11 @@
   "method": "source",
   "fingerprint": "4d06b20f3bdcdc27",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -721,7 +1018,11 @@
   "method": "source",
   "fingerprint": "4d06b20f3bdcdc27",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -732,7 +1033,12 @@
   "method": "source",
   "fingerprint": "23699a444d51aca1",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "_sqlite_edge_union_sql",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "ffcde7ded3ef1fa6"
  },
  {
   "scope": "app",
@@ -743,7 +1049,12 @@
   "method": "source",
   "fingerprint": "23699a444d51aca1",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "_sqlite_edge_union_sql",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "ffcde7ded3ef1fa6"
  },
  {
   "scope": "app",
@@ -754,7 +1065,11 @@
   "method": "source",
   "fingerprint": "60a0547a5e533b6d",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -765,7 +1080,11 @@
   "method": "source",
   "fingerprint": "60a0547a5e533b6d",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -776,7 +1095,11 @@
   "method": "source",
   "fingerprint": "a8a96eed23cedb02",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "2659dbe8cf7969f7"
  },
  {
   "scope": "app",
@@ -787,7 +1110,11 @@
   "method": "source",
   "fingerprint": "a8a96eed23cedb02",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "2659dbe8cf7969f7"
  },
  {
   "scope": "app",
@@ -798,7 +1125,11 @@
   "method": "source",
   "fingerprint": "e6e7669f98e52a7c",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -809,7 +1140,11 @@
   "method": "source",
   "fingerprint": "e6e7669f98e52a7c",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -820,7 +1155,11 @@
   "method": "source",
   "fingerprint": "dac1327e58dde846",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "2659dbe8cf7969f7"
  },
  {
   "scope": "app",
@@ -831,7 +1170,11 @@
   "method": "source",
   "fingerprint": "dac1327e58dde846",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "2659dbe8cf7969f7"
  },
  {
   "scope": "app",
@@ -842,7 +1185,11 @@
   "method": "source",
   "fingerprint": "02802858004af623",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "2659dbe8cf7969f7"
  },
  {
   "scope": "app",
@@ -853,7 +1200,13 @@
   "method": "source",
   "fingerprint": "6e0530f4b3e38260",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "_hyper_min_k_or_400",
+   "_hyper_present",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "aec5dab00f04a7d1"
  },
  {
   "scope": "app",
@@ -864,7 +1217,13 @@
   "method": "source",
   "fingerprint": "6e0530f4b3e38260",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "_hyper_min_k_or_400",
+   "_hyper_present",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "aec5dab00f04a7d1"
  },
  {
   "scope": "app",
@@ -875,7 +1234,15 @@
   "method": "source",
   "fingerprint": "681c4d6bbbbd99a8",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "_hyper_min_k_or_400",
+   "_hyper_neighbors_set_view",
+   "_hyper_present",
+   "_resolve_entity_with_type_or_404",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "268cb3ef14c38fac"
  },
  {
   "scope": "app",
@@ -886,7 +1253,15 @@
   "method": "source",
   "fingerprint": "681c4d6bbbbd99a8",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "_hyper_min_k_or_400",
+   "_hyper_neighbors_set_view",
+   "_hyper_present",
+   "_resolve_entity_with_type_or_404",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "268cb3ef14c38fac"
  },
  {
   "scope": "app",
@@ -897,7 +1272,15 @@
   "method": "source",
   "fingerprint": "2d4a075fb723295a",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "_hyper_blocks",
+   "_hyper_min_k_or_400",
+   "_hyper_present",
+   "_hyper_structure_set_view",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "f2ecbb8f4fce17b2"
  },
  {
   "scope": "app",
@@ -909,7 +1292,11 @@
   "fingerprint": "81cb8436589a2cbf",
   "status": "out_of_scope",
   "note": "the prior 'top= bounds payload' claim was false for link_prediction (13,946 rows / 52.6 MB / ~2.1 s per request, measured); top= now caps link_prediction rows too (3.6 KB, total keeps the full population) — all rows are still parsed first (~1.2 s); one added read-only core_periphery lookup per request; re-review 2026-11-20: top= capped 1..500 bounding payload size, per-request conn closed in finally; unchanged by the probe refactor",
-  "verdict": "clean"
+  "verdict": "clean",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -921,7 +1308,11 @@
   "fingerprint": "81cb8436589a2cbf",
   "status": "out_of_scope",
   "note": "re-review 2026-11-20: read-only graph_analytics reads, no shared mutable state; unchanged by the probe refactor",
-  "verdict": "clean"
+  "verdict": "clean",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -932,7 +1323,12 @@
   "method": "source",
   "fingerprint": "cdbc4770a9ffcb81",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "_cached_near_duplicates",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "c504891de3d50d05"
  },
  {
   "scope": "app",
@@ -943,7 +1339,17 @@
   "method": "source",
   "fingerprint": "99f835d8cb52f9a5",
   "status": "out_of_scope",
-  "note": "route handler unchanged (fingerprint intact) but its helper _company_neighbors_bundle changed: adds core_periphery + shared_hyperedges annotations from the research store, bound-parameter SQL, degrades to None/{} instead of 500; bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "route handler unchanged (fingerprint intact) but its helper _company_neighbors_bundle changed: adds core_periphery + shared_hyperedges annotations from the research store, bound-parameter SQL, degrades to None/{} instead of 500; bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "_company_neighbors_bundle",
+   "_parse_as_of_or_400",
+   "_resolve_entity_with_type_or_404",
+   "_sector_neighbors_bundle",
+   "_sub_sector_neighbors_bundle",
+   "_super_sector_neighbors_bundle",
+   "_theme_neighbors_bundle"
+  ],
+  "helpers_fingerprint": "15605f31cdfe8f45"
  },
  {
   "scope": "app",
@@ -954,7 +1360,17 @@
   "method": "source",
   "fingerprint": "99f835d8cb52f9a5",
   "status": "out_of_scope",
-  "note": "route handler unchanged (fingerprint intact) but its helper _company_neighbors_bundle changed: adds core_periphery + shared_hyperedges annotations from the research store, bound-parameter SQL, degrades to None/{} instead of 500; bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "route handler unchanged (fingerprint intact) but its helper _company_neighbors_bundle changed: adds core_periphery + shared_hyperedges annotations from the research store, bound-parameter SQL, degrades to None/{} instead of 500; bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "_company_neighbors_bundle",
+   "_parse_as_of_or_400",
+   "_resolve_entity_with_type_or_404",
+   "_sector_neighbors_bundle",
+   "_sub_sector_neighbors_bundle",
+   "_super_sector_neighbors_bundle",
+   "_theme_neighbors_bundle"
+  ],
+  "helpers_fingerprint": "15605f31cdfe8f45"
  },
  {
   "scope": "app",
@@ -965,7 +1381,14 @@
   "method": "source",
   "fingerprint": "580f47597efdcc00",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "_hyper_features",
+   "_hyper_min_k_or_400",
+   "_resolve_entity_or_404",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "250166ed1d707229"
  },
  {
   "scope": "app",
@@ -976,7 +1399,14 @@
   "method": "source",
   "fingerprint": "580f47597efdcc00",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "_hyper_features",
+   "_hyper_min_k_or_400",
+   "_resolve_entity_or_404",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "250166ed1d707229"
  },
  {
   "scope": "app",
@@ -987,7 +1417,11 @@
   "method": "source",
   "fingerprint": "01fa25e8edcca0a9",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -998,7 +1432,12 @@
   "method": "source",
   "fingerprint": "2e9203f4b172e9c7",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "get_db_connection",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "ea3681cc4f147ec4"
  },
  {
   "scope": "app",
@@ -1009,7 +1448,12 @@
   "method": "source",
   "fingerprint": "2e9203f4b172e9c7",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "get_db_connection",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "ea3681cc4f147ec4"
  },
  {
   "scope": "app",
@@ -1020,7 +1464,12 @@
   "method": "source",
   "fingerprint": "aa76713de754fc92",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "_resolve_entity_or_404",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "1a70b79908eb6d0d"
  },
  {
   "scope": "app",
@@ -1031,7 +1480,12 @@
   "method": "source",
   "fingerprint": "aa76713de754fc92",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "_resolve_entity_or_404",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "1a70b79908eb6d0d"
  },
  {
   "scope": "app",
@@ -1042,7 +1496,13 @@
   "method": "source",
   "fingerprint": "b2e4b6b1df957ab6",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "_parse_as_of_or_400",
+   "_resolve_entity_or_404",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "d57c443441edf4a6"
  },
  {
   "scope": "app",
@@ -1053,7 +1513,13 @@
   "method": "source",
   "fingerprint": "b2e4b6b1df957ab6",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "_parse_as_of_or_400",
+   "_resolve_entity_or_404",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "d57c443441edf4a6"
  },
  {
   "scope": "app",
@@ -1064,7 +1530,11 @@
   "method": "source",
   "fingerprint": "73721099a015705c",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "2659dbe8cf7969f7"
  },
  {
   "scope": "app",
@@ -1075,7 +1545,14 @@
   "method": "source",
   "fingerprint": "ee492eab3a000734",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "_hyper_present",
+   "_sqlite_edge_union_sql",
+   "get_db_connection",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "927c2f658237a161"
  },
  {
   "scope": "app",
@@ -1086,7 +1563,14 @@
   "method": "source",
   "fingerprint": "ee492eab3a000734",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "_hyper_present",
+   "_sqlite_edge_union_sql",
+   "get_db_connection",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "927c2f658237a161"
  },
  {
   "scope": "app",
@@ -1097,7 +1581,11 @@
   "method": "source",
   "fingerprint": "dc812a6c7f60700a",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "2659dbe8cf7969f7"
  },
  {
   "scope": "app",
@@ -1109,7 +1597,13 @@
   "fingerprint": "10a84ec990df5682",
   "status": "out_of_scope",
   "note": "re-review 2026-11-20: read-only single conn per request, finally-close, existence-guarded probes degrade instead of erroring; unchanged by the probe refactor",
-  "verdict": "clean"
+  "verdict": "clean",
+  "helpers": [
+   "_research_has_column",
+   "_research_table_exists",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "91b5e2cf1415888b"
  },
  {
   "scope": "app",
@@ -1121,7 +1615,13 @@
   "fingerprint": "10a84ec990df5682",
   "status": "out_of_scope",
   "note": "re-review 2026-11-20: read-only lookup, per-request connection closed in finally; no shared mutable state added by the probe refactor",
-  "verdict": "clean"
+  "verdict": "clean",
+  "helpers": [
+   "_research_has_column",
+   "_research_table_exists",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "91b5e2cf1415888b"
  },
  {
   "scope": "app",
@@ -1132,7 +1632,11 @@
   "method": "source",
   "fingerprint": "85d90dbe93d72f8b",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "_scripts_index_search"
+  ],
+  "helpers_fingerprint": "20dbd3ffe43b46b3"
  },
  {
   "scope": "app",
@@ -1143,7 +1647,11 @@
   "method": "source",
   "fingerprint": "85d90dbe93d72f8b",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "_scripts_index_search"
+  ],
+  "helpers_fingerprint": "20dbd3ffe43b46b3"
  },
  {
   "scope": "app",
@@ -1155,7 +1663,13 @@
   "fingerprint": "69ad25607d23a8e5",
   "status": "out_of_scope",
   "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route. re-review 2026-11-16: sidecar branch opens memory/note_search.duckdb read-only; absent/corrupt/locked -> except -> None -> legacy FTS5 fallback; route remains GET-only with bounded local-file reads",
-  "verdict": "clean"
+  "verdict": "clean",
+  "helpers": [
+   "_search_legacy_fts5",
+   "_search_params",
+   "_sidecar_search_or_bad_request"
+  ],
+  "helpers_fingerprint": "3ef88cf63fa5fd9f"
  },
  {
   "scope": "app",
@@ -1167,7 +1681,13 @@
   "fingerprint": "69ad25607d23a8e5",
   "status": "out_of_scope",
   "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces. re-review 2026-11-16: sidecar opened read-only per request and closed in finally; no shared mutable state introduced",
-  "verdict": "clean"
+  "verdict": "clean",
+  "helpers": [
+   "_search_legacy_fts5",
+   "_search_params",
+   "_sidecar_search_or_bad_request"
+  ],
+  "helpers_fingerprint": "3ef88cf63fa5fd9f"
  },
  {
   "scope": "app",
@@ -1178,7 +1698,13 @@
   "method": "source",
   "fingerprint": "d1e9385999f6e5e3",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "_super_sector_hierarchy",
+   "get_db_connection",
+   "parse_yaml_frontmatter"
+  ],
+  "helpers_fingerprint": "94e6ec7b57d1a49f"
  },
  {
   "scope": "app",
@@ -1189,7 +1715,13 @@
   "method": "source",
   "fingerprint": "d1e9385999f6e5e3",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "_super_sector_hierarchy",
+   "get_db_connection",
+   "parse_yaml_frontmatter"
+  ],
+  "helpers_fingerprint": "94e6ec7b57d1a49f"
  },
  {
   "scope": "app",
@@ -1200,7 +1732,11 @@
   "method": "source",
   "fingerprint": "3a57303ff6e63346",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -1211,7 +1747,11 @@
   "method": "source",
   "fingerprint": "3a57303ff6e63346",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -1222,7 +1762,9 @@
   "method": "source",
   "fingerprint": "d94a630f9f46ed3c",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [],
+  "helpers_fingerprint": ""
  },
  {
   "scope": "app",
@@ -1233,7 +1775,9 @@
   "method": "source",
   "fingerprint": "d94a630f9f46ed3c",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [],
+  "helpers_fingerprint": ""
  },
  {
   "scope": "app",
@@ -1244,7 +1788,9 @@
   "method": "source",
   "fingerprint": "d8f1f6c67b8f2564",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [],
+  "helpers_fingerprint": ""
  },
  {
   "scope": "app",
@@ -1255,7 +1801,9 @@
   "method": "source",
   "fingerprint": "d8f1f6c67b8f2564",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [],
+  "helpers_fingerprint": ""
  },
  {
   "scope": "app",
@@ -1266,7 +1814,9 @@
   "method": "source",
   "fingerprint": "13a88863378ef0ae",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route"
+  "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
+  "helpers": [],
+  "helpers_fingerprint": ""
  },
  {
   "scope": "app",
@@ -1277,7 +1827,9 @@
   "method": "source",
   "fingerprint": "13a88863378ef0ae",
   "status": "out_of_scope",
-  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces"
+  "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
+  "helpers": [],
+  "helpers_fingerprint": ""
  },
  {
   "scope": "app",
@@ -1287,7 +1839,9 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "1e042d2e67f16485",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [],
+  "helpers_fingerprint": ""
  },
  {
   "scope": "app",
@@ -1297,7 +1851,9 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "d091777e768dfe46",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [],
+  "helpers_fingerprint": ""
  },
  {
   "scope": "app",
@@ -1307,7 +1863,12 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "2b0c4099b80b6125",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "_doc_title",
+   "_iter_doc_files"
+  ],
+  "helpers_fingerprint": "49402ed2d085116b"
  },
  {
   "scope": "app",
@@ -1317,7 +1878,12 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "533ac8ef7f83e07c",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "_doc_title",
+   "_resolve_doc_path"
+  ],
+  "helpers_fingerprint": "b84fca403e09c6b3"
  },
  {
   "scope": "app",
@@ -1327,7 +1893,14 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "40709b6ab6ba7a11",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "_doc_title",
+   "_docs_index_search",
+   "_iter_doc_files",
+   "_snippet"
+  ],
+  "helpers_fingerprint": "c15a41397dc778b0"
  },
  {
   "scope": "app",
@@ -1337,7 +1910,11 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "146aaed88caa2257",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -1347,7 +1924,12 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "0da365909fccdb2b",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "get_db_connection",
+   "parse_yaml_frontmatter"
+  ],
+  "helpers_fingerprint": "29aafc50f3a33f08"
  },
  {
   "scope": "app",
@@ -1357,7 +1939,13 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "9b9039d435044af5",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "_entity_file_path",
+   "_resolve_entity_with_type_or_404",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "ba41638aa2161751"
  },
  {
   "scope": "app",
@@ -1367,7 +1955,11 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "4d06b20f3bdcdc27",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -1377,7 +1969,12 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "23699a444d51aca1",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "_sqlite_edge_union_sql",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "ffcde7ded3ef1fa6"
  },
  {
   "scope": "app",
@@ -1387,7 +1984,11 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "60a0547a5e533b6d",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -1397,7 +1998,11 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "a8a96eed23cedb02",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "2659dbe8cf7969f7"
  },
  {
   "scope": "app",
@@ -1407,7 +2012,11 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "e6e7669f98e52a7c",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -1417,7 +2026,11 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "dac1327e58dde846",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "2659dbe8cf7969f7"
  },
  {
   "scope": "app",
@@ -1427,7 +2040,11 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "02802858004af623",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "2659dbe8cf7969f7"
  },
  {
   "scope": "app",
@@ -1437,7 +2054,13 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "6e0530f4b3e38260",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "_hyper_min_k_or_400",
+   "_hyper_present",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "aec5dab00f04a7d1"
  },
  {
   "scope": "app",
@@ -1447,7 +2070,15 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "681c4d6bbbbd99a8",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "_hyper_min_k_or_400",
+   "_hyper_neighbors_set_view",
+   "_hyper_present",
+   "_resolve_entity_with_type_or_404",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "268cb3ef14c38fac"
  },
  {
   "scope": "app",
@@ -1457,7 +2088,15 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "2d4a075fb723295a",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "_hyper_blocks",
+   "_hyper_min_k_or_400",
+   "_hyper_present",
+   "_hyper_structure_set_view",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "f2ecbb8f4fce17b2"
  },
  {
   "scope": "app",
@@ -1468,7 +2107,11 @@
   "method": "source",
   "fingerprint": "81cb8436589a2cbf",
   "verdict": "clean",
-  "note": "re-review 2026-11-20: param validation (400s) and response shapes unchanged; public read surface unchanged by the probe refactor"
+  "note": "re-review 2026-11-20: param validation (400s) and response shapes unchanged; public read surface unchanged by the probe refactor",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -1478,7 +2121,12 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "cdbc4770a9ffcb81",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "_cached_near_duplicates",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "c504891de3d50d05"
  },
  {
   "scope": "app",
@@ -1489,7 +2137,17 @@
   "method": "source",
   "fingerprint": "99f835d8cb52f9a5",
   "verdict": "note:low",
-  "note": "route handler unchanged (fingerprint intact) but its helper _company_neighbors_bundle changed: adds core_periphery + shared_hyperedges annotations from the research store, bound-parameter SQL, degrades to None/{} instead of 500"
+  "note": "route handler unchanged (fingerprint intact) but its helper _company_neighbors_bundle changed: adds core_periphery + shared_hyperedges annotations from the research store, bound-parameter SQL, degrades to None/{} instead of 500",
+  "helpers": [
+   "_company_neighbors_bundle",
+   "_parse_as_of_or_400",
+   "_resolve_entity_with_type_or_404",
+   "_sector_neighbors_bundle",
+   "_sub_sector_neighbors_bundle",
+   "_super_sector_neighbors_bundle",
+   "_theme_neighbors_bundle"
+  ],
+  "helpers_fingerprint": "15605f31cdfe8f45"
  },
  {
   "scope": "app",
@@ -1499,7 +2157,14 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "580f47597efdcc00",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "_hyper_features",
+   "_hyper_min_k_or_400",
+   "_resolve_entity_or_404",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "250166ed1d707229"
  },
  {
   "scope": "app",
@@ -1509,7 +2174,11 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "01fa25e8edcca0a9",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -1519,7 +2188,13 @@
   "reviewed": "2026-12-03",
   "method": "source",
   "fingerprint": "c5b5a94005ed3da1",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "_is_same_origin_request",
+   "_reset_graph_connection",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "78cd5c6e1f6a07d4"
  },
  {
   "scope": "app",
@@ -1529,7 +2204,13 @@
   "reviewed": "2026-12-03",
   "method": "source",
   "fingerprint": "c5b5a94005ed3da1",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "_is_same_origin_request",
+   "_reset_graph_connection",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "78cd5c6e1f6a07d4"
  },
  {
   "scope": "app",
@@ -1539,7 +2220,12 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "2e9203f4b172e9c7",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "get_db_connection",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "ea3681cc4f147ec4"
  },
  {
   "scope": "app",
@@ -1549,7 +2235,12 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "aa76713de754fc92",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "_resolve_entity_or_404",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "1a70b79908eb6d0d"
  },
  {
   "scope": "app",
@@ -1559,7 +2250,13 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "b2e4b6b1df957ab6",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "_parse_as_of_or_400",
+   "_resolve_entity_or_404",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "d57c443441edf4a6"
  },
  {
   "scope": "app",
@@ -1569,7 +2266,11 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "73721099a015705c",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "2659dbe8cf7969f7"
  },
  {
   "scope": "app",
@@ -1579,7 +2280,14 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "ee492eab3a000734",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "_hyper_present",
+   "_sqlite_edge_union_sql",
+   "get_db_connection",
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "927c2f658237a161"
  },
  {
   "scope": "app",
@@ -1589,7 +2297,11 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "dc812a6c7f60700a",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "get_graph_connection"
+  ],
+  "helpers_fingerprint": "2659dbe8cf7969f7"
  },
  {
   "scope": "app",
@@ -1600,7 +2312,13 @@
   "method": "source",
   "fingerprint": "10a84ec990df5682",
   "verdict": "clean",
-  "note": "re-review 2026-11-20: GET param validated (400 on missing), response shapes unchanged; public lookup surface unchanged by the probe refactor"
+  "note": "re-review 2026-11-20: GET param validated (400 on missing), response shapes unchanged; public lookup surface unchanged by the probe refactor",
+  "helpers": [
+   "_research_has_column",
+   "_research_table_exists",
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "91b5e2cf1415888b"
  },
  {
   "scope": "app",
@@ -1610,7 +2328,11 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "85d90dbe93d72f8b",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "_scripts_index_search"
+  ],
+  "helpers_fingerprint": "20dbd3ffe43b46b3"
  },
  {
   "scope": "app",
@@ -1621,7 +2343,13 @@
   "method": "source",
   "fingerprint": "69ad25607d23a8e5",
   "verdict": "note:low",
-  "note": "re-review 2026-11-16 after S2 sidecar branch: route shape unchanged (GET /api/search, no auth decorator); stateless handler; malformed-query path now returns 400 JSON on both engines"
+  "note": "re-review 2026-11-16 after S2 sidecar branch: route shape unchanged (GET /api/search, no auth decorator); stateless handler; malformed-query path now returns 400 JSON on both engines",
+  "helpers": [
+   "_search_legacy_fts5",
+   "_search_params",
+   "_sidecar_search_or_bad_request"
+  ],
+  "helpers_fingerprint": "3ef88cf63fa5fd9f"
  },
  {
   "scope": "app",
@@ -1631,7 +2359,13 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "d1e9385999f6e5e3",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "_super_sector_hierarchy",
+   "get_db_connection",
+   "parse_yaml_frontmatter"
+  ],
+  "helpers_fingerprint": "94e6ec7b57d1a49f"
  },
  {
   "scope": "app",
@@ -1641,7 +2375,11 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "3a57303ff6e63346",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -1651,7 +2389,9 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "d94a630f9f46ed3c",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [],
+  "helpers_fingerprint": ""
  },
  {
   "scope": "app",
@@ -1661,7 +2401,9 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "d8f1f6c67b8f2564",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [],
+  "helpers_fingerprint": ""
  },
  {
   "scope": "app",
@@ -1671,7 +2413,9 @@
   "reviewed": "2026-10-20",
   "method": "source",
   "fingerprint": "13a88863378ef0ae",
-  "verdict": "note:low"
+  "verdict": "note:low",
+  "helpers": [],
+  "helpers_fingerprint": ""
  },
  {
   "scope": "app",
@@ -1838,7 +2582,11 @@
   "reviewed": "2026-11-06",
   "method": "source+live",
   "fingerprint": "27c0f0269e97d9f4",
-  "verdict": "clean"
+  "verdict": "clean",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -1848,7 +2596,11 @@
   "reviewed": "2026-11-06",
   "method": "source",
   "fingerprint": "27c0f0269e97d9f4",
-  "verdict": "clean"
+  "verdict": "clean",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -1860,7 +2612,11 @@
   "fingerprint": "27c0f0269e97d9f4",
   "verdict": "clean",
   "status": "out_of_scope",
-  "note": "read-only recompute; no state mutation; no shared resources; availability/concurrency out_of_scope"
+  "note": "read-only recompute; no state mutation; no shared resources; availability/concurrency out_of_scope",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  },
  {
   "scope": "app",
@@ -1872,6 +2628,10 @@
   "fingerprint": "27c0f0269e97d9f4",
   "verdict": "clean",
   "status": "out_of_scope",
-  "note": "read-only recompute; no state mutation; no shared resources; availability/concurrency out_of_scope"
+  "note": "read-only recompute; no state mutation; no shared resources; availability/concurrency out_of_scope",
+  "helpers": [
+   "get_db_connection"
+  ],
+  "helpers_fingerprint": "6800ebb2b71c5837"
  }
 ]

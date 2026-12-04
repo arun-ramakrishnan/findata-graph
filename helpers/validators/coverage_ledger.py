@@ -22,6 +22,12 @@ Contract:
     not the decorator — a changed route path or methods list does NOT
     trip STALE. Route-shape changes are caught by consistency only when
     the path string itself changes or the route disappears.
+    Transitive freshness (H1/H2, coverage_ledger_helper_fingerprint.md):
+    rows also record the module-level helpers the handler calls and a
+    fingerprint over their sources. A helper edit that leaves the handler
+    untouched flips ``helpers_fingerprint`` — HELPER CHANGED, warning
+    (exit 1 with --strict). Legacy rows without the helper closure warn
+    HELPER CLOSURE UNRECORDED until ``seed`` records it after re-review.
   consistency — a ledger row naming a route that no longer exists in
     app.py is ORPHANED (exit 1): the route was removed or renamed and the
     ledger must be corrected.
@@ -230,6 +236,13 @@ def route_inventory(app_path: Path) -> dict[str, dict]:
     """
     text = app_path.read_text()
     tree = ast.parse(text)
+    # Module-level functions: an in-app.py helper whose source changes is a
+    # transitive staleness signal for every route that calls it (H1/H2 of
+    # doc/improvements/proposals/coverage_ledger_helper_fingerprint.md).
+    module_fns = [
+        sub for sub in tree.body if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef))
+    ]
+    module_fn_names = {sub.name for sub in module_fns}
     out: dict[str, dict] = {}
     for node in ast.walk(tree):
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -259,6 +272,19 @@ def route_inventory(app_path: Path) -> dict[str, dict]:
             # else a constant empty string.
             snippet = (seg or "") if dec.lineno else ""
             fp = hashlib.sha256(snippet.encode()).hexdigest()[:16]
+            helpers = sorted(
+                {
+                    call.func.id
+                    for call in ast.walk(node)
+                    if isinstance(call, ast.Call)
+                    and isinstance(call.func, ast.Name)
+                    and call.func.id in module_fn_names
+                }
+            )
+            helper_src = "\n".join(
+                ast.get_source_segment(text, fn) or "" for fn in module_fns if fn.name in helpers
+            )
+            helpers_fp = hashlib.sha256(helper_src.encode()).hexdigest()[:16] if helpers else ""
             out[path] = {
                 "handler": node.name,
                 "line": dec.lineno,
@@ -268,6 +294,12 @@ def route_inventory(app_path: Path) -> dict[str, dict]:
                 # reason about what the handler reads without re-parsing
                 # app.py (the AVAIL-1 guard greps it for request.args).
                 "source": snippet,
+                # Transitive closure: sorted module-level helpers the handler
+                # calls, and a fingerprint over their sources. A helper edit
+                # changes ``helpers_fingerprint`` without touching
+                # ``fingerprint`` (H1/H2).
+                "helpers": helpers,
+                "helpers_fingerprint": helpers_fp,
             }
     return out
 
@@ -467,6 +499,32 @@ def check(  # noqa: C901
                     f"changed since review {r.get('reviewed')}; re-review"
                 )
                 (errors if strict else warns).append(msg)
+            # 2b-2. transitive freshness: helpers recorded at review time
+            # still match the live helper sources (H2). A legacy row with no
+            # helper closure is a backlog signal (H3): record it via ``seed``
+            # after the one-shot re-review, not silently.
+            if "helpers" not in r:
+                warns.append(
+                    f"HELPER CLOSURE UNRECORDED {surface} / {r.get('attack_class')} "
+                    "— run seed after re-review"
+                )
+            elif r.get("helpers_fingerprint") != live.get("helpers_fingerprint", ""):
+                stored_h = set(r.get("helpers", []))
+                live_h = set(live.get("helpers", []))
+                added = sorted(live_h - stored_h)
+                removed = sorted(stored_h - live_h)
+                if added or removed:
+                    moved = added + removed
+                    src_note = ""
+                else:
+                    moved = sorted(stored_h)
+                    src_note = " (source)"
+                msg = (
+                    f"HELPER CHANGED {surface} / {r.get('attack_class')} — "
+                    f"helper(s) {moved}{src_note} changed since review {r.get('reviewed')}; "
+                    "re-review"
+                )
+                (errors if strict else warns).append(msg)
 
     for w in warns:
         print(f"warn: {w}")
@@ -613,6 +671,35 @@ def plan(  # noqa: C901
         for r in rs
         if r.get("kind") == "route" and r.get("fingerprint") != routes[surface]["fingerprint"]
     ]
+    helper_stale = []
+    for surface, rs in sorted(by_surface.items()):
+        if surface not in routes:
+            continue
+        live_h = set(routes[surface].get("helpers", []))
+        for r in rs:
+            if r.get("kind") != "route" or "helpers" not in r:
+                continue
+            if r.get("helpers_fingerprint") != routes[surface].get("helpers_fingerprint", ""):
+                stored_h = set(r.get("helpers", []))
+                added = sorted(live_h - stored_h)
+                removed = sorted(stored_h - live_h)
+                moved = added + removed if (added or removed) else sorted(stored_h)
+                src_note = "" if (added or removed) else " (source)"
+                helper_stale.append(
+                    (
+                        surface,
+                        str(r.get("attack_class")),
+                        str(r.get("reviewed")),
+                        f"{moved}{src_note}",
+                    )
+                )
+    unrecorded_helpers = [
+        (surface, str(r.get("attack_class")))
+        for surface, rs in sorted(by_surface.items())
+        if surface in routes
+        for r in rs
+        if r.get("kind") == "route" and "helpers" not in r
+    ]
     orphans = sorted(
         s
         for s, rs in by_surface.items()
@@ -644,6 +731,10 @@ def plan(  # noqa: C901
         print(line)
     for surface, cls, reviewed in stale:
         print(f"  STALE {cls} @ {surface} — handler changed since {reviewed}")
+    for surface, cls, reviewed, changed in helper_stale:
+        print(f"  HELPER CHANGED {cls} @ {surface} — helper(s) {changed} changed since {reviewed}")
+    for surface, cls in unrecorded_helpers:
+        print(f"  HELPER CLOSURE UNRECORDED {cls} @ {surface} — run seed after re-review")
     for surface in orphans:
         print(f"  ORPHANED {surface} — not in app.py; correct the ledger")
     for r in exclusions:
@@ -1551,13 +1642,23 @@ def seed(app_path: Path, ledger_path: Path) -> int:
     Run after a deliberate re-review whose verdict did not change but
     whose handler source did (formatting, refactor). Verdicts are curated
     by hand — this never invents coverage.
+
+    Also records the helper closure (H1): ``helpers`` + ``helpers_fingerprint``
+    from the live route, clearing the ``HELPER CLOSURE UNRECORDED`` backlog.
+    This is the H3 one-shot step — run it only after the re-review, never to
+    mask drift.
     """
     routes = route_inventory(app_path)
     rows = load_ledger(ledger_path)
     updated = 0
     for r in rows:
         live = routes.get(r["surface"])
-        if live and r.get("fingerprint") != live["fingerprint"]:
+        if not live:
+            continue
+        if r.get("kind") == "route":
+            r["helpers"] = list(live.get("helpers", []))
+            r["helpers_fingerprint"] = live.get("helpers_fingerprint", "")
+        if r.get("fingerprint") != live["fingerprint"]:
             r["fingerprint"] = live["fingerprint"]
             updated += 1
     ledger_path.parent.mkdir(parents=True, exist_ok=True)

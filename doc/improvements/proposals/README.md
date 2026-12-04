@@ -43,14 +43,14 @@ entry number and stale DONE pointers):
   k≥3 `--min-k` filter, `hyper-fresh` + hyper QA pins as gate steps,
   `company_query` core-periphery section, freshness pin; grew out of
   `doc/local/evaluations/polyadic_adoption_assessment.md`)
-- [`coverage_ledger_helper_fingerprint`](coverage_ledger_helper_fingerprint.md) (security/,
-  filed 2026-12-04 — stale-review detection for logic that lives outside the
-  route handler: ledger rows record the named helpers their fingerprint covers,
-  a helper edit marks its rows STALE, one operator re-review for the backlog;
-  grew out of the polyadic_adoption arc, where a `_company_neighbors_bundle`
-  change never went stale)
 
 ## Archived proposals
+
+- *(archived 2026-12-04)* — `coverage_ledger_helper_fingerprint`
+  (security/, filed + executed 2026-12-04, completed.md #603 — ledger rows
+  record the module-level helpers their fingerprint covers; a helper edit
+  flags its rows with the helper named (warning, error under `--strict`);
+  `seed` baselined the 180-row ledger under operator go)
 
 - *(archived 2026-12-04)* — `polyadic_adoption_and_identity`
   (graph/, filed + executed 2026-12-04, completed.md #602, S2 + S5 deferred —

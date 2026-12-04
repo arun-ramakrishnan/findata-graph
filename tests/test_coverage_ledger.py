@@ -1379,3 +1379,238 @@ def test_review_flags_mutually_exclusive(app, tmp_path):
         cl.review(app, ledger, menu=True, prompt=True, answers_path=tmp_path / "x.txt")
     with pytest.raises(ValueError):
         cl.review(app, ledger, prompt=True)
+
+
+# ---------------------------------------------------------------------------
+# H1/H2/H3 — transitive helper closure (coverage_ledger_helper_fingerprint.md)
+# ---------------------------------------------------------------------------
+
+APP_HELPER_V1 = """
+from flask import Flask
+app = Flask(__name__)
+
+
+def _helper(name):
+    return name.upper()
+
+
+@app.route("/api/thing", methods=["POST"])
+def thing():
+    return _helper("thing")
+
+
+@app.route("/api/other")
+def other():
+    return "other"
+"""
+
+APP_HELPER_V2 = """
+from flask import Flask
+app = Flask(__name__)
+
+
+def _helper(name):
+    return name.lower()
+
+
+@app.route("/api/thing", methods=["POST"])
+def thing():
+    return _helper("thing")
+
+
+@app.route("/api/other")
+def other():
+    return "other"
+"""
+
+APP_HELPER_UNRELATED = """
+from flask import Flask
+app = Flask(__name__)
+
+
+def _helper(name):
+    return name.upper()
+
+
+def _unused(x):
+    return x * 2
+
+
+@app.route("/api/thing", methods=["POST"])
+def thing():
+    return _helper("thing")
+
+
+@app.route("/api/other")
+def other():
+    return "other"
+"""
+
+
+def _write_app(tmp_path, content):
+    path = tmp_path / "app.py"
+    path.write_text(content)
+    return path
+
+
+def test_route_inventory_records_helper_closure(tmp_path):
+    app = _write_app(tmp_path, APP_HELPER_V1)
+    inv = cl.route_inventory(app)
+    assert inv["/api/thing"]["helpers"] == ["_helper"]
+    assert inv["/api/thing"]["helpers_fingerprint"]
+    assert inv["/api/other"]["helpers"] == []
+    assert inv["/api/other"]["helpers_fingerprint"] == ""
+    # the handler fingerprint itself is unchanged by a helper-only edit;
+    # the helper-fingerprint movement is asserted in the next test.
+    fp1 = inv["/api/thing"]["fingerprint"]
+    inv2 = cl.route_inventory(_write_app(tmp_path, APP_HELPER_V2))
+    assert fp1 == inv2["/api/thing"]["fingerprint"]
+
+
+def test_route_inventory_helper_metadata_tracks_helper_source(tmp_path):
+    inv1 = cl.route_inventory(_write_app(tmp_path, APP_HELPER_V1))["/api/thing"]
+    inv2 = cl.route_inventory(_write_app(tmp_path, APP_HELPER_V2))["/api/thing"]
+    assert inv1["helpers"] == inv2["helpers"] == ["_helper"]
+    assert inv1["helpers_fingerprint"] != inv2["helpers_fingerprint"]
+
+
+def test_helper_only_edit_flips_rows_stale_as_warning(tmp_path):
+    app = _write_app(tmp_path, APP_HELPER_V1)
+    live = cl.route_inventory(app)
+    rows = [
+        _row(
+            surface="/api/thing",
+            fingerprint=live["/api/thing"]["fingerprint"],
+            helpers=["_helper"],
+            helpers_fingerprint="deadbeefdeadbeef",
+        ),
+        _row(
+            surface="/api/other",
+            fingerprint=live["/api/other"]["fingerprint"],
+            helpers=[],
+            helpers_fingerprint="",
+        ),
+    ]
+    path = _write(tmp_path, rows)
+    code, out = _run(app, path)
+    assert code == 0
+    assert "HELPER CHANGED /api/thing / injection" in out
+    assert "helper(s) ['_helper'] (source) changed since review 2026-10-20" in out
+
+
+def test_helper_only_edit_fails_under_strict(tmp_path):
+    app = _write_app(tmp_path, APP_HELPER_V1)
+    live = cl.route_inventory(app)
+    rows = [
+        _row(
+            surface="/api/thing",
+            fingerprint=live["/api/thing"]["fingerprint"],
+            helpers=["_helper"],
+            helpers_fingerprint="deadbeefdeadbeef",
+        ),
+        _row(
+            surface="/api/other",
+            fingerprint=live["/api/other"]["fingerprint"],
+            helpers=[],
+            helpers_fingerprint="",
+        ),
+    ]
+    path = _write(tmp_path, rows)
+    code, out = _run(app, path, strict=True)
+    assert code == 1
+    assert "HELPER CHANGED /api/thing / injection" in out
+
+
+def test_unrelated_function_edit_does_not_flip_rows(tmp_path):
+    app = _write_app(tmp_path, APP_HELPER_UNRELATED)
+    inv = cl.route_inventory(app)
+    rows = [
+        _row(
+            surface="/api/thing",
+            fingerprint=inv["/api/thing"]["fingerprint"],
+            helpers=["_helper"],
+            helpers_fingerprint=inv["/api/thing"]["helpers_fingerprint"],
+        ),
+        _row(
+            surface="/api/other",
+            fingerprint=inv["/api/other"]["fingerprint"],
+            helpers=[],
+            helpers_fingerprint="",
+        ),
+    ]
+    path = _write(tmp_path, rows)
+    code, out = _run(app, path)
+    assert code == 0
+    assert "HELPER CHANGED" not in out
+
+
+def test_legacy_row_warns_unrecorded_helper_closure(app, tmp_path):
+    # rows without the helper keys (pre-H1 ledger)
+    live = cl.route_inventory(app)
+    rows = [
+        _row(surface="/api/thing", fingerprint=live["/api/thing"]["fingerprint"]),
+        _row(
+            surface="/api/other",
+            fingerprint=live["/api/other"]["fingerprint"],
+            helpers=[],
+            helpers_fingerprint="",
+        ),
+    ]
+    path = _write(tmp_path, rows)
+    code, out = _run(app, path)
+    assert code == 0
+    assert "HELPER CLOSURE UNRECORDED /api/thing / injection" in out
+
+
+def test_seed_backfills_helper_closure_and_is_idempotent(tmp_path):
+    app = _write_app(tmp_path, APP_HELPER_V1)
+    live = cl.route_inventory(app)
+    rows = [
+        _row(surface="/api/thing", fingerprint=live["/api/thing"]["fingerprint"]),
+        _row(
+            surface="/api/other",
+            fingerprint=live["/api/other"]["fingerprint"],
+            helpers=[],
+            helpers_fingerprint="",
+        ),
+    ]
+    path = _write(tmp_path, rows)
+    assert cl.seed(app, path) == 0
+    stored = cl.load_ledger(path)
+    assert stored[0]["helpers"] == ["_helper"]
+    assert stored[0]["helpers_fingerprint"] == live["/api/thing"]["helpers_fingerprint"]
+    # second run is a no-op and still converges
+    assert cl.seed(app, path) == 0
+    assert cl.load_ledger(path) == stored
+    # after seed, check emits no UNRECORDED / HELPER CHANGED warning
+    _, out = _run(app, path)
+    assert "HELPER CLOSURE UNRECORDED" not in out
+    assert "HELPER CHANGED" not in out
+
+
+def test_plan_reports_helper_stale_and_unrecorded(tmp_path):
+    app = _write_app(tmp_path, APP_HELPER_V1)
+    inv = cl.route_inventory(app)
+    rows = [
+        _row(
+            surface="/api/thing",
+            fingerprint=inv["/api/thing"]["fingerprint"],
+            helpers=["_helper"],
+            helpers_fingerprint="deadbeefdeadbeef",
+        ),
+        _row(
+            surface="/api/other",
+            fingerprint=inv["/api/other"]["fingerprint"],
+        ),
+    ]
+    path = _write(tmp_path, rows)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        code = cl.plan(app, path)
+    out = buf.getvalue()
+    assert code == 0
+    assert (
+        "HELPER CHANGED injection @ /api/thing — helper(s) ['_helper'] (source) changed since 2026-10-20"
+        in out
+    )
+    assert "HELPER CLOSURE UNRECORDED injection @ /api/other — run seed after re-review" in out
