@@ -22,11 +22,13 @@ CREATE TABLE e_group(a_name BIGINT, b_name BIGINT, weight DOUBLE, properties VAR
 
 CREATE TABLE e_has(sector_name BIGINT, company_name BIGINT, weight DOUBLE, properties VARIANT, source_ref VARCHAR, valid_from VARCHAR, valid_to VARCHAR);
 
+CREATE TABLE e_home_country(company_id BIGINT, country_id BIGINT, weight DOUBLE, properties VARIANT, source_ref VARCHAR, valid_from VARCHAR, valid_to VARCHAR);
+
 CREATE TABLE e_invested(institution_name BIGINT, company_name BIGINT, weight DOUBLE, properties VARIANT, source_ref VARCHAR, valid_from VARCHAR, valid_to VARCHAR);
 
 CREATE TABLE e_jv(a_name BIGINT, b_name BIGINT, weight DOUBLE, properties VARIANT, source_ref VARCHAR, valid_from VARCHAR, valid_to VARCHAR);
 
-CREATE TABLE e_listed_in(company_id BIGINT, country_id BIGINT, weight DOUBLE, properties VARIANT, source_ref VARCHAR, valid_from VARCHAR, valid_to VARCHAR);
+CREATE TABLE e_listed_in(company_id BIGINT, exchange_id BIGINT, weight DOUBLE, properties VARIANT, source_ref VARCHAR, valid_from VARCHAR, valid_to VARCHAR);
 
 CREATE TABLE e_listed_on_index(company_id BIGINT, index_id BIGINT, weight DOUBLE, properties VARIANT, source_ref VARCHAR, valid_from VARCHAR, valid_to VARCHAR);
 
@@ -43,8 +45,6 @@ CREATE TABLE h_incidence(edge_id BIGINT, entity_name VARCHAR, weight DOUBLE, dir
 CREATE TABLE v_centrality_closeness_full("name" VARCHAR, score DOUBLE);
 
 CREATE TABLE v_centrality_degree("name" VARCHAR, score DOUBLE);
-
-CREATE TABLE v_centrality_eigenvector("name" VARCHAR, score DOUBLE);
 
 CREATE TABLE v_centrality_harmonic_full("name" VARCHAR, score DOUBLE);
 
