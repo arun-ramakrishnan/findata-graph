@@ -2,6 +2,8 @@ CREATE TABLE e_acquired(acquirer_name BIGINT, target_name BIGINT, weight DOUBLE,
 
 CREATE TABLE e_all_und(a_id BIGINT, b_id BIGINT, edge_type VARCHAR, valid_from VARCHAR, valid_to VARCHAR, properties VARIANT);
 
+CREATE TABLE e_associate(associate_name BIGINT, company_name BIGINT, weight DOUBLE, properties VARIANT, source_ref VARCHAR, valid_from VARCHAR, valid_to VARCHAR);
+
 CREATE TABLE e_belongs(company_name BIGINT, sector_name BIGINT, weight DOUBLE, properties VARIANT, source_ref VARCHAR, valid_from VARCHAR, valid_to VARCHAR);
 
 CREATE TABLE e_belongs_to(child_id BIGINT, parent_id BIGINT, weight DOUBLE, properties VARIANT, source_ref VARCHAR, valid_from VARCHAR, valid_to VARCHAR);
@@ -28,9 +30,13 @@ CREATE TABLE e_invested(institution_name BIGINT, company_name BIGINT, weight DOU
 
 CREATE TABLE e_jv(a_name BIGINT, b_name BIGINT, weight DOUBLE, properties VARIANT, source_ref VARCHAR, valid_from VARCHAR, valid_to VARCHAR);
 
+CREATE TABLE e_kmp_controlled(controlled_name BIGINT, company_name BIGINT, weight DOUBLE, properties VARIANT, source_ref VARCHAR, valid_from VARCHAR, valid_to VARCHAR);
+
 CREATE TABLE e_listed_in(company_id BIGINT, exchange_id BIGINT, weight DOUBLE, properties VARIANT, source_ref VARCHAR, valid_from VARCHAR, valid_to VARCHAR);
 
 CREATE TABLE e_listed_on_index(company_id BIGINT, index_id BIGINT, weight DOUBLE, properties VARIANT, source_ref VARCHAR, valid_from VARCHAR, valid_to VARCHAR);
+
+CREATE TABLE e_promoted(company_name BIGINT, promoter_name BIGINT, weight DOUBLE, properties VARIANT, source_ref VARCHAR, valid_from VARCHAR, valid_to VARCHAR);
 
 CREATE TABLE e_semantic_peer(a_name BIGINT, b_name BIGINT, weight DOUBLE, properties VARIANT, source_ref VARCHAR, valid_from VARCHAR, valid_to VARCHAR);
 
@@ -45,6 +51,8 @@ CREATE TABLE h_incidence(edge_id BIGINT, entity_name VARCHAR, weight DOUBLE, dir
 CREATE TABLE v_centrality_closeness_full("name" VARCHAR, score DOUBLE);
 
 CREATE TABLE v_centrality_degree("name" VARCHAR, score DOUBLE);
+
+CREATE TABLE v_centrality_eigenvector("name" VARCHAR, score DOUBLE);
 
 CREATE TABLE v_centrality_harmonic_full("name" VARCHAR, score DOUBLE);
 
@@ -65,6 +73,8 @@ CREATE TABLE v_country(id BIGINT, "name" VARCHAR);
 CREATE TABLE v_edition(id BIGINT, "name" VARCHAR);
 
 CREATE TABLE v_embeddings(company_name VARCHAR, id BIGINT, embedding FLOAT[512]);
+
+CREATE TABLE v_exchange(id BIGINT, "name" VARCHAR);
 
 CREATE TABLE v_graph_structure(metric VARCHAR, "value" DOUBLE);
 

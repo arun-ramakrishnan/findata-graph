@@ -311,7 +311,8 @@ CREATE TABLE ultimate_parent (
         path TEXT NOT NULL,
         root_kind TEXT NOT NULL,
         coalition_pct REAL,
-        computed_at DATETIME NOT NULL);
+        computed_at DATETIME NOT NULL,
+        loop_members TEXT);
 
 CREATE TABLE hidden_connections (
         a TEXT NOT NULL,
