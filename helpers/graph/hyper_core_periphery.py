@@ -36,8 +36,9 @@ from helpers.graph.core_periphery_mle import (  # noqa: E402
     DEFAULT_SEED,
     core_periphery_mle,
 )
+from helpers.graph.hyper_communities import FULL_SOURCES  # noqa: E402
 
-DEFAULT_SOURCES = ("sector", "theme", "industry")
+DEFAULT_SOURCES = FULL_SOURCES  # D21 full universe (measured 305 s, 2026-12-06)
 METRIC = "core_periphery"
 _LANE = "[hyper-core-periphery]"
 

@@ -47,7 +47,7 @@ if str(_PROJECT_ROOT) not in sys.path:
 
 from helpers.graph import hyper_arrow as ha  # noqa: E402
 from helpers.graph.hyper_communities import (  # noqa: E402
-    DEFAULT_SOURCES,
+    FULL_SOURCES,
     _exclude_degenerate,
 )
 
@@ -245,7 +245,7 @@ def compute_centralities(
 
 def _cli(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--sources", default=",".join(DEFAULT_SOURCES))
+    p.add_argument("--sources", default=",".join(FULL_SOURCES))
     p.add_argument("--s", type=int, default=1, help="s-walk order (s=1 ~ pairwise)")
     p.add_argument("--allow-giant", action="store_true")
     p.add_argument("--top", type=int, default=10)

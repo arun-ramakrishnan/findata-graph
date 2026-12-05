@@ -981,8 +981,8 @@ def section_rpt_summary(src: Sources, name: str, ticker: str | None) -> dict:
     rows = src.fetch(
         "sources",
         "rpt_transactions",
-        # ordered by the ISO sibling: the printed period is 'DD-MON-YYYY',
-        # whose text order is not chronological
+        # ordered by the parsed column (now a real DATE — chronological;
+        # the printed period is 'DD-MON-YYYY' whose text order is not)
         "SELECT period_end_date, MAX(period_end_date_parsed), count(*), "
         "count(DISTINCT counter_party), sum(TRY_CAST(amount_during_period AS DOUBLE)) "
         "FROM {t} WHERE symbol = ? GROUP BY 1 ORDER BY 2 DESC",

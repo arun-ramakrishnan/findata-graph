@@ -17769,3 +17769,27 @@ Verification: 193 passed, 1 skipped; ruff check + format clean. Proposal `archiv
 - By-product fixes: the orphan check and `purge_stranded_companies` now exempt hyperedge-homed counter-parties (they are homed by the incidence, same class as the VIGIL relation-homed ones); the typed RPT edge types are exempt from the circular counter (each filer declares its own direction); `v_exchange` added to the materializer's drop lists; `shareholding_sync` ticker compare `NOT IN ('', '0')`.
 
 Proposal `archive/graph/graph_reality_refresh_valid_from_durability.md`.
+
+## 608. SciPy csgraph scale-lane status — A–E closed, T5 (reverse_cuthill_mckee) parked with measured grounds
+
+**Date:** filed 2026-12-05, executed 2026-12-06 · **Area:** `doc/local/evaluations/graph_layer.md`, `doc/improvements/archive/graph/scipy_csgraph_scale_lanes.md`, `helpers/graph/{l1_mst,scipy_matching,a2_candidates}.py`.
+
+- **A** (T1 `minimum_spanning_tree`): landed — `helpers/graph/l1_mst.py`, `make graph-mst`; #274. Verified live 21,369 forest edges, 105 components, 0.002 s.
+- **B** (T2 `maximum_bipartite_matching`): landed — `helpers/graph/scipy_matching.py`, `make graph-matching`; #459. Verified 958/8817 = 10.87% coverage.
+- **C** (T3 `min_weight_full_bipartite_matching`): partially — `s3_assign_primary` builds a covering projection by excluding Hall violators (6 single-investor targets), then runs min-weight full assignment on the covering subset; 82/84 admissible on `invested_in` as-is.
+- **D** (T5 `reverse_cuthill_mckee`): parked. Use-case hunt (2026-12-05): only banded/profile consumers benefit; none exist. Katz `spsolve` fill-in measured live (n=33,589): COLAMD 2,402,694 nnz/0.709 s beats RCM 4,402,456 nnz/1.012 s (NATURAL 152,642,320/259 s). scipy default already COLAMD → no consumer.
+- **E** (T6 A² kernel): landed — `helpers/graph/a2_candidates.py`; verified 347,302 candidate pairs in 5.7 ms.
+
+T4 `structural_rank` "not worth a lane" left untouched (out of scope).
+
+Proposal `archive/graph/scipy_csgraph_scale_lane_status.md`.
+
+## 609. Graph reality S9 close-out — typed DATE for parsed RPT columns, full-universe hyper defaults (D21 executed), S3 blocked
+
+**Date:** filed 2026-12-05, executed 2026-12-06 · **Area:** `helpers/maintenance/related_party_sync.py`, `helpers/graph/{hyper_communities,hyper_centralities,hyper_core_periphery}.py`, `helpers/validators/{hyper_freshness,graph_scale_watch}.py`, `helpers/research/company_query.py`, `doc/design/graph_design.md` (D21).
+
+- **S1 (typed DATE):** `_DDL` parsed columns → DATE; idempotent `_migrate_parsed_date_columns()` guard in `load_table()` (information_schema check → `ALTER COLUMN … TYPE DATE`); live store migrated + reloaded (356,473 rows). Verified: DESCRIBE DATE; pre/post comparison of the `:606` ORDER BY lane (90,870 rows) and `:1222` arg_max lane (19,661 pairs) — 0 period/key diffs (312 intra-period relationship-text flips are pre-existing row_number tie instability: two runs on the same VARCHAR snapshot differ on 292). Integrity rc 0; snapshot-check 9/9 sources OK; eval gate ACCEPT 239/239.
+- **S2 (full universe, D18(a)):** measured dry-run — centralities 93 s rc0 (20,301 nodes), core-periphery 305 s rc0 (coreness≥0.5: 13,013), communities infeasible (L1 601 s timeout, full-scale killed). `FULL_SOURCES` (13 families, no country) added to `hyper_communities.py`; centralities + core-periphery default to it; communities stays on the 4 taxonomy families. Validator scopes derive from `FULL_SOURCES`; `country` is the only out-of-scope family (test updated).
+- **S3 (Devyani/Sapphire):** blocked by design — no NCLT effective date; `hyper_dating.py:97-106` keeps the 2026-04-01 appointed date, nothing guessed.
+
+Proposal `archive/graph/graph_reality_s9_closeout.md`.

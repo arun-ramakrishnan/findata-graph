@@ -62,6 +62,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from helpers.graph.hyper_communities import FULL_SOURCES  # noqa: E402
 from helpers.graph.stats import CHAIN_CAP  # noqa: E402
 
 #: vault_scaling ladder T1 (graph_scaling.md §T1 watch): full BFS >100 ms
@@ -98,7 +99,7 @@ CLIQUE_TAX_WARN = 3_400_000
 #: there is a known property of the data, not a lane-budget signal — the
 #: 2026-12-04 country regroup put a 6,016-member `india` edge in the store
 #: and both WARNs went permanent on the day. All-family numbers still print.
-LANE_SCOPE_FAMILIES = ("sector", "theme", "industry", "sub_sector")
+LANE_SCOPE_FAMILIES = FULL_SOURCES
 
 #: Whole-graph layout ceiling (helpers/graph/layout.py::_MAX_NODES — the
 #: ForceAtlas2 solve REFUSES above it, a request-level 503 on

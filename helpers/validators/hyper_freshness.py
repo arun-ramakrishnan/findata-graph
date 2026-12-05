@@ -33,7 +33,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +43,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from helpers.core.db import DEFAULT_DB_PATH, connect  # noqa: E402
 from helpers.core.db_engine import is_duckdb_conn, table_exists  # noqa: E402
+from helpers.graph.hyper_communities import FULL_SOURCES  # noqa: E402
 
 # The six metrics `make recompute-hyper` refreshes (Makefile:740-744).
 HYPER_METRICS: tuple[str, ...] = (
@@ -63,7 +64,7 @@ REMEDIATION = "run `make recompute-hyper` to refresh graph_analytics"
 #: S0 prune re-minted 2,138 out-of-scope rows and the unscoped rule cried wolf
 #: on a green store). Drift-pinned by
 #: test_hyper_freshness.test_scope_matches_the_lane_defaults.
-SCOPE_FAMILIES: frozenset[str] = frozenset({"sector", "theme", "industry", "sub_sector"})
+SCOPE_FAMILIES: frozenset[str] = frozenset(FULL_SOURCES)
 
 
 def _has_column(conn: Any, table: str, column: str) -> bool:
@@ -81,10 +82,16 @@ def _has_column(conn: Any, table: str, column: str) -> bool:
 
 
 def _as_naive(raw: object) -> datetime | None:
-    """A TIMESTAMP or ISO text ('T' or space) -> naive UTC datetime; else None.
+    """A TIMESTAMP or ISO text ('T' or space) -> naive LOCAL wall-clock; else None.
 
     Parsed per value on purpose: a SQL MAX over a text column is only
     chronological while every value shares one ISO shape.
+
+    Values are naive local wall-clock in this store (DuckDB's
+    ``CURRENT_TIMESTAMP`` default; ``write_analytics`` writes the same
+    shape since the 2026-12-08 gate arc, when it still stamped
+    UTC-offset text into the same column). A naive value is taken as
+    written; an aware one is converted to local.
     """
     dt = raw if isinstance(raw, datetime) else None
     if dt is None and isinstance(raw, str):
@@ -94,7 +101,7 @@ def _as_naive(raw: object) -> datetime | None:
             return None
     if dt is None:
         return None
-    return dt.astimezone(UTC).replace(tzinfo=None) if dt.tzinfo else dt
+    return dt.astimezone().replace(tzinfo=None) if dt.tzinfo else dt
 
 
 def check_hyper_freshness(db_path: str | Path | None = None) -> tuple[int, list[str]]:

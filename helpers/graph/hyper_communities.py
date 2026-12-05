@@ -66,6 +66,16 @@ from helpers.graph.hyper_hysc import (  # noqa: E402  # consumer-arc fold (HySC)
 )
 
 DEFAULT_SOURCES = ("sector", "theme", "industry", "sub_sector")
+#: D21 full-universe source set (2026-12-06, measured): every family except
+#: country (the measured-degenerate giant star). The communities lane stays
+#: on DEFAULT_SOURCES — full-scale communities is infeasible (601 s timeout
+#: at L1, killed at full scale); centralities (93 s) and core-periphery
+#: (305 s) measured feasible and default to this set per D18(a).
+FULL_SOURCES = (
+    "sector", "theme", "industry", "sub_sector", "group", "subsidiary",
+    "supply", "index", "edition", "org_membership", "event", "jv",
+    "demerger", "merger",
+)
 METRIC = "hypermmsbm_community"
 
 

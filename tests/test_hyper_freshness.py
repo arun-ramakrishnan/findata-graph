@@ -181,7 +181,7 @@ def test_unparseable_stamps_never_fail(tmp_path: Path):
 def test_scope_matches_the_lane_defaults():
     """The freshness scope is the union of the three lanes' DEFAULT_SOURCES —
     a lane that widens its default must widen the check consciously."""
-    from helpers.graph.hyper_centralities import DEFAULT_SOURCES as C
+    from helpers.graph.hyper_centralities import FULL_SOURCES as C
     from helpers.graph.hyper_communities import DEFAULT_SOURCES as M
     from helpers.graph.hyper_core_periphery import DEFAULT_SOURCES as P
 
@@ -191,11 +191,13 @@ def test_scope_matches_the_lane_defaults():
 def test_out_of_scope_mints_do_not_flag(tmp_path: Path):
     """2026-12-05: maint's S0 prune re-minted 2,138 subsidiary/supply rows
     after every lane — out-of-scope families cannot stale the taxonomy-scope
-    metrics."""
+    metrics. 2026-12-06 (D21 full-universe default): supply/subsidiary are
+    now IN scope — the only out-of-scope family left is country (the
+    measured-degenerate giant star no default lane reads)."""
     store = tmp_path / "scope.duckdb"
     metrics = {m: sorted(POPULATION) for m in hf.HYPER_METRICS}
     # in-scope families minted well before the metric runs: only the
-    # out-of-scope supply mint is late
+    # out-of-scope country mint is late
     _store(
         store,
         metrics=metrics,
@@ -204,9 +206,9 @@ def test_out_of_scope_mints_do_not_flag(tmp_path: Path):
     )
     conn = __import__("duckdb").connect(str(store))
     conn.execute(
-        "INSERT INTO hyper_edges VALUES (9, 'supply', 'Big Buyer', 1.0, '2026-12-05 11:34:31')"
+        "INSERT INTO hyper_edges VALUES (9, 'country', 'India', 1.0, '2026-12-05 11:34:31')"
     )
     conn.close()
     rc, lines = hf.check_hyper_freshness(store)
-    assert rc == 0  # supply is not in SCOPE_FAMILIES
+    assert rc == 0  # country is not in SCOPE_FAMILIES
     assert not any("STALE" in ln for ln in lines)

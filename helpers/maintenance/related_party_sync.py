@@ -71,7 +71,7 @@ _DDL = """CREATE TABLE IF NOT EXISTS rpt_transactions (
     loan_nature VARCHAR, loan_interest_rate VARCHAR, loan_tenure VARCHAR,
     loan_secured VARCHAR, loan_purpose VARCHAR, entity_pan VARCHAR,
     counter_party_pan VARCHAR, source VARCHAR, xbrl_url VARCHAR,
-    rel_group VARCHAR, broadcast_date_parsed VARCHAR, period_end_date_parsed VARCHAR
+    rel_group VARCHAR, broadcast_date_parsed DATE, period_end_date_parsed DATE
 )"""
 
 
@@ -113,10 +113,34 @@ def download_bulk(refetch: bool = False) -> Path:
     return cache
 
 
+def _migrate_parsed_date_columns(con: duckdb.DuckDBPyConnection) -> None:
+    """S9: promote the parsed date columns from ISO VARCHAR to DATE.
+
+    Stores built before the typed-DATE change keep VARCHAR columns (CREATE
+    TABLE IF NOT EXISTS cannot alter them); the guard is idempotent — the
+    information_schema check makes re-runs a no-op and fresh stores (whose
+    _DDL already declares DATE) skip the ALTER entirely. Every live value is
+    zero-padded ISO (2026-12-05 census: 0 non-ISO rows), so the cast cannot
+    fail; a non-ISO value would raise here instead of silently sorting
+    lexically wrong at the ORDER BY call sites.
+    """
+    for col in ("broadcast_date_parsed", "period_end_date_parsed"):
+        typ = con.execute(
+            "SELECT data_type FROM information_schema.columns "
+            "WHERE table_name = 'rpt_transactions' AND column_name = ?",
+            [col],
+        ).fetchone()
+        if typ is not None and typ[0] == "VARCHAR":
+            con.execute(
+                f"ALTER TABLE rpt_transactions ALTER COLUMN {col} TYPE DATE"  # noqa: S608 -- fixed identifier name
+            )
+
+
 def load_table(con: duckdb.DuckDBPyConnection, cache: Path) -> int:
     from helpers.core.zstd_io import decompress_file
 
     con.execute(_DDL)
+    _migrate_parsed_date_columns(con)
     # the cache is zst(gz(csv)): decompress_file yields the gz bytes —
     # keep the .csv.gz extension so duckdb's sniffer handles that layer
     tmp = cache.with_name("rpt_transactions.load.csv.gz")
@@ -1207,7 +1231,7 @@ _SUPPLY_TYPES_SQL = ", ".join("'" + x + "'" for x in _SALE_TYPES + _BUY_TYPES)
 
 
 #: The period of a pair is its LATEST filing period, so every period
-#: aggregate is arg_max over the parsed ISO column. ``MAX(period_end_date)``
+#: aggregate is arg_max over the parsed DATE column. ``MAX(period_end_date)``
 #: sorts the 'DD-MON-YYYY' strings lexicographically — '31-DEC-2025' beat
 #: '30-JUN-2026' for 1,771 of 19,661 live pairs (2026-12-05 census), dating
 #: them to a real but stale period and skewing the same-period two-way test.
