@@ -1,8 +1,7 @@
 ---
 title: Q-Line Biotech
 type: company
-ticker: null
-listed: false
+ticker: QLINE.NS
 sector: Diagnostics
 market_cap: small_cap
 normalized_name: Q_Line_Biotech
@@ -16,7 +15,7 @@ tags:
 - business_model/b2c
 - risk_investment/high_growth
 created: '2026-07-04'
-last_modified: '2026-07-07'
+last_modified: '2026-12-05'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

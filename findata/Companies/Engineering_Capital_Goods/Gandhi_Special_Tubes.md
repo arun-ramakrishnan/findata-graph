@@ -21,7 +21,7 @@ last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'
-stale_after: '2027-04-14'
+stale_after: '2027-06-02'
 sources:
 - id: yahoo_finance_lookup
   resource: https://finance.yahoo.com/quote/513108.BO

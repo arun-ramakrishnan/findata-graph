@@ -349,10 +349,11 @@ sources:
 - id: Tata_Steel_Marico
   resource: /findata/The_Chatter/Tata_Steel_Marico.md
   title: 'The Chatter: RBI, SEBI, Tata Steel, Marico & More'
+  last_modified: '2026-12-04'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T13:45:31Z'
-stale_after: '2027-05-29'
+stale_after: '2027-06-02'
 ---
 # Quotes
 

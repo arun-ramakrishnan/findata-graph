@@ -1,7 +1,7 @@
 ---
 title: Shiprocket
 type: company
-ticker: 544871.BO
+ticker: SHIPROCKET.NS
 listed: true
 tags:
 - entity_type/company
@@ -12,7 +12,7 @@ sector: Technology
 market_cap: null
 permalink: /companies/technology/shiprocket
 created: '2026-09-17'
-last_modified: '2026-09-17'
+last_modified: '2026-12-05'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

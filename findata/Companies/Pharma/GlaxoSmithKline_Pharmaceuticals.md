@@ -20,11 +20,12 @@ last_modified: '2026-09-10'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'
-stale_after: '2027-03-09'
+stale_after: '2027-06-02'
 sources:
 - id: Tata_Steel_Marico
   resource: /findata/The_Chatter/Tata_Steel_Marico.md
   title: 'The Chatter: RBI, SEBI, Tata Steel, Marico & More'
+  last_modified: '2026-12-04'
 ---
 # GlaxoSmithKline Pharmaceuticals (GSK)
 

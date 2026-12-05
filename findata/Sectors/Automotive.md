@@ -254,7 +254,7 @@ Component manufacturing, tires, batteries, forgings, gears, and specialized part
 - [[Subros]]
 - [[Sundram_Fasteners|Sundram Fasteners Limited]]
 - [[Suprajit_Engineering|Suprajit Engineering]]
-- [[TSF_Group|TSF Group]]
+- [[TSF_Investments|TSF Investments]]
 - [[TVS_Motor_Company|TVS Motor Company]]
 - [[Talbros_Automotive_Components|Talbros Automotive Components]]
 - [[Tata_AutoComp|Tata AutoComp]]

@@ -16,6 +16,10 @@ tags:
 - sector/hospitals
 created: '2026-12-04'
 last_modified: '2026-12-04'
+generated:
+  by: process:okf_backfill
+  at: '2026-12-04T00:00:00Z'
+stale_after: '2027-06-02'
 ---
 
 # Apollo HealthCo

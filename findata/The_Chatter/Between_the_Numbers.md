@@ -23,11 +23,14 @@ tags:
 - company/mcdonalds
 - company/muthoot_finance
 - company/senco_gold
+- company/target
 - company/titagarh_rail_systems
 - company/usha_martin
+- company/xiaomi
 - company/zydus_lifesciences
 - publisher/zerodha
 - series/the_chatter
+---
 ---
 ---
 ---

@@ -2,8 +2,13 @@
 type: newsletter
 title: 'The Chatter: RBI, SEBI, Tata Steel, Apollo Tubes & More'
 tags:
-- series/the_chatter
+- company/apl_apollo_tubes
+- company/dhoot_transmission
+- company/jupiter_wagons
+- company/siemens
+- company/tata_steel
 - publisher/zerodha
+- series/the_chatter
 generated:
   by: pdf_conv_md.py/pymupdf4llm-2.2
   at: '2026-11-26T14:46:53Z'
@@ -14,6 +19,7 @@ sources:
   title: 'The Chatter: RBI, SEBI, Tata Steel, Apollo Tubes & More'
   author: process:pdf_conv_md
   last_modified: '2026-11-26'
+---
 ---
 
 

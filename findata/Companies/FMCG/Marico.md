@@ -21,7 +21,7 @@ last_modified: '2026-11-08'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'
-stale_after: '2027-05-07'
+stale_after: '2027-06-02'
 sources:
 - id: A_Quarter_That_Refuses_To_Behave
   resource: /findata/The_Chatter/A_Quarter_That_Refuses_To_Behave.md
@@ -50,6 +50,7 @@ sources:
 - id: Tata_Steel_Marico
   resource: /findata/The_Chatter/Tata_Steel_Marico.md
   title: 'The Chatter: RBI, SEBI, Tata Steel, Marico & More'
+  last_modified: '2026-12-04'
 ---
 
 # Marico

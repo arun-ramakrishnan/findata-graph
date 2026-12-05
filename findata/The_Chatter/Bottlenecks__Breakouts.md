@@ -13,14 +13,17 @@ tags:
 - company/foxconn
 - company/gabriel_india
 - company/gmr_airports
+- company/gopro
 - company/jd_cables
 - company/lg_electronics_india
 - company/mahindra_epc_irrigation
+- company/novavax
 - company/paradeep_parivahan
 - company/solarium_green_energy
 - company/titagarh_rail_systems
 - publisher/zerodha
 - series/the_chatter
+---
 ---
 ---
 ---

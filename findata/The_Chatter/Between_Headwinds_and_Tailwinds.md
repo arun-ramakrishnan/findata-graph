@@ -19,6 +19,7 @@ tags:
 - company/micron_technology
 - company/mishra_dhatu_nigam_midhani
 - company/muthoot_finance
+- company/novavax
 - company/ntpc
 - company/precision_camshafts
 - company/rain_industries
@@ -27,6 +28,7 @@ tags:
 - company/virgin_galactic
 - publisher/zerodha
 - series/the_chatter
+---
 ---
 ---
 ---

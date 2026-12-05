@@ -1,7 +1,7 @@
 ---
 title: Sandhar Technologies
 type: company
-ticker: 541163.BO
+ticker: SANDHAR.NS
 listed: true
 tags:
 - entity_type/company
@@ -13,7 +13,7 @@ industry: Auto Parts
 market_cap: null
 permalink: /companies/automotive/sandhar_technologies
 created: '2026-09-17'
-last_modified: '2026-09-17'
+last_modified: '2026-12-05'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'

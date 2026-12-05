@@ -1,7 +1,7 @@
 ---
 title: Gujarat Energy
 type: company
-ticker: GUJGASLTD.NS
+ticker: GUJENERGY.NS
 sector: Energy
 industry: Utilities - Regulated Gas
 market_cap: large_cap
@@ -16,7 +16,7 @@ tags:
 - business_model/b2b
 - risk_investment/dividend
 created: '2025-11-16'
-last_modified: '2026-09-10'
+last_modified: '2026-12-05'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'

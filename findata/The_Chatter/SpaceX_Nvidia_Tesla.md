@@ -2,8 +2,18 @@
 type: newsletter
 title: 'Global Chatter: SpaceX, Nvidia, Tesla, Microsoft, Amazon, Disney, Xiaomi & More'
 tags:
-- series/the_chatter
+- company/alibaba_group
+- company/amazon
+- company/anthropic
+- company/medtronic
+- company/microsoft
+- company/nvidia_corporation
+- company/sqm_group
+- company/the_walt_disney_company
+- company/walmart
+- company/xiaomi
 - publisher/zerodha
+- series/the_chatter
 generated:
   by: pdf_conv_md.py/pymupdf4llm-2.2
   at: '2026-11-30T12:42:54Z'
@@ -14,6 +24,7 @@ sources:
   title: 'Global Chatter: SpaceX, Nvidia, Tesla, Microsoft, Amazon, Disney, Xiaomi & More'
   author: process:pdf_conv_md
   last_modified: '2026-11-28'
+---
 ---
 
 

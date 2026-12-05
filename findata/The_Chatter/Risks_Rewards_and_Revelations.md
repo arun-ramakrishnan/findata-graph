@@ -11,6 +11,7 @@ tags:
 - company/godrej_properties
 - company/hind_rectifiers
 - company/idfc_first_bank
+- company/indian_hotels
 - company/kotak_mahindra_bank
 - company/onesource_specialty_pharma
 - company/sportking_india
@@ -18,6 +19,7 @@ tags:
 - company/ultratech_cement
 - publisher/zerodha
 - series/the_chatter
+---
 ---
 ---
 ---
