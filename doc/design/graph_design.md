@@ -197,10 +197,19 @@ the derive write boundary via edition_index, #136: 99.4%/99.7% of sourced
 rows join directly; 4 known mangled/unresolvable titles stay verbatim and
 are reported, never guessed). `cited_in` edges project the OKF `sources[]`
 frontmatter into the graph (props `{resource, n_quotes}`); fan-in is hub-
-skewed (`A_Quarter_That_Refuses_To_Behave` = 393/1,913, 2026-09-14), so analytics
+skewed (`A_Quarter_That_Refuses_To_Behave` = 401 of 2,066 edges over 135
+editions, 2026-12-06; 389 of those 401 carry no quote), so analytics
 exclude it from activity views (`_MEMBERSHIP_TYPES`), link-prediction's
 default projection omits it, and context packs rank it last and never
-expand hops through it. Standalone target `make derive-cited-in-rebuild`
+expand hops through it. The dyadic centrality projections joined on
+2026-12-06: editions held 12.4% of the folded betweenness mass (the
+roundup note alone 10.5%, #1 at 9x the top company). Measured before the
+flip, dropping `cited_in` moves company ranks little (Spearman:
+betweenness 0.9955, closeness 0.9826, harmonic 0.9839, eigenvector
+0.9690) and shortens the fold kernel 5.6 s → 4.4 s; the flip strands any
+edition name whose only edges are `cited_in` (117 names, pruned by
+`seed_analytics_contract.py --prune-stranded`). Standalone target
+`make derive-cited-in-rebuild`
 (writes entities+edges, then rebuilds this DuckDB cache).
 
 **Symmetric convention:** one row per pair in canonical alphabetical order
@@ -211,9 +220,26 @@ with the dyads). `belongs_to`/`exposed_to` are
 materialised via dedicated CTASs outside `EDGE_REGISTRY` (mixed endpoint
 kinds). `listed_on_index` is company → index only, so it is not symmetric;
 it regroups into the `index` hyperedge family (`ontology.md` §2.5) and its
-dyads stay out of the dyadic centrality projection as hub noise. Venue,
-country and index hubs (`listed_in`, `home_country`, `listed_on_index`) are
-excluded from chains and PPR ranking.
+dyads stay out of the dyadic centrality projection as hub noise.
+`listed_in` and `home_country` joined that exclusion on 2026-12-06: the
+ticker/exchange layer had turned every venue and country into a star of up
+to 6,081 edges (`india` — betweenness #1 at 0.455, eigenvector and
+closeness #1 too) and tripled the fold kernel (≈5 s → 16.6 s). `cited_in`
+joined the same day (note-hub fan-in, above). All four membership types
+are out of every centrality projection
+(`EDGE_TYPES_EXCLUDED_FROM_CENTRALITY`); the served closeness/harmonic
+lane also drops the index star since 2026-12-06, superseding the kept
+all-edges ruling (`scipy_routing_dispatch.md`, 2026-10-02) with measured
+reversal numbers of the same size as that record (Spearman old-vs-new
+0.816 closeness / 0.838 harmonic, top-100 overlap 54/58 over the 1,592
+comparable contract names) and leaving no index entity in the served
+tops. The lane rescales closeness by reachable fraction (Wasserman–Faust;
+`compute(..., reach_scaled=True)`) so disconnected-universe values stay
+comparable; harmonic needs no rescale. The contract serves every
+projection node (`seed_analytics_contract.py --grow`, 24,375 names per
+metric since 2026-12-06), and a name whose last lane edge leaves the
+projection is pruned by `--prune-stranded` (dry-run by default). Venue,
+country, note and index hubs are excluded from chains and PPR ranking.
 
 Constraints: orphan edges impossible (FK); no self-loops (CHECK); no
 duplicate directed edges (UNIQUE); provenance NOT NULL; the canonical store
@@ -386,9 +412,11 @@ S3, 2026-10-30). The part_of/has_company retirement (2026-10-19) turned
 the `BelongsTo` default into a triangle-free star, which silently made
 `local_clustering_coefficient` constant-zero and reduced `wcc` to a
 sector mirror; both defaults now compute over the **centrality
-universe** — `_centrality_edge_types` (all edge types minus
-`listed_on_index`, plus the projected part_of/has_company pair), the
-same 19-type population the nine Onager centralities use. Non-default
+universe** — `_centrality_edge_types` (all edge types minus the four
+membership stars `listed_on_index`, `listed_in`, `home_country`,
+`cited_in`, plus the projected part_of/has_company pair), the same
+19-type population the
+nine Onager centralities use. Non-default
 `--edge-label` overrides keep the single-type view. Populations as of
 the fix: pagerank 17,747 (ECONOMIC) · degree/eigenvector/katz/laplacian/
 local_reaching/louvain/wcc/clustering ≈ 19,053 (centrality universe) ·
@@ -398,11 +426,19 @@ betweenness/closeness/harmonic 1,731 each (scipy-lane contract,
 2026-12-05: `pagerank` / `pagerank_weighted` 20,747 (ECONOMIC) · the eight
 centrality-universe metrics 22,220 each · betweenness / closeness /
 harmonic 1,730 each · `link_prediction` 13,943 · `hyper_link_prediction`
-1,537 · the hyper company-only metrics 1,135–1,234. Two of these
-universes are below the full-universe rule (D21): the hyper metrics
+1,537 · the hyper company-only metrics 1,135–1,234. Populations on
+2026-12-06, with the venue/country stars out of the projection: the
+eight centrality-universe metrics 24,511 each · betweenness / closeness
+/ harmonic 1,709 each (21 country names pruned from the contract).
+Populations after the 2026-12-06 cited_in + index-star exclusions and
+the contract widening (`--grow`): the eight centrality-universe metrics
+24,375 each · betweenness / closeness / harmonic 24,375 each — the
+contract now serves every projection node, closeness Wasserman–Faust
+rescaled · `link_prediction` 10,901 · `hyper_link_prediction` 1,537 ·
+the hyper company-only metrics 1,135–1,234. One of these
+universes is below the full-universe rule (D21): the hyper metrics
 default to the taxonomy families, whose 1,234 members are the
-note-covered companies, and the three routed centralities serve the
-frozen `graph_analytics_contract` list. The recompute
+note-covered companies. The recompute
 CLI prints live-vs-stored counts per metric on every `--apply` run, and
 `write_analytics` logs a loud warning when a metric persists one
 distinct value over >1,000 rows — the two drift detectors this arc

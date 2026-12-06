@@ -18,7 +18,7 @@ one side of the comparison projected the pair.
 
 This module is the single SQLite-side source. Callers get
 ``(source, target, edge_type, weight)`` rows and decide their own
-filtering (index noise, self-loops, dedupe).
+filtering (membership stars, self-loops, dedupe).
 
 Two tolerances, both deliberate:
 

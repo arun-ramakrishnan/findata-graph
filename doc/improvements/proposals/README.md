@@ -42,6 +42,12 @@ entry number and stale DONE pointers):
 
 ## Archived proposals
 
+- *(archived 2026-12-06)* —
+  `centrality_attribution_and_full_scale_hyper_communities` (#612 — S1–S5:
+  four attribution families out of every centrality projection, index
+  dropped from the served closeness/harmonic lane, contract `--grow` to
+  24,375/metric + WF rescale, `replace_population`, budget bumps; S6/S7
+  deferred)
 - *(archived 2026-12-06)* — `graph_reality_s9_closeout`
 - *(archived 2026-12-06)* — `expanded_edge_followon` (#610)
 - *(archived 2026-12-06)* — `scipy_csgraph_scale_lane_status`

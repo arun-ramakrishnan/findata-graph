@@ -193,10 +193,14 @@ _LOAD_RUN_CEIL = float(os.cpu_count() or 1)  # refusal bar: load1 vs cores ("unl
 # Fresh measured -> budget, with the scaling class each budget guards:
 #
 #   leg                      measured    budget  scaling class guarded
-#   graph_l1_centrality      2.6-2.9 s   5.0     O(sources x E) restricted
-#                                                dijkstra (1,734 x 15.8k)
-#   graph_l1_betweenness     3.8-5.3 s   8.0     O(core_sources x core_E)
-#                                                Brandes (3,385 x 40k);
+#   graph_l1_centrality      4.5-4.6 s   8.0     O(sources x E) restricted
+#                                                dijkstra (24,375 x 132k,
+#                                                2026-12-06: full-universe
+#                                                contract + WF rescale)
+#   graph_l1_betweenness     6.6-6.9 s   12.0    O(core_sources x core_E)
+#                                                Brandes (12,066 x 66k,
+#                                                2026-12-06: place/cited_in
+#                                                exclusions in the lane);
 #                                                peeled leaves are O(1)
 #                                                closed-form each
 #   graph_link_prediction    6.1 s (fb) 8.0     fallback-lane sparse matmul
@@ -310,7 +314,7 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
             "--top",
             "10",
         ],
-        5.0,
+        8.0,
     ),
     (
         "graph_louvain",
@@ -326,11 +330,14 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     # DELIBERATELY RED at pre-VIGIL budget 4.0s — measured 48.9s full-walk Onager,
     # 3.85s folded. Operator approved 8.0s headroom for scale-fair budget
     # (baseline: core 3,385 nodes, edges 40,031, fold 18,265 trees).
+    # 2026-12-06: place hubs + cited_in now excluded from the lane and the
+    # full-universe contract serves 24,375 names — measured 6.6-6.9 s wall
+    # (one 8.46 s under load); operator raised the budget to 12.0 s.
     # See l1_betweenness.py betweenness-fold --jobs <NUM> for fork-split.
     (
         "graph_l1_betweenness",
         ["helpers/graph/l1_betweenness.py", "betweenness-fold", "--jobs", "4"],
-        8.0,
+        12.0,
     ),
     # 2026-09-19 RESOLVED: the "corpus growth" slide was not corpus at all —
     # a stray empty memory/graph.db poisoned _is_warm's colocated-sibling

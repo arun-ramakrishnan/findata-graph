@@ -5,8 +5,10 @@ SciPy csgraph scale lane (doc/improvements/proposals/scipy_csgraph_scale_lanes.m
 S1). House lane pattern: dry-run by default, no --apply (this is a
 relational readout, not a per-entity metric).
 
-Projection: whole-graph weighted CSR, ex-index, self-loops dropped, parallel
-edges collapsed to min(weight) (MST wants the cheapest relationship).
+Projection: whole-graph weighted CSR, ex-membership (index, venue and
+country stars — the centrality projection rule), self-loops dropped,
+parallel edges collapsed to min(weight) (MST wants the cheapest
+relationship).
 """
 
 from __future__ import annotations
@@ -30,12 +32,18 @@ DEFAULT_DB_PATH = _REPO_ROOT / "memory" / "research.db"
 from helpers.core.db import connect  # noqa: E402
 from helpers.graph.edge_projection import edge_rows  # noqa: E402
 
-INDEX_NOISE = frozenset({"listed_on_index"})
+# Centrality projection rule (graph_centrality_index_noise, completed.md
+# #254; place hubs listed_in / home_country added 2026-12-06). A star is
+# the cheapest way to connect its leaves, so membership stars would carry
+# the backbone. Mirrors algorithms.EDGE_TYPES_EXCLUDED_FROM_CENTRALITY
+# (a parity test pins the sets equal).
+# `cited_in` joined the same day (co-citation stars): one set, four homes.
+INDEX_NOISE = frozenset({"listed_on_index", "listed_in", "home_country", "cited_in"})
 
 
 def load_projection(db_path=str(DEFAULT_DB_PATH)):
     """Return (names, edges) where edges are (u,v,w) dense-id triples,
-    parallel edges collapsed to min weight, self-loops dropped, ex-index."""
+    parallel edges collapsed to min weight, self-loops dropped, ex-membership."""
     con = connect(str(db_path), read_only=True, row_factory=None)
     try:
         # edge_projection: the retired part_of/has_company pair is projected

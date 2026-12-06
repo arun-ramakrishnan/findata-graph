@@ -137,9 +137,10 @@ def test_cli_end_to_end_apply_vs_dry_run(store, capsys):
     }
     for _, _, value in rows:
         json.loads(value)  # write_analytics contract: json-serialised values
-    # contract order preserved end-to-end: 'a' distances [0,1,2,inf,inf]
+    # contract order preserved end-to-end: 'a' distances [0,1,2,inf,inf];
+    # 4/3 raw, x (2/4)**2 Wasserman-Faust for the 3-node component
     a_clo = json.loads([v for e, m, v in rows if e == "a" and m == "closeness_centrality"][0])
-    assert a_clo == pytest.approx(4.0 / 3.0)
+    assert a_clo == pytest.approx(1.0 / 3.0)
     a_harm = json.loads([v for e, m, v in rows if e == "a" and m == "harmonic_centrality"][0])
     assert a_harm == pytest.approx(1.5)
     scon.close()
@@ -187,12 +188,133 @@ def test_routing_table_covers_known_metrics():
     assert set(sb.ROUTING.values()) <= {"SCIPY", "ONAGER_DEFAULT", "L1B_FOLD"}
 
 
+# 2026-12-06 projection rule for the SERVED closeness/harmonic lane: every
+# membership star leaves — venue, country (scipy_routing_dispatch, S1) and
+# the index (S3, reversing the 2026-10-02 all-edges ruling). Path a-b-c
+# plus three membership stars; the surviving lane graph is the path
+# itself (IDX hung off a and c only).
+_LANE_REL = [("a", "b"), ("b", "c")]
+_LANE_STARS = (
+    [("a", "IDX", "listed_on_index"), ("c", "IDX", "listed_on_index")]
+    + [(n, "NSE", "listed_in") for n in ("a", "b", "c")]
+    + [(n, "india", "home_country") for n in ("a", "b", "c")]
+)
+_LANE_CONTRACT = ["a", "c"]
+
+
+@pytest.fixture()
+def place_store(tmp_path: Path) -> Path:
+    spath = tmp_path / "place.db"
+    scon = sqlite3.connect(str(spath))
+    scon.execute("CREATE TABLE graph_edges (source VARCHAR, target VARCHAR, edge_type VARCHAR)")
+    scon.executemany("INSERT INTO graph_edges VALUES (?, ?, 'competes_with')", _LANE_REL)
+    scon.executemany("INSERT INTO graph_edges VALUES (?, ?, ?)", _LANE_STARS)
+    scon.execute(
+        "CREATE TABLE graph_analytics (entity_name VARCHAR, metric VARCHAR, "
+        "value VARCHAR, computed_at DATETIME, PRIMARY KEY (metric, entity_name))"
+    )
+    for metric in (sb.CLOSINESS_METRIC, sb.HARMONIC_METRIC):
+        scon.executemany(
+            "INSERT INTO graph_analytics (entity_name, metric, value) VALUES (?, ?, '0.0')",
+            [(n, metric) for n in _LANE_CONTRACT],
+        )
+    scon.commit()
+    scon.close()
+    return spath
+
+
+def test_served_lane_drops_every_membership_star(place_store):
+    """Place, country and index hubs are all out of the served lane. The
+    value pins the projection, not just the name set: on the 4-cycle with
+    the index star kept, a scored 0.75; with the place hubs in, 0.833."""
+    _, all_names = sb.load_projection(place_store)
+    assert {"NSE", "india", "IDX"} <= set(all_names)
+    got = alg._run_scipy_lane_pair(place_store)
+    for metric in (sb.CLOSINESS_METRIC, sb.HARMONIC_METRIC):
+        assert set(got[metric]) == set(_LANE_CONTRACT)
+    assert got[sb.CLOSINESS_METRIC]["a"] == pytest.approx(2.0 / 3.0)
+    assert got[sb.HARMONIC_METRIC]["c"] == pytest.approx(1.5)
+
+
+def test_served_lane_scales_closeness_by_reach(place_store):
+    """Wasserman-Faust (S4): a row that cannot reach the whole projection
+    is scaled by ((r-1)/(N-1))**2; a full-reach row keeps its raw value."""
+    A, names = sb.load_centrality_projection(place_store)
+    assert names == ["a", "b", "c"]
+    src = sb.source_positions(["a"], names)
+    raw, _ = sb.compute(A, src, jobs=2)
+    assert raw[0] == pytest.approx(2.0 / 3.0)
+    scaled, _ = sb.compute(A, src, jobs=2, reach_scaled=True)
+    assert scaled[0] == pytest.approx(2.0 / 3.0)
+
+
+def test_served_lane_fails_loud_on_a_stranded_place_hub(place_store):
+    """A contract row for a name the lane can no longer serve is a KeyError
+    on every run — never a skipped row, never a stale-served one."""
+    scon = sqlite3.connect(str(place_store))
+    scon.execute(
+        "INSERT INTO graph_analytics (entity_name, metric, value) "
+        "VALUES ('india', 'closeness_centrality', '0.453')"
+    )
+    scon.commit()
+    scon.close()
+    with pytest.raises(KeyError, match="india"):
+        alg._run_scipy_lane_pair(place_store)
+
+
+def test_load_centrality_projection_default_excludes_every_membership_star(place_store):
+    _, names = sb.load_centrality_projection(place_store)
+    assert names == ["a", "b", "c"]
+
+
+def test_cli_stamps_the_served_lane_s_projection(place_store, capsys):
+    """The standalone CLI's --apply is a second writer into the contract
+    metrics: it must stamp the routed lane's values (2/3 for a on the
+    path), never the all-edges ones (0.833 — place hubs in)."""
+    argv = [
+        "closeness-harmonic",
+        "--db",
+        str(place_store),
+        "--top",
+        "1",
+        "--jobs",
+        "1",
+        "--apply",
+    ]
+    assert sb.main(argv) == 0
+    scon = sqlite3.connect(str(place_store))
+
+    def _value(raw: str) -> float:
+        # SQLite stamps a bare number; the DuckDB store wraps {"value": x}
+        decoded = json.loads(raw)
+        return decoded["value"] if isinstance(decoded, dict) else decoded
+
+    rows = dict(
+        (m, _value(v))
+        for m, v in scon.execute(
+            "SELECT metric, value FROM graph_analytics WHERE entity_name = 'a'"
+        ).fetchall()
+    )
+    scon.close()
+    assert rows[sb.CLOSINESS_METRIC] == pytest.approx(2.0 / 3.0)
+    assert rows[sb.HARMONIC_METRIC] == pytest.approx(1.5)
+
+    # --universe all walks every endpoint of the SAME projection (3 nodes:
+    # the membership hubs are not endpoints of it any more)
+    capsys.readouterr()
+    assert sb.main(["closeness-harmonic", "--db", str(place_store), "--universe", "all"]) == 0
+    assert "CSR: n=3 " in capsys.readouterr().err
+
+
 def test_dispatch_closeness_tmpstore(store):
     got = alg._run_closeness(None, edges=None, db_path=store)
     assert set(got) == set(_CONTRACT)  # contract population, not full graph
-    assert got["a"] == pytest.approx(4.0 / 3.0)
-    assert got["c"] == pytest.approx(4.0 / 3.0)
-    assert got["e"] == pytest.approx(4.0)
+    # Wasserman-Faust scaled (2026-12-06): raw (N-1)/sum_d x ((r-1)/(N-1))**2.
+    # a: 4/3 x (2/4)**2 = 1/3; the d-e pair: 4.0 x (1/4)**2 = 0.25 — raw it
+    # scored 3x the path's ends.
+    assert got["a"] == pytest.approx(1.0 / 3.0)
+    assert got["c"] == pytest.approx(1.0 / 3.0)
+    assert got["e"] == pytest.approx(0.25)
 
 
 def test_dispatch_harmonic_tmpstore(store):
@@ -215,7 +337,7 @@ def test_dispatch_pair_uses_one_scipy_kernel(store, monkeypatch):
     monkeypatch.setattr(sb, "compute", counted_compute)
     got = alg._run_scipy_lane_pair(store)
     assert calls == 1
-    assert got[sb.CLOSINESS_METRIC]["a"] == pytest.approx(4.0 / 3.0)
+    assert got[sb.CLOSINESS_METRIC]["a"] == pytest.approx(1.0 / 3.0)
     assert got[sb.HARMONIC_METRIC]["a"] == pytest.approx(1.5)
 
 
@@ -414,9 +536,9 @@ def _exact_store(tmp_path, metric):
     scon = sqlite3.connect(str(spath))
     scon.execute("CREATE TABLE graph_edges (source VARCHAR, target VARCHAR, edge_type VARCHAR)")
     # PPR include-only projection (PPR_INCLUDE_EDGE_TYPES) filters edge
-    # types, so the PPR-parameterised fixture must use a relational type
-    # ('competes_with'); katz/eigenvector lanes see every type either way.
-    edge_type = "competes_with" if metric == "pagerank_personalized" else "cited_in"
+    # types, and the katz/eigenvector projection is a DENY-LIST (cited_in
+    # left it 2026-12-06): every lane here needs a relational type.
+    edge_type = "competes_with"
     scon.executemany(
         f"INSERT INTO graph_edges VALUES (?, ?, '{edge_type}')",  # noqa: S608  # edge_type is a module-local literal pair
         [("a", "b"), ("b", "c"), ("c", "d")],
@@ -1008,8 +1130,8 @@ def test_ppr_all_ppr_top50_tmpstore(tmp_path, monkeypatch):
         "PRIMARY KEY (seed, entity))"
     )
     names = [f"s{i:02d}" for i in range(25)]
-    rows = [(names[i], names[i + 1], "cited_in") for i in range(24)]
-    rows += [(names[i + 1], names[i], "cited_in") for i in range(24)]
+    rows = [(names[i], names[i + 1], "competes_with") for i in range(24)]
+    rows += [(names[i + 1], names[i], "competes_with") for i in range(24)]
     # 4 tagged seeds (LIMIT 50 keeps them all) with their home_country edges.
     for n in names[:4]:
         rows.append((n, "india", "home_country"))

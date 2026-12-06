@@ -160,7 +160,13 @@ conflating the two (`star_hyperedge_consumer_wiring.md`, #492).
 - **Semantics:** membership of a listed index, exchange-sourced.
   Deliberately EXCLUDED from the dyadic centrality projection
   (`EDGE_TYPES_EXCLUDED_FROM_CENTRALITY`, hub-noise ruling): a 500-name
-  index would route every co-member mass through one hub.
+  index would route every co-member mass through one hub. The venue and
+  country dyads (`listed_in`, `home_country`) sit under the same ruling
+  since 2026-12-06 (stars of up to 6,081 edges), as does `cited_in`
+  (note-hub fan-in). The served closeness/harmonic lane kept the index
+  star until 2026-12-06 (`scipy_routing_dispatch.md`), then dropped it
+  too — measured reversal: Spearman 0.816/0.838 vs the kept-index lane,
+  no index entity left in the served tops.
 - **Star projection:** the `index` family — one hyperedge per index
   (threshold-free; each index is genuine standing structure). The dyad
   type stays retired from centrality; the family's s-walk lanes are the

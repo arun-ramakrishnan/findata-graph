@@ -58,7 +58,7 @@ import json
 import math
 import sys
 import tempfile
-from datetime import UTC, datetime
+from datetime import datetime
 
 try:
     import numpy as np
@@ -619,16 +619,38 @@ def _resolve_approx(approximate: bool | None, default: bool) -> bool:
 # membership edges the 503-member SME EMERGE roster collapsed into ONE
 # 495-member community — the partition mirrored the index list, not
 # relationships; communities also churn wholesale every reconstitution).
+#
+# Place hubs join the exclusion (operator decision 2026-12-06). The
+# 2026-12-04 ticker/exchange layer added listed_in (10,477 edges) and
+# home_country (10,562) — membership stars over venues and countries, the
+# same artifact class as the index fill. A deny-list admits new types
+# unreviewed, so they entered every centrality here: `india` (6,081
+# edges) ranked betweenness #1 (0.455), eigenvector #1 (0.567) and
+# closeness #1, and Louvain's two largest "communities" became the India
+# / Japan listing sets (4,998 / 3,872 nodes). PPR and the chain lanes had
+# already dropped both types (2026-11-06). Lesson for the next edge-type
+# landing: a star-shaped membership family needs a ruling here on day one.
+# Co-citation stars joined the same day (S2 of the same record): the
+# `cited_in` projection makes each edition a hub of the notes quoting it
+# — 135 editions held 10.5% of the raw betweenness mass, one note-ranked
+# edition at 9x the top company (company ranks held, Spearman 0.9955,
+# but Bharti Hexacom moved x1.76).
 # Resolved dynamically (SELECT DISTINCT minus the exclusion) so new edge
 # types join automatically; synthetic edges= and explicit edge_types
-# bypass. pagerank/wcc/clustering are single-edge-type metrics
-# (query.py, default BelongsTo) and were never exposed to this noise.
-EDGE_TYPES_EXCLUDED_FROM_CENTRALITY = frozenset({"listed_on_index"})
+# bypass. pagerank keeps its own ECONOMIC allow-list (query.py /
+# onager.ECONOMIC_EDGE_TYPES) and was never exposed to this noise; the
+# wcc/clustering defaults joined this universe on 2026-10-30
+# (graph_analytics_integrity S2/S3).
+EDGE_TYPES_EXCLUDED_FROM_CENTRALITY = frozenset(
+    {"listed_on_index", "listed_in", "home_country", "cited_in"}
+)
 
 
 def _centrality_edge_types(con: Any) -> list[str] | None:
     """DB-backed centrality projection: all edge types except the
-    index-membership exclusion (graph_centrality_index_noise). Falls
+    membership-star exclusion — index, venue, country and co-citation
+    (graph_centrality_index_noise; place hubs and cited_in added
+    2026-12-06). Falls
     back to ``None`` (all edges) when ``fin`` is unreadable — the
     exclusion is a semantics refinement, never a hard failure.
 
@@ -950,7 +972,9 @@ def _run_l1b_lane(db_path: str | Path | None = None) -> dict[str, float]:
     ``KeyError`` (UPSERT never deletes — skipping would serve stale
     rows), and no silent Onager fallback exists. Normalization mirrors
     the lane's own apply path (unordered raw over ``(n-1)(n-2)/2``,
-    ``n`` = ex-index endpoints).
+    ``n`` = ex-membership endpoints: index, venue and country stars are
+    out of the projection, so ``n`` counts neither the hubs nor the
+    entities whose only edges are those stars).
     """
     from helpers.graph import l1_betweenness as _l1b
 
@@ -982,7 +1006,9 @@ def _run_l1b_lane(db_path: str | Path | None = None) -> dict[str, float]:
     if missing:
         raise KeyError(
             f"contract names missing from the fold projection: {missing[:5]}... "
-            "(rebuild the contract or check edge ingest — UPSERT never "
+            "(a name whose only edges are excluded stars is pruned by "
+            "helpers/maintenance/seed_analytics_contract.py --prune-stranded; "
+            "otherwise rebuild the contract or check edge ingest — UPSERT never "
             "deletes, so skipping would serve stale rows indefinitely)"
         )
     norm = (info["endpoints"] - 1) * (info["endpoints"] - 2) / 2.0
@@ -1001,12 +1027,27 @@ def _run_scipy_lane_pair(
     contract raises immediately. No silent engine fallback — a failed
     fast leg must fail, never degrade into a silent 150 s run (the CLI
     reports FAIL and continues with the remaining legs).
+
+    Projection (2026-12-06): the lane takes the loader's default
+    exclusion (``scipy_bridge.LANE_EXCLUDED_EDGE_TYPES``) — index, venue /
+    country and co-citation stars. With the venue / country stars in,
+    `india` was served closeness #1 (0.453); the index star stayed until
+    the same day's S3 reversed the 2026-10-02 all-edges ruling (9 of the
+    top-10 closeness scores were indices once the contract widened).
+    Closeness is Wasserman-Faust scaled (``compute(reach_scaled=True)``):
+    the contract now covers every projection node, and raw (N-1)/sum_d
+    lets a small component outscore the giant.
+    Names whose only edges are excluded leave the projection — a name
+    that drops out of the contract is pruned by
+    ``helpers/maintenance/seed_analytics_contract.py --prune-stranded``
+    (dry-run by default), which is what keeps ``source_positions`` from
+    raising.
     """
     from helpers.graph import scipy_bridge as _sb
 
     db = _sb.DEFAULT_DB_PATH if db_path is None else db_path
     try:
-        A, names = _sb.load_projection(db)
+        A, names = _sb.load_centrality_projection(db)
     except ImportError as e:
         raise RuntimeError(
             "scipy lane unavailable (scipy/numpy import failed); refusing "
@@ -1026,7 +1067,7 @@ def _run_scipy_lane_pair(
     # KeyError on drift (names the missing name + the fix); UPSERT never
     # deletes, so silently skipping would serve stale rows indefinitely.
     src = _sb.source_positions(contract, names)
-    clo, harm = _sb.compute(A, src, jobs=1)
+    clo, harm = _sb.compute(A, src, jobs=1, reach_scaled=True)
     return {
         _sb.CLOSINESS_METRIC: {name: float(v) for name, v in zip(contract, clo.tolist())},
         _sb.HARMONIC_METRIC: {name: float(v) for name, v in zip(contract, harm.tolist())},
@@ -1375,7 +1416,10 @@ def write_analytics(
     own_conn = conn is None
     if own_conn:
         conn = connect()
-    now = datetime.now(UTC).isoformat()
+    # Same shape as the column default (DuckDB CURRENT_TIMESTAMP is naive
+    # local wall-clock) and as hyper_edges.created_at, so freshness
+    # comparisons never mix encodings (2026-12-08 gate arc).
+    now = datetime.now().isoformat(sep=" ", timespec="microseconds")
     try:
         # NOTE: no `with conn:` here — the delete+upsert loop spans a
         # caller-provided conn (own_conn=False), and `with conn:` would
@@ -2136,7 +2180,13 @@ def _cli(argv: list[str] | None = None) -> int:  # noqa: C901
                         # at query.py:1102, defused per-window by
                         # _detached_fin).
                         with _detached_fin(duck_con):
-                            total += write_analytics(metric_db, payload)
+                            # reconcile on write (2026-12-06): every payload
+                            # here is the metric's FULL population
+                            # (_wrap_for_analytics never truncates), so rows
+                            # for nodes that left the projection go in the
+                            # same write. UPSERT alone left 9,095 degree
+                            # rows outside a 24,511-node universe.
+                            total += write_analytics(metric_db, payload, replace_population=True)
                             # graph_analytics_integrity S3: live-vs-stored per
                             # metric, every run — the population drift that sat
                             # unnoticed for weeks (18,704 stored vs 19,053 live)

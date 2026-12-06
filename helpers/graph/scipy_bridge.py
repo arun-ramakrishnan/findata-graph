@@ -93,13 +93,38 @@ EIGEN_METRIC = "eigenvector_centrality"
 PPR_LANE = "pagerank_personalized"
 PPR_METRIC = "pagerank_personalized"
 PPR_ALPHA_DEFAULT = 0.85
+# Venue / country membership stars, out of every centrality projection
+# since 2026-12-06 (operator decision; the index star `listed_on_index`
+# has been out since 2026-09-19). The 2026-12-04 ticker/exchange layer
+# made each venue and country a hub — `india` carries 6,081 edges and
+# ranked betweenness #1 (0.455), eigenvector #1 (0.567), closeness #1.
+# The served closeness/harmonic lane excludes them through
+# LANE_EXCLUDED_EDGE_TYPES, which also carries the index and co-citation
+# stars.
+PLACE_HUB_EDGE_TYPES = ("listed_in", "home_country")
+# Co-citation stars, out of the same projections since 2026-12-06
+# (archive/graph/centrality_attribution_and_full_scale_hyper_communities
+# S2): a
+# `cited_in` edge is a note quoting an edition, so an edition node is a
+# hub of every note that cites it — `A_Quarter_That_Refuses_To_Behave`
+# carries 401 edges (12 with a quote count) and ranked betweenness #1 at
+# 9x the top company. Notes are attributes (D21), not brokers.
+NOTE_HUB_EDGE_TYPES = ("cited_in",)
+# The served closeness/harmonic lane's exclusion, and the default of
+# load_centrality_projection. The lane kept `listed_on_index` through
+# 2026-12-05 (scipy_routing_dispatch, 2026-10-02 ruling; unifying was
+# measured then at Spearman 0.87 / top-100 overlap 56). Reversed
+# 2026-12-06 (S3): an index is a membership star like the others, and at
+# the widened contract 9 of the top-10 closeness scores were indices
+# (`Nifty 1000` 0.429). One rule for every dyadic centrality — a parity
+# test pins this set equal to algorithms.EDGE_TYPES_EXCLUDED_FROM_CENTRALITY.
+LANE_EXCLUDED_EDGE_TYPES = ("listed_on_index",) + PLACE_HUB_EDGE_TYPES + NOTE_HUB_EDGE_TYPES
 # PPR-specific projection exclusions (operator: "yes it is producing noise.
 # Drop listed_in and lets see", 2026-11-06): the baseline
-# load_centrality_projection exclusion set plus listed_in — a country node
-# routes seed mass to every home-market peer (HDFC Bank's #2 was `india`,
-# ~0.005 sprinkle on all India-listed rows), which is hub noise, not walk
-# proximity. Baseline default unchanged: closeness/harmonic/katz/eigenvector
-# lanes and their graph_analytics contract keep parity.
+# load_centrality_projection exclusion set plus the place hubs — a country
+# node routes seed mass to every home-market peer (HDFC Bank's #2 was
+# `india`, ~0.005 sprinkle on all India-listed rows), which is hub noise,
+# not walk proximity.
 PPR_EXCLUDE_EDGE_TYPES = ("listed_on_index", "home_country", "listed_in")
 # Second noise pass (operator: "sure lets try it", 2026-11-06): flip PPR to
 # an include-only relational projection. co_mentioned_in is newsletter
@@ -275,7 +300,12 @@ def source_positions(contract: list[str], names: list[str]) -> np.ndarray:
     pos = {n: i for i, n in enumerate(names)}
     missing = [n for n in contract if n not in pos]
     if missing:
-        raise KeyError(f"contract names missing from the projection: {missing[:5]}...")
+        raise KeyError(
+            f"contract names missing from the projection: {missing[:5]}... "
+            "(a name whose only edges are excluded stars is pruned by "
+            "helpers/maintenance/seed_analytics_contract.py --prune-stranded; "
+            "otherwise rebuild the contract or check edge ingest)"
+        )
     return np.array([pos[n] for n in contract], dtype=np.int64)
 
 
@@ -585,6 +615,7 @@ def compute(
     *,
     jobs: int = 1,
     return_counts: bool = False,
+    reach_scaled: bool = False,
 ):
     """Multi-source dijkstra, optionally fork-split (CoW inherits the CSR).
 
@@ -601,12 +632,24 @@ def compute(
     (``sum_d`` stays an exact integer); harmonic is the same sum
     re-associated through the hop histogram (pinned rtol=1e-12; measured
     4.1e-16 on the live contract). ``jobs`` is inert on this lane.
+
+    ``reach_scaled`` multiplies closeness by the Wasserman-Faust factor
+    ``((r-1)/(N-1))**2`` (r = reachable nodes, self included): raw
+    ``(N-1)/sum_d`` scores a node by distances inside its own component
+    but normalises by the whole graph, so a small component outscores the
+    giant — on the 2026-12-06 all-node projection 589 nodes scored above
+    1 (max 25,224). Full-reach rows keep factor 1.0 to within rounding.
+    Served by the routed lane since 2026-12-06 (S4, the contract widened
+    to every projection node); default False keeps the raw contract for
+    the all-universe and benchmark callers.
     """
     ker = _kernel_hop_hist(A, src)
     if ker is not None:
         reach, sum_d, _ecc, hist = ker
         n = A.shape[1]
         clo = (n - 1) / np.where(sum_d == 0, np.inf, sum_d)
+        if reach_scaled:
+            clo = clo * (reach / max(n - 1, 1)) ** 2
         width = hist.shape[1]
         if width:
             hops = np.arange(1, width + 1, dtype=np.int64)
@@ -619,12 +662,16 @@ def compute(
             return clo, harm, reach + 1
         return clo, harm
     chunks = np.array_split(src, jobs)
-    parts = fork_map(partial(_worker, A=A, return_counts=return_counts), chunks, jobs)
+    want_counts = return_counts or reach_scaled
+    parts = fork_map(partial(_worker, A=A, return_counts=want_counts), chunks, jobs)
     clo = np.concatenate([p[0] for p in parts])
     harm = np.concatenate([p[1] for p in parts])
-    if return_counts:
+    if want_counts:
         counts = np.concatenate([p[2] for p in parts])
-        return clo, harm, counts
+        if reach_scaled:
+            clo = clo * ((counts - 1.0) / max(A.shape[1] - 1, 1)) ** 2
+        if return_counts:
+            return clo, harm, counts
     return clo, harm
 
 
@@ -651,22 +698,23 @@ def centrality_typed_edge_rows(
 def load_centrality_projection(
     db_path: str | Path = DEFAULT_DB_PATH,
     *,
-    exclude_edge_types: tuple[str, ...] = ("listed_on_index",),
+    exclude_edge_types: tuple[str, ...] = LANE_EXCLUDED_EDGE_TYPES,
     include_edge_types: tuple[str, ...] | None = None,
     read_only: bool = True,  # same in-process mode law as load_projection
 ) -> tuple[csr_matrix, list[str]]:
-    """Unweighted ex-index CSR for the exact-solve lanes (Katz/eigenvector).
+    """Unweighted ex-membership CSR for the exact-solve lanes (Katz/eigenvector).
 
     Same bridge-id discipline as ``load_projection`` (sorted names =
     deterministic ids; edges both directions; self-loops dropped), PLUS
-    the centrality-projection rule (``listed_on_index`` excluded — the
-    lanes par Onager, which applies it). Unweighted by measurement:
+    the centrality-projection rule: the index, venue / country and
+    co-citation stars (``LANE_EXCLUDED_EDGE_TYPES``) are excluded by
+    default — the same set as ``algorithms.EDGE_TYPES_EXCLUDED_FROM_CENTRALITY``,
+    which the Onager path applies. Unweighted by measurement:
     weighted solves par worse (r=0.92) than unweighted (r=0.9996).
 
-    ``exclude_edge_types`` extends the baseline exclusion set. The PPR
-    lane passes ``("listed_on_index", "listed_in")``: a country node
-    routes seed mass to every home-market peer (measured 2026-11-06 —
-    HDFC Bank's #2 was ``india``), which is hub noise, not proximity.
+    ``exclude_edge_types`` REPLACES the baseline exclusion set. The served
+    closeness/harmonic lane and the contract seeder take the default (one
+    rule for every dyadic centrality since 2026-12-06).
 
     ``include_edge_types`` (when not ``None``) flips to an allow-list:
     only those edge types enter the projection. The PPR lane uses it to
@@ -1364,7 +1412,9 @@ def _run_exact_lane(args: argparse.Namespace, scon) -> int:
         scon.close()
         raise KeyError(
             f"contract names missing from the projection: {missing[:5]}... "
-            "(rebuild the contract or check edge ingest)"
+            "(a name whose only edges are excluded stars is pruned by "
+            "helpers/maintenance/seed_analytics_contract.py --prune-stranded; "
+            "otherwise rebuild the contract or check edge ingest)"
         )
     payload = {c: float(vec[pos[c]]) for c in contract}
     ranked = sorted(payload.items(), key=lambda kv: (-kv[1], kv[0]))[: args.top]
@@ -1476,7 +1526,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901
         choices=["contract", "all"],
         default="contract",
         help="closeness-harmonic source set: contract (default, the "
-        "persisted 1,734-row company surface) or all (every endpoint, "
+        "persisted graph_analytics_contract list) or all (every endpoint "
         "the old full-walk stamp semantics, ~36 s at live scale; "
         "compute-only — --apply is refused, it would fork the contract)",
     )
@@ -1570,7 +1620,11 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901
     if args.command == "pagerank-personalized":
         return _run_ppr_lane(args, scon)
     t0 = time.perf_counter()
-    A, names = load_projection(args.db, read_only=not args.apply)
+    # The L1a lane's own projection — the SAME CSR the routed lane builds
+    # (algorithms._run_scipy_lane_pair). This CLI's --apply is a second
+    # writer into the contract metrics, so a different CSR here would
+    # stamp values the routed lane then serves from cache.
+    A, names = load_centrality_projection(args.db, read_only=not args.apply)
     contract = contract_sources(args.db, read_only=not args.apply)
     if args.universe == "all":
         if args.apply:
@@ -1600,10 +1654,12 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901
         # exploding (a 2-node pair would otherwise score N-1 raw).
         # clo_wf = ((r-1)/(N-1)) * ((r-1)/sum_d), with
         # sum_d = (N-1)/clo_raw  =>  clo_wf = clo_raw * (r-1)^2/(N-1)^2.
-        clo, harm, counts = compute(A, src, jobs=args.jobs, return_counts=True)
-        clo = clo * ((counts - 1.0) / (A.shape[0] - 1)) ** 2
+        clo, harm, counts = compute(A, src, jobs=args.jobs, return_counts=True, reach_scaled=True)
     else:
-        clo, harm = compute(A, src, jobs=args.jobs)
+        # Wasserman-Faust scaled: the served values are the same function
+        # on the contract universe (S4, 2026-12-06) — the all-universe
+        # numbers below and the stored rows stay comparable.
+        clo, harm = compute(A, src, jobs=args.jobs, reach_scaled=True)
     t_compute = time.perf_counter() - t0
     print(f"compute ({args.jobs}-job): {t_compute:.2f}s", file=sys.stderr, flush=True)
 

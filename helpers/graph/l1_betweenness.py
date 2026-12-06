@@ -24,9 +24,11 @@ Exact algorithm, not an approximation:
 Normalization matches the incumbent contract rows (the
 ``betweenness_centrality`` convention): raw * 2/((n-1)(n-2)) — the
 networkx-style undirected rescale of the UNORDERED raw — over the
-ex-index projection endpoints (n = 21,453 = distinct endpoints of the
-non-listed_on_index edges; index-only isolates have no path in the
-projection, contribute nothing, and are not in Onager's node set either).
+ex-membership projection endpoints (n = distinct endpoints of the edges
+that survive ``INDEX_NOISE``; names whose only edges are excluded have no
+path in the projection, contribute nothing, and are not in Onager's node
+set either — at landing 2026-09-23 n = 21,453 with only the index type
+excluded).
 Verified against a fresh Onager walk: ratio flat at 1.000000 (r=1.0) over
 all scored nodes. The v_centrality_* stamp serves HALF this scale (its own
 lane convention) — not the contract's. Raw is ordered-scale — every
@@ -72,9 +74,14 @@ BETWEENNESS_METRIC = "betweenness_centrality"
 #: centrality projection rule (graph_centrality_index_noise, completed.md
 #: #254): listed_on_index is 36% of edges and semi-annual CSV fill, not an
 #: editorial relation — with it in the projection index hubs dominate
-#: betweenness (NIFTY SME EMERGE ranked #2). Mirrors
-#: algorithms.EDGE_TYPES_EXCLUDED_FROM_CENTRALITY.
-INDEX_NOISE = frozenset({"listed_on_index"})
+#: betweenness (NIFTY SME EMERGE ranked #2). Place hubs joined on
+#: 2026-12-06: the 2026-12-04 listed_in / home_country stars put `india`
+#: betweenness #1 (0.455) and grew the 2-core 3,385 -> 21,354 nodes
+#: (kernel 4.6-6.0 s -> 19.7 s). Mirrors
+#: algorithms.EDGE_TYPES_EXCLUDED_FROM_CENTRALITY — a parity test pins
+#: the two sets equal.
+# `cited_in` joined the same day (co-citation stars): one set, four homes.
+INDEX_NOISE = frozenset({"listed_on_index", "listed_in", "home_country", "cited_in"})
 
 
 def load_projection(db_path: str | Path = DEFAULT_DB_PATH):
@@ -638,8 +645,9 @@ def compute(
     _compute_tree_internal_scores(att_trees, adj_sets, comp, comp_sizes, raw)
     _compute_special_component_scores(specials, adj_sets, raw)
 
-    # n for the divisor = endpoints of the ex-index projection (index-only
-    # isolates have no path in the projection and contribute nothing).
+    # n for the divisor = endpoints of the ex-membership projection (a node
+    # whose only edges are excluded stars has no path in the projection and
+    # contributes nothing).
     ex_n = len({a for a, _ in edges} | {b for _, b in edges})
     info = {
         "endpoints": ex_n,

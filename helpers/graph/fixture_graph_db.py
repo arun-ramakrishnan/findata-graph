@@ -30,8 +30,8 @@ from helpers.core.db import connect
 # (source, target, edge_type) — one self-loop exercises the s != t guard.
 # NOTE: the "quote_noise" row does NOT exercise l1_betweenness's noise
 # filter — that module carries its own INDEX_NOISE frozenset
-# ({"listed_on_index"}); this row is an ordinary included edge here
-# (ocr review, c83a11d9 [16]).
+# ({"listed_on_index", "listed_in", "home_country"}); this row is an
+# ordinary included edge here (ocr review, c83a11d9 [16]).
 GRAPH_EDGES: list[tuple[str, str, str]] = [
     ("Tata Steel", "Tata Sons", "BelongsTo"),
     ("Tata Motors", "Tata Sons", "BelongsTo"),

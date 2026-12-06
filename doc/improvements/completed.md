@@ -17810,3 +17810,13 @@ Proposal `archive/graph/graph_reality_s9_closeout.md`.
 - Reports: `bench_data/expanded_edge_trials/` (gitignored); follow-on `doc/improvements/archive/graph/expanded_edge_followon.md` (#610).
 
 Proposal `archive/graph/expanded_edge_insight_trials.md`.
+
+## 612. Centrality attribution exclusions + full-universe served contract
+
+**Date:** filed 2026-12-06, executed 2026-12-06 · **Area:** `helpers/graph`, `helpers/maintenance`, `tests`, `doc/design`, `doc/reference`.
+
+- S1 place-hub exclusion (`listed_in`/`home_country`, fold kernel 16.6 s → 6.6 s), S2 `cited_in` exclusion (note hub was 10.5% of raw betweenness mass; 117 names × 3 pruned), S3 index star dropped from the served closeness/harmonic lane (supersedes the 2026-10-02 all-edges ruling; measured reversal Spearman 0.816/0.838, top-100 overlap 54/58, no index in the served tops), S4 contract widened to every projection node via `seed_analytics_contract.py --grow` (1,592 → 24,375 rows/metric) with the Wasserman–Faust closeness rescale in the served lane and budgets `graph_l1_centrality` 8.0 / `graph_l1_betweenness` 12.0 (measured 4.5-4.6 s / 6.6-6.9 s), S5 `replace_population=True` in the `--all --apply` loop.
+- Live re-stamp sequence that actually reaps hub values: `make quack-stop` → `make stamp-centrality` (swap rebuild refuses under a live quack server) → `--all --apply` — the cache-serve in `_cached_central_scores` otherwise keeps serving the pre-exclusion `v_centrality_*` tables. Post-apply: every wide metric 24,375 rows, zero hub rows (`india`/`japan`/`NIFTY 50`/the note hub gone; `NSE` remains via genuine non-listing edges).
+- **S6 (sparse HySC + EM tolerance) and S7 (full-scale communities scope) DEFERRED** by operator ruling; measurements banked in `bench_data/hyper_communities_full_scale/` and the proposal appendix (dense-eig crash vector priced; Leiden-on-2-section is the balanced partition at scale).
+
+Proposal `archive/graph/centrality_attribution_and_full_scale_hyper_communities.md`.

@@ -120,26 +120,52 @@ def test_normalization_matches_incumbent_scale(monkeypatch: pytest.MonkeyPatch) 
     assert scores["0"] == 0.0
 
 
-def test_index_only_isolates_excluded_from_divisor(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("noise", ["listed_on_index", "listed_in", "home_country", "cited_in"])
+def test_star_only_isolates_excluded_from_divisor(
+    monkeypatch: pytest.MonkeyPatch, noise: str
 ) -> None:
-    """An endpoint whose only edge is listed_on_index has no path in the
+    """An endpoint whose only edge is a membership star has no path in the
     projection: it must not enter the normalization n."""
     rows = [
-        ("0", "1", "cited_in"),
-        ("1", "2", "cited_in"),
-        ("2", "0", "cited_in"),
-        ("3", "4", "listed_on_index"),
+        ("0", "1", "competes_with"),
+        ("1", "2", "competes_with"),
+        ("2", "0", "competes_with"),
+        ("3", "4", noise),
     ]
     names = sorted({r[0] for r in rows} | {r[1] for r in rows})
-    proj_edges = sorted(
-        tuple(sorted((int(r[0]), int(r[1])))) for r in rows if r[2] != "listed_on_index"
-    )
+    proj_edges = sorted(tuple(sorted((int(r[0]), int(r[1])))) for r in rows if r[2] != noise)
     monkeypatch.setattr(lb, "load_projection", lambda *a, **k: (names, proj_edges))
     scores, info = lb.compute("unused", jobs=1)
-    # five endpoints loaded; ex-index endpoints = {0,1,2} -> n = 3
+    # five endpoints loaded; endpoints with a surviving edge = {0,1,2} -> n = 3
     assert info["endpoints"] == 3
     assert scores["3"] == 0.0 and scores["4"] == 0.0
+
+
+def test_load_projection_drops_every_membership_star(tmp_path: Path) -> None:
+    """The fold's own loader applies the same exclusion as the resolver
+    (2026-12-06): a venue / country / co-citation star leaves the fold,
+    not just the index."""
+    spath = tmp_path / "stars.db"
+    scon = sqlite3.connect(str(spath))
+    scon.execute("CREATE TABLE graph_edges (source VARCHAR, target VARCHAR, edge_type VARCHAR)")
+    scon.executemany(
+        "INSERT INTO graph_edges VALUES (?, ?, 'competes_with')",
+        [("a", "b"), ("b", "c"), ("c", "d")],
+    )
+    scon.executemany(
+        "INSERT INTO graph_edges VALUES ('a', ?, ?)",
+        [
+            ("IDX", "listed_on_index"),
+            ("NSE", "listed_in"),
+            ("india", "home_country"),
+            ("ED1", "cited_in"),
+        ],
+    )
+    scon.commit()
+    scon.close()
+    names, edges = lb.load_projection(spath)
+    assert names == ["a", "b", "c", "d"]
+    assert len(edges) == 3
 
 
 # --------------------------------------------------------------------------- #
@@ -156,7 +182,7 @@ def bstore(tmp_path: Path) -> Path:
     spath = tmp_path / "b.db"
     scon = sqlite3.connect(str(spath))
     scon.execute("CREATE TABLE graph_edges (source VARCHAR, target VARCHAR, edge_type VARCHAR)")
-    scon.executemany("INSERT INTO graph_edges VALUES (?, ?, 'cited_in')", _PATH4)
+    scon.executemany("INSERT INTO graph_edges VALUES (?, ?, 'competes_with')", _PATH4)
     scon.execute(
         "CREATE TABLE graph_analytics (entity_name VARCHAR, metric VARCHAR, "
         "value VARCHAR, PRIMARY KEY (metric, entity_name))"
