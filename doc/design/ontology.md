@@ -184,12 +184,14 @@ entry 233). Roles/validity facets on incidences per entry 234 S4.
 - demerger
 - edition
 - event
+- event_deal
 - group
 - index
 - industry
 - jv
 - merger
 - org_membership
+- promoter_coalition
 - sector
 - sub_sector
 - subsidiary

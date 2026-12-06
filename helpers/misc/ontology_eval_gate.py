@@ -222,6 +222,27 @@ def _answer_hyperedge_labels(conn: Any, params: dict) -> list[str]:
     )
 
 
+def _answer_hyperedge_roles(conn: Any, params: dict) -> list[str]:
+    """The sorted distinct non-empty ``role`` set of one hyperedge family — pins
+    a role fold in one question (expanded_edge_followon S3: a pure role
+    re-vocabulary moves no member set, so ``hyperedge_members`` would
+    report UNCHANGED; this shape makes the fold gate-visible)."""
+    edge_type = params.get("edge_type")
+    if not edge_type:
+        raise GateError("hyperedge_roles question needs params.edge_type")
+    return sorted(
+        {
+            row[0]
+            for row in conn.execute(
+                "SELECT DISTINCT hi.role FROM hyper_incidences hi "
+                "JOIN hyper_edges he ON he.id = hi.edge_id "
+                "WHERE he.edge_type=? AND hi.role IS NOT NULL AND TRIM(hi.role) <> ''",
+                (edge_type,),
+            )
+        }
+    )
+
+
 def _answer_concept_mappings_for(conn: Any, params: dict) -> list[str]:
     scheme, concept = params.get("source_scheme"), params.get("source_concept")
     if not scheme or not concept:
@@ -349,6 +370,7 @@ _SHAPES = {
     "edge_neighbors": _answer_edge_neighbors,
     "hyperedge_members": _answer_hyperedge_members,
     "hyperedge_labels": _answer_hyperedge_labels,
+    "hyperedge_roles": _answer_hyperedge_roles,
     "concept_mappings_for": _answer_concept_mappings_for,
     "provenance_agents_for": _answer_provenance_agents,
     "ultimate_parent_of": _answer_ultimate_parent,

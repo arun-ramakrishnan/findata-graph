@@ -119,6 +119,14 @@ AGENT_SEED: dict[str, tuple[str, str | None]] = {
         "derive_merger_hyperedges (merger_demerger_hyperedges S2)",
         "helpers/graph/derive_merger_hyperedges.py",
     ),
+    "derive_coalition_hyperedges": (
+        "derive_coalition_hyperedges (expanded_edge_followon S1)",
+        "helpers/graph/derive_coalition_hyperedges.py",
+    ),
+    "derive_event_deal_hyperedges": (
+        "derive_event_deal_hyperedges (expanded_edge_followon S2)",
+        "helpers/graph/derive_event_deal_hyperedges.py",
+    ),
     "extract_relations": ("extract_relations", "helpers/graph/extract_relations.py"),
     "build_sector_hierarchy": (
         "build_sector_hierarchy",

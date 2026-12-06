@@ -65,17 +65,20 @@ from helpers.graph.hyper_hysc import (  # noqa: E402  # consumer-arc fold (HySC)
     fit_hysc,
 )
 
-DEFAULT_SOURCES = ("sector", "theme", "industry", "sub_sector")
-#: D21 full-universe source set (2026-12-06, measured): every family except
-#: country (the measured-degenerate giant star). The communities lane stays
-#: on DEFAULT_SOURCES — full-scale communities is infeasible (601 s timeout
-#: at L1, killed at full scale); centralities (93 s) and core-periphery
-#: (305 s) measured feasible and default to this set per D18(a).
 FULL_SOURCES = (
     "sector", "theme", "industry", "sub_sector", "group", "subsidiary",
     "supply", "index", "edition", "org_membership", "event", "jv",
     "demerger", "merger",
 )
+DEFAULT_SOURCES = ("sector", "theme", "industry", "sub_sector")
+#: D21 full-universe source set (2026-12-06, measured): every family except
+#: country (the measured-degenerate giant star). The communities lane stays
+#: on DEFAULT_SOURCES — full-scale communities is UNTENABLE (601 s timeout
+#: at L1, killed at full scale; re-confirmed 2026-12-06: repeated full-lane
+#: runs crash the box — the EM-only probe at 1.3–1.6 s never priced the
+#: Arrow-load + EM + HySC pipeline, and the HySC fold at K=24 over ~20k
+#: nodes is the crash vector); centralities (93 s) and core-periphery
+#: (305 s) measured feasible and default to this set per D18(a).
 METRIC = "hypermmsbm_community"
 
 

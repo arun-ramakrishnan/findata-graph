@@ -66,18 +66,26 @@ from __future__ import annotations
 
 #: Every hyperedge family the store may carry.  Gated against
 #: doc/design/ontology.md §2.5 and against the live rows.
+#: S1 (expanded_edge_followon): promoter_coalition — per-company 1-hop sets
+#: over the typed control dyads + same_group (T2: 6,876 sets, 0.86% group
+#: overlap); written only by derive_coalition_hyperedges.py.
+#: S2 (expanded_edge_followon): event_deal — k>=3 participant sets grouped
+#: by (edge_type, source_ref) (T3: 144 clean sets); written only by
+#: derive_event_deal_hyperedges.py.
 HYPEREDGE_TYPES: frozenset[str] = frozenset(
     {
         "country",
         "demerger",
         "edition",
         "event",
+        "event_deal",
         "group",
         "index",
         "industry",
         "jv",
         "merger",
         "org_membership",
+        "promoter_coalition",
         "sector",
         "sub_sector",
         "subsidiary",
@@ -88,6 +96,12 @@ HYPEREDGE_TYPES: frozenset[str] = frozenset(
 
 #: The n-ary families owned by ``derive_merger_hyperedges``.
 MERGER_HYPEREDGE_TYPES: frozenset[str] = frozenset({"merger", "demerger"})
+
+#: The n-ary family owned by ``derive_coalition_hyperedges`` (S1).
+PROMOTER_COALITION_TYPE = "promoter_coalition"
+
+#: The n-ary family owned by ``derive_event_deal_hyperedges`` (S2).
+EVENT_DEAL_TYPE = "event_deal"
 
 #: Role vocabulary per merger family.  ``constituent``/``resultant``/
 #: ``parent`` are per-family roles; they are NOT event roles.

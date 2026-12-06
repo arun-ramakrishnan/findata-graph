@@ -43,6 +43,7 @@ entry number and stale DONE pointers):
 ## Archived proposals
 
 - *(archived 2026-12-06)* — `graph_reality_s9_closeout`
+- *(archived 2026-12-06)* — `expanded_edge_followon` (#610)
 - *(archived 2026-12-06)* — `scipy_csgraph_scale_lane_status`
   (graph/, filed 2026-12-05, executed 2026-12-06, completed.md #608 — A–E close-out of the SciPy csgraph scale-trial items: T1 MST / T2 matching / T6 A² landed, T3 conditionally partially landed (`s3_assign_primary` covering construction), T5 reverse_cuthill_mckee parked with measured fill-in grounds; T4 structural_rank untouched)
 

@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""Derive the ``promoter_coalition`` hyperedge family (expanded_edge_followon S1).
+
+A promoter coalition is an n-ary fact the dyadic graph cannot hold: the set
+of companies gathered around one company through the typed control/role
+dyads (``promoted_by``, ``controlled_by_kmp``, ``associate_of``) plus
+``same_group``. The trial (T2, ``bench_data/expanded_edge_trials/
+t2_coalition_sets.json``) built per-company 1-hop candidate sets over those
+dyads, folded aliases via ``fold_registry``, and measured only 59/6,876
+(0.86%) reproducing an existing ``group`` set at Jaccard >= 0.9 (mean
+0.157) — genuinely new structure, not a ``group`` re-skin.
+
+This lane OWNS the family outright, so ``--apply`` replaces it wholesale —
+sets the dyads no longer support are dropped (shrinkage converges). The
+dyadic graph is untouched: no ``graph_edges`` row is written, created, or
+removed here. Member names must already exist in ``entities`` — this lane
+does not mint companies; an unresolved name is reported, not written.
+
+Provenance: source_ref ``derive:coalition_hyperedges`` maps to the
+``derive_coalition_hyperedges`` agent. Dry-run is the default;
+``--apply`` writes inside one transaction.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from helpers.core.db import DEFAULT_DB_PATH, connect  # noqa: E402
+from helpers.core.entity_identity import fold_registry, name_key  # noqa: E402
+from helpers.graph.hyperedge_types import PROMOTER_COALITION_TYPE  # noqa: E402
+from helpers.graph.incidence_batch import (  # noqa: E402
+    bulk_replace_hyper_incidences,
+)
+from helpers.core.vec_search import _is_duckdb_conn  # noqa: E402
+
+COALITION_TYPE = PROMOTER_COALITION_TYPE
+SOURCE_REF = "derive:coalition_hyperedges"
+AGENT_ID = "derive_coalition_hyperedges"
+AGENT_NAME = "derive_coalition_hyperedges (expanded_edge_followon S1)"
+AGENT_SCRIPT = "helpers/graph/derive_coalition_hyperedges.py"
+AGENT_VERSION = "baseline"
+AGENT_AS_OF = "2026-12-06"
+SOURCE_TIER = "derive"
+
+ROLE_TYPES = ("promoted_by", "controlled_by_kmp", "associate_of", "same_group")
+
+
+def _coalition_label(members: list[str]) -> str:
+    """Stable label: ``coalition:<12-hex>`` over the sorted member list."""
+    digest = hashlib.sha256("\n".join(sorted(members)).encode("utf-8")).hexdigest()[:12]
+    return f"coalition:{digest}"
+
+
+def collect(conn) -> dict:
+    """Dyads -> coalition sets, plus the skip/unresolved reasons.
+
+    Returns ``{"facts": [...], "skipped": [...], "unresolved": [...]}``.
+    ``facts`` entries carry ``edge_type``, ``label``, ``members``
+    (``(name, role)`` pairs, role always ``member``) and ``properties``.
+    """
+    known = {name for (name,) in conn.execute("SELECT name FROM entities")}
+    try:
+        folds = fold_registry()
+    except Exception:  # noqa: BLE001 — fold file absent on a fresh tree
+        folds = {}
+
+    def canon(name: str) -> str:
+        return folds.get(name_key(name), name)
+
+    rows = conn.execute(
+        "SELECT source, target, edge_type FROM graph_edges WHERE edge_type IN "
+        "('promoted_by','controlled_by_kmp','associate_of','same_group')"
+    ).fetchall()
+    cand: dict[str, set[str]] = defaultdict(set)
+    for src, tgt, _et in rows:
+        cand[src].add(tgt)
+        cand[tgt].add(src)
+
+    facts: list[dict] = []
+    skipped: list[dict] = []
+    unresolved: list[dict] = []
+    for company, neighbours in cand.items():
+        members = sorted({canon(m) for m in neighbours} - {canon(company)})
+        if len(members) < 2:
+            skipped.append({"company": company, "reason": "fewer than 2 members"})
+            continue
+        missing = [m for m in members if m not in known]
+        if missing:
+            unresolved.append({"company": company, "names": missing})
+            continue
+        props = {
+            "n_members": len(members),
+            "members": [{"name": m, "role": "member"} for m in members],
+            "anchor": canon(company),
+            "dyad_types": sorted({et for s, t, et in rows if s == company or t == company}),
+        }
+        facts.append(
+            {
+                "edge_type": COALITION_TYPE,
+                "label": _coalition_label(members),
+                "members": [(m, "member") for m in members],
+                "properties": props,
+            }
+        )
+    facts.sort(key=lambda f: f["label"])
+    return {"facts": facts, "skipped": skipped, "unresolved": unresolved}
+
+
+def _ensure_agent(conn) -> None:
+    """Register the writing agent (FK on hyper_edges.agent_id)."""
+    conn.execute(
+        "INSERT OR IGNORE INTO provenance_agents "
+        "(agent_id, name, version, repo_ref, script, command, as_of) "
+        "VALUES (?, ?, ?, NULL, ?, NULL, ?)",
+        (AGENT_ID, AGENT_NAME, AGENT_VERSION, AGENT_SCRIPT, AGENT_AS_OF),
+    )
+
+
+def apply_derivation(conn, facts: list[dict], *, dry_run: bool = True) -> dict:
+    """Replace the family with ``facts``; return the change stats."""
+    existing: dict[tuple[str, str], int] = {}
+    for eid, edge_type, label in conn.execute(
+        "SELECT id, edge_type, label FROM hyper_edges WHERE edge_type = ?",
+        (COALITION_TYPE,),
+    ).fetchall():
+        existing[(edge_type, label)] = int(eid)
+    wanted = {(f["edge_type"], f["label"]) for f in facts}
+    new_edges = sum(1 for key in wanted if key not in existing)
+    dropped = sorted(key for key in existing if key not in wanted)
+    new_inc = 0
+    for fact in facts:
+        key = (fact["edge_type"], fact["label"])
+        edge_id = existing.get(key)
+        if edge_id is None:
+            new_inc += len(fact["members"])
+            continue
+        have = {
+            name
+            for (name,) in conn.execute(
+                "SELECT entity_name FROM hyper_incidences WHERE edge_id = ?", (edge_id,)
+            ).fetchall()
+        }
+        new_inc += sum(1 for name, _ in fact["members"] if name not in have)
+    stats = {
+        "facts": len(facts),
+        "members": sum(len(f["members"]) for f in facts),
+        "new_edges": new_edges,
+        "dropped_edges": [f"{t}:{label}" for t, label in dropped],
+        "new_incidences": new_inc,
+    }
+    if dry_run:
+        return stats
+    if not facts and not dropped:
+        # No-op runs must be true no-ops: registering the agent row on an
+        # empty apply would dirty the DB (and trip the ontology gate's
+        # provenance questions) without producing anything.
+        return stats
+    _ensure_agent(conn)
+    duck = _is_duckdb_conn(conn)
+    stage: list[tuple] = []
+    with conn:
+        for edge_type, label in dropped:
+            conn.execute(
+                "DELETE FROM hyper_edges WHERE edge_type = ? AND label = ?",
+                (edge_type, label),
+            )  # incidences follow by ON DELETE CASCADE
+        for fact in facts:
+            edge_type, label = fact["edge_type"], fact["label"]
+            props_json = json.dumps(fact["properties"], sort_keys=True)
+            edge_id = existing.get((edge_type, label))
+            if edge_id is None:
+                conn.execute(
+                    "INSERT INTO hyper_edges (edge_type, label, properties, source_ref, "
+                    "agent_id, source_tier) VALUES (?, ?, ?, ?, ?, ?)",
+                    (edge_type, label, props_json, SOURCE_REF, AGENT_ID, SOURCE_TIER),
+                )
+                edge_id = conn.execute(
+                    "SELECT id FROM hyper_edges WHERE edge_type = ? AND label = ?",
+                    (edge_type, label),
+                ).fetchall()[0][0]
+            else:
+                conn.execute(
+                    "UPDATE hyper_edges SET properties = ?, source_ref = ?, agent_id = ?, "
+                    "source_tier = ? WHERE id = ?",
+                    (props_json, SOURCE_REF, AGENT_ID, SOURCE_TIER, edge_id),
+                )
+                if not duck:
+                    conn.execute("DELETE FROM hyper_incidences WHERE edge_id = ?", (edge_id,))
+            if duck:
+                stage.extend(
+                    (edge_type, label, name, None, role, None) for name, role in fact["members"]
+                )
+            else:
+                conn.executemany(
+                    "INSERT INTO hyper_incidences (edge_id, entity_name, role) VALUES (?, ?, ?)",
+                    [(edge_id, name, role) for name, role in fact["members"]],
+                )
+        if duck:
+            bulk_replace_hyper_incidences(conn, stage)
+    return stats
+
+
+def derive(
+    db_path: str | Path = DEFAULT_DB_PATH,
+    *,
+    apply: bool = False,
+) -> dict:
+    """Census + apply in one call; the printed report is the sync artifact."""
+    conn = connect(db_path)
+    try:
+        collected = collect(conn)
+        stats = apply_derivation(conn, collected["facts"], dry_run=not apply)
+        print(
+            f"promoter_coalition: facts={stats['facts']} members={stats['members']}"
+        )
+        print(
+            f"  {'[dry-run]' if not apply else '[apply]'} new_edges={stats['new_edges']} "
+            f"dropped_edges={len(stats['dropped_edges'])} "
+            f"new_incidences={stats['new_incidences']}"
+        )
+        if collected["skipped"]:
+            print(f"  skipped={len(collected['skipped'])} (fewer than 2 members)")
+        if collected["unresolved"]:
+            print(
+                f"  unresolved={len(collected['unresolved'])} "
+                "(member names missing from entities — not written)"
+            )
+            for item in collected["unresolved"][:10]:
+                print(f"    - {item['company']}: {', '.join(item['names'][:5])}")
+        return {**stats, **collected}
+    finally:
+        conn.close()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--db", default=str(DEFAULT_DB_PATH), help="research store path")
+    parser.add_argument("--apply", action="store_true", help="write (default: dry-run)")
+    args = parser.parse_args(argv)
+    derive(args.db, apply=args.apply)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

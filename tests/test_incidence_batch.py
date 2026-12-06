@@ -14,7 +14,7 @@ import pytest
 
 from helpers.graph.derive_merger_hyperedges import apply_derivation as merger_apply
 from helpers.graph.derive_org_membership import apply_derivation as org_apply
-from helpers.graph.incidence_batch import bulk_replace_hyper_incidences
+from helpers.graph.incidence_batch import bulk_replace_hyper_incidences, delete_hyper_edges
 
 
 class _CountingConn:
@@ -134,6 +134,26 @@ def test_bulk_replace_is_two_statements_and_keeps_rows():
         ("Alpha", 0.5, "promoter", __import__("datetime").date(2025, 1, 1)),
         ("Beta", None, "holder", None),
     ]
+
+
+def test_delete_hyper_edges_purges_incidences_explicitly():
+    duckdb = pytest.importorskip("duckdb")
+    conn = duckdb.connect(":memory:")
+    _schema(conn)
+    conn.execute(
+        "INSERT INTO hyper_edges (id, edge_type, label, source_ref) "
+        "VALUES (1, 'promoter_coalition', 'coalition:aa', 'seed'), "
+        "(2, 'promoter_coalition', 'coalition:bb', 'seed')"
+    )
+    conn.executemany(
+        "INSERT INTO hyper_incidences (edge_id, entity_name) VALUES (?, ?)",
+        [(1, "Alpha"), (1, "Beta"), (2, "Gamma")],
+    )
+    delete_hyper_edges(conn, "promoter_coalition", "coalition:aa")
+    assert conn.execute("SELECT id FROM hyper_edges ORDER BY 1").fetchall() == [(2,)]
+    assert conn.execute(
+        "SELECT edge_id, entity_name FROM hyper_incidences ORDER BY 1, 2"
+    ).fetchall() == [(2, "Gamma")]
 
 
 def test_org_membership_duckdb_call_site_is_batched():

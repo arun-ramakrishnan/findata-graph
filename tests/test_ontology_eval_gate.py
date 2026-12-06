@@ -53,7 +53,7 @@ def _build_db(path: Path) -> None:
     )
     conn.execute("CREATE TABLE graph_edges (source TEXT, target TEXT, edge_type TEXT)")
     conn.execute("CREATE TABLE hyper_edges (id INTEGER PRIMARY KEY, edge_type TEXT, label TEXT)")
-    conn.execute("CREATE TABLE hyper_incidences (edge_id INTEGER, entity_name TEXT)")
+    conn.execute("CREATE TABLE hyper_incidences (edge_id INTEGER, entity_name TEXT, role TEXT)")
     for name, scheme_id, broader in (
         ("Financials", "super_sector", None),
         ("Banking", "sector", "super_sector:Financials"),
@@ -86,7 +86,10 @@ def _build_db(path: Path) -> None:
         "('Acme Ltd', 'Financials', 'part_of'), ('Financials', 'Acme Ltd', 'has_company')"
     )
     conn.execute("INSERT INTO hyper_edges (id, edge_type, label) VALUES (1, 'edition', 'Ed. 1')")
-    conn.execute("INSERT INTO hyper_incidences VALUES (1, 'Acme Ltd'), (1, 'Zen Corp')")
+    conn.execute(
+        "INSERT INTO hyper_incidences (edge_id, entity_name, role) VALUES "
+        "(1, 'Acme Ltd', 'reader'), (1, 'Zen Corp', 'reader')"
+    )
     conn.execute(
         "CREATE TABLE company_metrics (id INTEGER PRIMARY KEY, entity TEXT, "
         "metric_label TEXT, value_num REAL, period TEXT, source_ref TEXT, "
@@ -550,6 +553,19 @@ class TestShapes:
             },
         ) == ["Acme Ltd", "Zen Corp"]
 
+    def test_hyperedge_roles(self, dbs):
+        """expanded_edge_followon S3: the role-reading shape pins a role
+        fold that moves no member set (hyperedge_members would UNCHANGED)."""
+        parent, _ = dbs
+        assert gate.answer_question(
+            connect(parent),
+            {"shape": "hyperedge_roles", "params": {"edge_type": "edition"}},
+        ) == ["reader"]
+        with pytest.raises(gate.GateError, match="hyperedge_roles"):
+            gate.answer_question(
+                connect(parent), {"shape": "hyperedge_roles", "params": {}}
+            )
+
     def test_concept_mappings_for_active_only(self, dbs):
         parent, _ = dbs
         assert gate.answer_question(
@@ -735,7 +751,7 @@ def _build_duckdb_db(path: Path) -> None:
     )
     conn.execute("CREATE TABLE graph_edges (source TEXT, target TEXT, edge_type TEXT)")
     conn.execute("CREATE TABLE hyper_edges (id INTEGER PRIMARY KEY, edge_type TEXT, label TEXT)")
-    conn.execute("CREATE TABLE hyper_incidences (edge_id INTEGER, entity_name TEXT)")
+    conn.execute("CREATE TABLE hyper_incidences (edge_id INTEGER, entity_name TEXT, role TEXT)")
     for name, scheme_id, broader in (
         ("Financials", "super_sector", None),
         ("Banking", "sector", "super_sector:Financials"),
@@ -768,7 +784,10 @@ def _build_duckdb_db(path: Path) -> None:
         "('Acme Ltd', 'Financials', 'part_of'), ('Financials', 'Acme Ltd', 'has_company')"
     )
     conn.execute("INSERT INTO hyper_edges (id, edge_type, label) VALUES (1, 'edition', 'Ed. 1')")
-    conn.execute("INSERT INTO hyper_incidences VALUES (1, 'Acme Ltd'), (1, 'Zen Corp')")
+    conn.execute(
+        "INSERT INTO hyper_incidences (edge_id, entity_name, role) VALUES "
+        "(1, 'Acme Ltd', 'reader'), (1, 'Zen Corp', 'reader')"
+    )
     conn.execute(
         "CREATE TABLE company_metrics (id INTEGER PRIMARY KEY, entity TEXT, "
         "metric_label TEXT, value_num REAL, period TEXT, source_ref TEXT, "
@@ -797,6 +816,7 @@ _DUCKDB_SHAPE_CASES = [
     ("entities_of_type", {"entity_type": "super_sector"}),
     ("edge_neighbors", {"source": "Acme Ltd", "edge_type": "part_of"}),
     ("hyperedge_members", {"edge_type": "edition", "label": "Ed. 1"}),
+    ("hyperedge_roles", {"edge_type": "edition"}),
     ("hyperedge_labels", {"edge_type": "edition"}),
     (
         "concept_mappings_for",

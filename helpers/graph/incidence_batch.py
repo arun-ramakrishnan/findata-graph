@@ -28,14 +28,29 @@ def bulk_replace_hyper_incidences(conn, rows: list[tuple]) -> None:
     ``rows`` are ``(edge_type, label, entity_name, weight, role,
     valid_from)`` tuples; ``weight``/``valid_from`` may be None. Callers
     branch on ``_is_duckdb_conn`` themselves so SQLite keeps its path.
-    No SELECT DISTINCT: the old per-row INSERT let the
-    ``PRIMARY KEY (edge_id, entity_name)`` reject duplicate members, and
-    this keeps that contract.
+    Staged rows are deduped to distinct (edge_type, label, entity_name)
+    pairs (keep first) — matching the old per-row INSERT contract, where
+    the ``PRIMARY KEY (edge_id, entity_name)`` rejected duplicate members.
     """
     if not rows:
         return
     import pyarrow as pa  # lazy: only the DuckDB research store needs it
 
+    # Dedup to DISTINCT staged pairs (keep first): two member trees that
+    # canon to the same name (e.g. alias folds, or the same member listed
+    # under two roles) would otherwise stage duplicate (edge, entity) rows
+    # and trip the PRIMARY KEY (edge_id, entity_name) on INSERT. Distinct
+    # staging keeps the old per-row contract (dupes silently ignored) while
+    # still INSERTing one row per pair instead of one statement per row.
+    seen: set[tuple[str, str, str]] = set()
+    distinct: list[tuple] = []
+    for r in rows:
+        key = (str(r[0]), str(r[1]), str(r[2]))
+        if key in seen:
+            continue
+        seen.add(key)
+        distinct.append(r)
+    rows = distinct
     rel = pa.table(
         {
             "edge_type": pa.array([str(r[0]) for r in rows]),
@@ -74,4 +89,22 @@ def bulk_replace_hyper_incidences(conn, rows: list[tuple]) -> None:
         raw.unregister("_incidence_stage")
 
 
-__all__ = ["_is_duckdb_conn", "bulk_replace_hyper_incidences"]
+def delete_hyper_edges(conn, edge_type: str, label: str) -> None:
+    """Delete one hyperedge and its incidences.
+
+    SQLite declares ON DELETE CASCADE; the DuckDB store has no FKs, so the
+    incidences must be deleted explicitly or they dangle (50,136 orphan
+    rows found 2026-12-08 by the gate arc).
+    """
+    conn.execute(
+        "DELETE FROM hyper_incidences WHERE edge_id IN "
+        "(SELECT id FROM hyper_edges WHERE edge_type = ? AND label = ?)",
+        (edge_type, label),
+    )
+    conn.execute(
+        "DELETE FROM hyper_edges WHERE edge_type = ? AND label = ?",
+        (edge_type, label),
+    )
+
+
+__all__ = ["_is_duckdb_conn", "bulk_replace_hyper_incidences", "delete_hyper_edges"]

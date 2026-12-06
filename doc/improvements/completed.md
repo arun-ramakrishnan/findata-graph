@@ -17784,7 +17784,15 @@ T4 `structural_rank` "not worth a lane" left untouched (out of scope).
 
 Proposal `archive/graph/scipy_csgraph_scale_lane_status.md`.
 
-## 609. Graph reality S9 close-out — typed DATE for parsed RPT columns, full-universe hyper defaults (D21 executed), S3 blocked
+## 610. Expanded-edge follow-on — mint coalition/event families, canonicalise group roles, widen the communities default
+
+**Date:** filed 2026-12-06, executed 2026-12-06 · **Area:** `helpers/graph/`, `helpers/maintenance/`, `doc/design/`, `doc/improvements/`.
+
+**What it does:** applies the four GO trial slices from the expanded-edge trials proposal. S1 registers a 16th family `promoter_coalition` + writer (~6.8k candidate sets, 0.86% overlap vs `group`). S2 registers a 17th family `event_deal` grouping `jv_with`/`acquired`/`demerger` dyads on shared `source_ref` (~144 clean k>=3 sets). S3 lands the role census, adds a role-reading SHAPE to the eval gate, then applies the 640->346 `group` role map with raw values kept in `properties`. S4 widens `hyper_communities.DEFAULT_SOURCES` to `FULL_SOURCES` (T5 measured 1.3-1.6 s at K=16 n_iter=10; the recorded 601 s falsified); `country` stays out. Eval gate mandatory for S1/S2/S3; no gate needed for the S4 default flip (no stored result moves).
+
+Proposal `archive/graph/expanded_edge_followon.md`.
+
+
 
 **Date:** filed 2026-12-05, executed 2026-12-06 · **Area:** `helpers/maintenance/related_party_sync.py`, `helpers/graph/{hyper_communities,hyper_centralities,hyper_core_periphery}.py`, `helpers/validators/{hyper_freshness,graph_scale_watch}.py`, `helpers/research/company_query.py`, `doc/design/graph_design.md` (D21).
 
@@ -17793,3 +17801,12 @@ Proposal `archive/graph/scipy_csgraph_scale_lane_status.md`.
 - **S3 (Devyani/Sapphire):** blocked by design — no NCLT effective date; `hyper_dating.py:97-106` keeps the 2026-04-01 appointed date, nothing guessed.
 
 Proposal `archive/graph/graph_reality_s9_closeout.md`.
+
+## 611. Expanded-edge insight trials — measure what the new company edges actually unlock
+
+**Date:** filed 2026-12-06, executed 2026-12-06 · **Area:** `helpers/graph`, `helpers/maintenance`, `doc/improvements`, `bench_data`.
+
+- All six report-first slices executed, zero store writes: **T1** PPR edge attribution over new RPT role/demerger/venue types on a pinned 20-name cohort — new types near-inert (jac≥0.94, disp≤0.046), `same_group` dominant → NO-GO for PPR signal; **T2** promoter-coalition sets — 6,876 sets, only 59≥0.9, mean Jaccard 0.1568 → GO (spawned **S1 promoter_coalition**, archived #610); **T3** k≥3 event/JV/demerger sets — 274 sets, 144 clean k≥3 (2 corpus-wide newsletter refs excluded) → GO (spawned **S2 event_deal**, #610); **T4** group role census + typo-fold — 640→346, 14,965 rows, 10/15 families zero roles → GO (spawned **S3**, #610); **T5** full-universe community feasibility — probe EM-only fast BUT full-lane (Arrow+EM+HySC K=24) OOM-killed the box; **S4 rejected** (#610); **T6** re-stamp probe resolved (quack-lock → restart; `stamps_missing=False`).
+- Reports: `bench_data/expanded_edge_trials/` (gitignored); follow-on `doc/improvements/archive/graph/expanded_edge_followon.md` (#610).
+
+Proposal `archive/graph/expanded_edge_insight_trials.md`.
