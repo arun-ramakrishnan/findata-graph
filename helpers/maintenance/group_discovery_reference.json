@@ -97,17 +97,17 @@
     "merge_flags": [],
     "members_sample": [
       "Adani Green Energy",
-      "Fatehgarh-Bhadla Transmission",
-      "Ghatampur Transmission",
-      "Kharghar Vikhroli Transmission",
-      "Barmer Power Transmission Service",
-      "Adani Transmission (Rajasthan)"
+      "Adani Transmission (India)",
+      "Adani Transmission Bikaner Sikar",
+      "Hadoti Power Transmission Service",
+      "Raipur-Rajnandgaon-Warora Transmission",
+      "Karur Transmission"
     ]
   },
   {
-    "size": 412,
-    "internal_edges": 1268,
-    "density": 0.015,
+    "size": 408,
+    "internal_edges": 1266,
+    "density": 0.0152,
     "top_refs": [
       [
         "vigil:rpt:TCS",
@@ -115,7 +115,7 @@
       ],
       [
         "vigil:rpt:INDHOTEL",
-        385
+        384
       ],
       [
         "vigil:rpt:TATAPOWER",
@@ -132,7 +132,7 @@
         3
       ],
       [
-        "Chemicals",
+        "Consumer",
         2
       ]
     ],
@@ -304,21 +304,21 @@
     "merge_flags": [],
     "members_sample": [
       "HyperVault AI Data Center",
-      "Piem Hotels",
-      "Tata Consulting Engineers",
-      "Qurio Hospitality",
-      "Tata Motors",
-      "Tata Cummins"
+      "Indian Hotels",
+      "Tata Electronics Products and Solutions",
+      "Roots Corporation",
+      "Benares Hotels",
+      "Northern India Hotels"
     ]
   },
   {
-    "size": 381,
-    "internal_edges": 798,
-    "density": 0.011,
+    "size": 376,
+    "internal_edges": 795,
+    "density": 0.0113,
     "top_refs": [
       [
         "vigil:rpt:TECHM",
-        399
+        398
       ],
       [
         "vigil:rpt:M&M",
@@ -335,11 +335,11 @@
         4
       ],
       [
-        "Automotive",
+        "Financial_Services",
         2
       ],
       [
-        "Logistics",
+        "Insurance",
         2
       ]
     ],
@@ -413,10 +413,10 @@
     "members_sample": [
       "KONKAN RAIL CORPORATION",
       "RITES",
+      "Indian Railway Finance",
       "KONKON RAIL CORPORATION",
-      "INDIAN RAILWAY FINANCE CORPORATION",
-      "DEDICATED FREIGHT CORRIDOR CORPORATION OF INDIA",
-      "Ircon International"
+      "Railtel Corporation Of India",
+      "Indian Railway Catering and Tourism Corporation"
     ]
   },
   {
@@ -457,20 +457,20 @@
     "members_sample": [
       "Hitachi Energy Finland Oy, Finland",
       "Hitachi Energy India",
-      "Hitachi Energy (Thailand) , Thailand )",
-      "Hitachi Energy Canada Inc., Canada",
-      "Hitachi Energy Ireland , Ireland",
-      "Hitachi Energy USA Inc.,United States"
+      "Hitachi Energy LLC, Muscat, Oman., Oman",
+      "Hitachi Energy Philippines, Inc., NCR, Philippines",
+      "Hitachi Energy Hungary Kft, Budapest, Hungary",
+      "Hitachi Energy UK , Stone, United Kingdom"
     ]
   },
   {
-    "size": 289,
-    "internal_edges": 859,
-    "density": 0.0206,
+    "size": 288,
+    "internal_edges": 858,
+    "density": 0.0208,
     "top_refs": [
       [
         "vigil:rpt:JSWENERGY",
-        791
+        790
       ],
       [
         "vigil:rpt:JSWSTEEL",
@@ -491,7 +491,7 @@
         1
       ],
       [
-        "Pharma",
+        "Energy",
         1
       ]
     ],
@@ -531,21 +531,21 @@
     ],
     "members_sample": [
       "JSW Aakash Power",
-      "Mytrah Vayu(Tungabhadra)",
-      "Mytrah Adarsh Power",
-      "Mytrah Akshaya Energy",
-      "JSW Foundation",
-      "Mytrah Vayu Pennar"
+      "Mytrah Vayu Manjira",
+      "JSW Steel Coated Products",
+      "Amba Rive Coke",
+      "Jsw Utkal Steel",
+      "JSW VIJAYNAGAR METALLICS"
     ]
   },
   {
-    "size": 274,
-    "internal_edges": 1089,
-    "density": 0.0291,
+    "size": 271,
+    "internal_edges": 1081,
+    "density": 0.0295,
     "top_refs": [
       [
         "vigil:rpt:RELIANCE",
-        930
+        922
       ],
       [
         "vigil:rpt:JIOFIN",
@@ -558,15 +558,15 @@
     ],
     "sectors": [
       [
-        "FMCG",
-        2
-      ],
-      [
         "Media_Entertainment",
         2
       ],
       [
-        "NBFC",
+        "FMCG",
+        2
+      ],
+      [
+        "Textiles",
         1
       ]
     ],
@@ -637,11 +637,11 @@
     ],
     "members_sample": [
       "Reliance Cosmetics Retail",
-      "Reliance Retail",
-      "The Indian Film Combine",
-      "Reliance Retail Ventures",
-      "Reliance Strategic Business Ventures",
-      "Reliance Ventures"
+      "Jio Things",
+      "Reliance Ritu Kumar",
+      "Jio Haptik Technologies",
+      "VasyERP Solutions",
+      "Alok Industries"
     ]
   },
   {
@@ -664,7 +664,7 @@
     ],
     "sectors": [
       [
-        "Diversified",
+        "Agriculture",
         1
       ],
       [
@@ -672,7 +672,7 @@
         1
       ],
       [
-        "Agriculture",
+        "FMCG",
         1
       ]
     ],
@@ -686,11 +686,11 @@
     "merge_flags": [],
     "members_sample": [
       "CAROA PROPERTIES LLP",
-      "GODREJ HIGHRISES PROPERTIES",
-      "Godrej Projects Development",
-      "Godrej Construction Projects LLP",
-      "Ashank Macbricks",
-      "Godrej Projects North LLP"
+      "GODREJ ONE PREMISES MANAGEMENT",
+      "Godrej Agrovet",
+      "Godrej Vikhroli Properties India",
+      "Ashank Facility Management LLP",
+      "Godrej Properties"
     ]
   },
   {
@@ -719,10 +719,10 @@
     "members_sample": [
       "SIEMENS MOBILITY LLC",
       "Siemens",
-      "dARE of Siemens A/S 5120 (former SEM-SAFE FS)",
-      "Siemens a",
-      "Siemens , Ireland",
-      "Siemens EDA (India) , India"
+      "Siemens AG - PG/PS, Erlangen",
+      "Siemens Spa, Algeria",
+      "Siemens Schweiz AG, Switzerland",
+      "Siemens Mobility GmbH, dARE, Germany"
     ]
   },
   {
@@ -918,11 +918,11 @@
     "merge_flags": [],
     "members_sample": [
       "Albina Real Estate",
-      "Devona Constructions",
-      "Selene Buildwell",
-      "Juventus Constructions",
-      "Lenus Constructions",
-      "Apesh Properties"
+      "Sentia Developers",
+      "Citra Properties",
+      "Indiabulls Projects",
+      "Lavone Infrastructure Projects",
+      "Kenneth Builders & Developers"
     ]
   },
   {
@@ -983,21 +983,21 @@
     "merge_flags": [],
     "members_sample": [
       "Airtel Tanzania Public Company",
-      "Airtel Africa Services (Uk)",
-      "Nxtra Africa Data (Kenya)",
-      "Nxtra Kenya Data Holdings (Uk)",
-      "Nxtra Africa Data Holdings",
-      "Nxtra Congo Data Holdings (Uk)"
+      "Airtel Mobile Commerce B.V",
+      "Airtel Money S.A. (Gabon)",
+      "Airtel Mobile Commerce Zambia B.V",
+      "Airtel Mobile Commerce Holding B.V",
+      "Airtel Money Kenya"
     ]
   },
   {
-    "size": 165,
-    "internal_edges": 468,
-    "density": 0.0346,
+    "size": 163,
+    "internal_edges": 467,
+    "density": 0.0354,
     "top_refs": [
       [
         "vigil:rpt:DLF",
-        468
+        467
       ]
     ],
     "sectors": [
@@ -1175,11 +1175,11 @@
     "merge_flags": [],
     "members_sample": [
       "DLF HOME DEVELOPERS",
-      "DLF Info City Chennai",
-      "Karida Real Estates",
-      "Ananti Builders & Construction",
-      "MURIEL BUILDERS & DEVELOPERS",
-      "DLF SOUTHERN TOWNS"
+      "Berit Builders & Developers",
+      "Manini Real Estates",
+      "DLF UNIVERSAL (Merged with DLF w.e.f. 14.01.2026)",
+      "DLF Info Park Developers (Chennai)",
+      "Musetta Builders & Developers"
     ]
   },
   {
@@ -1204,10 +1204,10 @@
     "members_sample": [
       "Elster Instromet\u00a0A S",
       "Honeywell Automation India",
-      "Eclipse\u00a0Combustion\u00a0Equipment Suzhou Co",
-      "Honeywell\u00a0Automation\u00a0and\u00a0Control\u00a0Solutions\u00a0Caribbean",
-      "Honeywell\u00a0Tecnologia\u00a0Y\u00a0Seguridad S A",
-      "Honeywell\u00a0NV"
+      "Honeywell\u00a0Automation\u00a0and\u00a0Technologies BD",
+      "Movilizer\u00a0GmbH",
+      "Honeywell\u00a0Electrical\u00a0Devices\u00a0and\u00a0Systems\u00a0India",
+      "Honeywell\u00a0Sp z o o"
     ]
   },
   {
@@ -1232,10 +1232,10 @@
     "members_sample": [
       "SCHNEIDER ELECTRIC INDUSTRIES M",
       "Schneider Electric Infrastructure",
-      "SCHNEIDER ELECTRIC ALGERIA",
-      "Schneider Electric Korea",
-      "Schneider Electric Kenya",
-      "AMERICAN POWER CONVERSION"
+      "SCHNEIDER ELECTRIC BRASIL",
+      "SCHNEIDER ELECTRIC SVERIGE AB",
+      "Schneider Electric Norge AS",
+      "Schneider Electric Mexico S.A. de C.V"
     ]
   },
   {
@@ -1398,20 +1398,21 @@
       "Samvardhana Motherson International (Formerly Motherson Sumi Systems )",
       "Samvardhana Motherson Reydel Autotecc Morocco SAS",
       "Shandong Huakai-PKC Wire Harness Co",
+      "Siam Yachiyo Co",
       "Vacuform 2000 (Proprietary)",
       "Yachiyo of OntarioManufacturing, Inc",
       "Youngshin Motherson Auto Tech",
       "Yujin-SMRC Automotive Modules Corp"
     ],
-    "family_hit_count": 152,
+    "family_hit_count": 153,
     "merge_flags": [],
     "members_sample": [
       "MSSL Australia Pty",
-      "Motherson Technology Service",
-      "SMR Plast Met Automotive Tec Turkey Plastik \u0130malat Anonim \u015eirketi",
-      "PKC Wiring Systems Llc, Serbia",
-      "Motherson Technology Service (Formerly MothersonSumi Infotech and Designs )",
-      "SMRC Automotive Interiors Japan"
+      "PKC Group Plc",
+      "Motherson Air Travel Agencies",
+      "SMP Automotive Systems Mexico S.A. de C.V",
+      "Lumen Europe Sp Zoo",
+      "MSSL Wiring System Inc"
     ]
   },
   {
@@ -1548,11 +1549,11 @@
     "merge_flags": [],
     "members_sample": [
       "HCL Arabia LLC",
-      "HCL (Ireland) Information Systems",
-      "HCL Technologies Romania s.r.l",
-      "C3i Europe Eood",
-      "C3i Support Services",
-      "HCL Training & Staffing Services"
+      "HCL Technologies (Thailand)",
+      "HCL Argentina s.a",
+      "HCL Great Britain",
+      "HCL Muscat Technologies L.L.C",
+      "HCL Technologies Angola (SU), LDA"
     ]
   },
   {
@@ -1584,11 +1585,11 @@
     "merge_flags": [],
     "members_sample": [
       "GMR Airports (GMR Airport Infrastructure",
-      "GMR Generation Assets",
-      "GMR Warora Energy",
-      "RAXA Security Services",
+      "GMR Energy",
+      "GMR Pochanpalli Expressways",
+      "GMR Hyderabad Vijayawada Expressways",
       "GMR Chennai Outer Ringh Road",
-      "GMR Hyderabad Vijayawada Expressways"
+      "GMR Hospitality and Retail"
     ]
   },
   {
@@ -1613,10 +1614,10 @@
     "members_sample": [
       "ABB Electrification Norway AS",
       "ABB India",
-      "ABB ROBOTICS INDIA",
-      "ABB K.K",
-      "ABB UAB",
-      "Industrial Connections & Solutions LLC"
+      "ABB AG; Mannheim; Germany",
+      "ABB Bailey Japan",
+      "ABB ; Warrington; United Kingdom",
+      "ABB Transmission & Distribution LLC"
     ]
   },
   {
@@ -1751,20 +1752,20 @@
     "members_sample": [
       "GE Renewables Grid LLC",
       "GE Vernova T&D India",
-      "GE Renewable Management",
-      "GE Digital Services Europe",
-      "Grid Solutions Oy",
-      "Grid Solutions Hellas S.A. Electrical"
+      "Grid Solutions SAS, succursale au Mali",
+      "GE High Voltage Switchgear (Suzhou) Co",
+      "GE Grid GmbH - Almaty Branch",
+      "GE Vernova International LLC"
     ]
   },
   {
-    "size": 108,
-    "internal_edges": 380,
-    "density": 0.0658,
+    "size": 107,
+    "internal_edges": 377,
+    "density": 0.0665,
     "top_refs": [
       [
         "vigil:rpt:ENTERO",
-        380
+        377
       ]
     ],
     "sectors": [
@@ -1885,11 +1886,11 @@
     "merge_flags": [],
     "members_sample": [
       "Chirag Medicare Solutions",
-      "Avenues Pharma Distributors",
-      "Entero R.S.Enterprises",
-      "R.S. Enterprises (Bangalore)",
+      "Ramson Medical Distirbutors",
+      "Evaevo Lifescience",
       "Sri Parshva Pharma Distributors",
-      "Sri Parshva Drug House"
+      "Western Healthcare Solutions",
+      "Medmate Pharma"
     ]
   },
   {
@@ -1916,11 +1917,11 @@
         1
       ],
       [
-        "Travel",
+        "Metals",
         1
       ],
       [
-        "Metals",
+        "Travel",
         1
       ]
     ],
@@ -1971,10 +1972,10 @@
     "members_sample": [
       "Domsjo Fabriker AB",
       "Grasim Industries",
-      "Thomas Cook (India)",
-      "Hindalco",
+      "Domsjo Fabriker AB (Domsjo)",
       "Shambhavnath Estates LLP",
-      "UltraTech Cement"
+      "Hindalco",
+      "Thomas Cook (India)"
     ]
   },
   {
@@ -1998,11 +1999,11 @@
     "merge_flags": [],
     "members_sample": [
       "Oracle Corporation Singapore Pte",
-      "Oracle (OFSS) Processing Services",
-      "Oracle Solution Services (India)",
+      "Oracle (OFSS) BPO Services",
+      "Oracle Finland Oy",
+      "Oracle Corporation (South Africa) (Proprietary)",
       "Oracle Financial Services Software B.V",
-      "Oracle Hrvatska d.o.o",
-      "Oracle Deutschland BV & Co. KG"
+      "Oracle Consulting Kazakhstan LLP"
     ]
   },
   {
@@ -2027,10 +2028,10 @@
     "members_sample": [
       "BASF Coatings France SAS",
       "BASF India Coatings",
-      "BASF COATINGS COMPANY",
-      "BASF South East Asia Pte",
       "Basf Corporation",
-      "BASF Shanghai Coatings Co"
+      "Basf Hong Kong",
+      "BASF Company",
+      "Basf Vietnam Co"
     ]
   },
   {
@@ -2090,38 +2091,10 @@
     "members_sample": [
       "Hindusthan Zinc",
       "STL Digital",
-      "Vedanta",
-      "Sterlite Convergence",
-      "Hindustan Zinc Alloys",
-      "Vedanta Resources Investments"
-    ]
-  },
-  {
-    "size": 77,
-    "internal_edges": 76,
-    "density": 0.026,
-    "top_refs": [
-      [
-        "vigil:rpt:AKZOINDIA",
-        76
-      ]
-    ],
-    "sectors": [
-      [
-        "Building_Materials",
-        1
-      ]
-    ],
-    "family_members": [],
-    "family_hit_count": 0,
-    "merge_flags": [],
-    "members_sample": [
-      "Akzo Nobel Coatings",
-      "Akzo Nobel India",
-      "International Paint (Taiwan)",
-      "Akzo\u00a0Nobel a",
-      "Akzo Nobel Paints (Singapore) Pte",
-      "Akzo Nobel HK (Holdings)"
+      "Fujairah Gold FZC",
+      "Sterlite Technologies UK Ventures",
+      "STL UK Holdco",
+      "STL Tech solutions"
     ]
   },
   {
@@ -2146,10 +2119,10 @@
     "members_sample": [
       "Vesuvius France S.A",
       "Vesuvius India",
-      "Vesuvius Malaysia Sdn Bhd",
-      "Vesuvius Refratarios a",
-      "Vesuvius UK , United Kingdom",
-      "Vesuvius Belgium N.V"
+      "Vesuvius-P.T.Foseco Trading Indonesia",
+      "VESUVIUS ADVANCED CERAMICS (SUZHOU) CO",
+      "Vesuvius Uk",
+      "Vesuvius Ras Al Khaimah FZ-LLC"
     ]
   },
   {
@@ -2178,10 +2151,10 @@
     "members_sample": [
       "Cummins Deutschland GmbH",
       "Cummins India",
-      "Cummins East Asia Research and Development Company",
-      "Chongqing Cummins Engine Co",
+      "Cummins Ghana",
+      "Cummins DKSH (Singapore) Pte",
       "Distribuidora Cummins S.A",
-      "Hydrogenics Europe N.V"
+      "Distribuidora Cummins Centroamerica Guatemala a"
     ]
   },
   {
@@ -2278,11 +2251,11 @@
     "merge_flags": [],
     "members_sample": [
       "Apollo HealthCo",
-      "Medihauxe Pharmaceuticals",
-      "Lifetime Wellness Rx International",
       "Apollomedics International Lifesciences",
       "Care diagnostics",
-      "Apollo Medics International Lifesciences"
+      "Indraprastha Medical Corporation",
+      "Samudra Healthcare Enterprises",
+      "Focus Medisales"
     ]
   },
   {
@@ -2307,10 +2280,10 @@
     "members_sample": [
       "KAGEMA",
       "KSB",
-      "PT. KSB Indonesia",
-      "KSB Taiwan Co",
-      "KSB Pumps and Valves",
-      "KSB Panama S.A"
+      "KSB PUMPS AND VALVES (NAMIBIA)",
+      "KSB Sverige AB",
+      "KSB KAGEMA GmbH",
+      "KSB Malaysia Pumps & Valves Sdn Bhd"
     ]
   },
   {
@@ -2354,10 +2327,10 @@
     "members_sample": [
       "ATK MOHUN BAGAN",
       "CESC",
-      "RPG POWER TRADING COMPANY",
-      "CRESCENT POWER",
-      "PURVAH GREEN POWER",
-      "BHADLA THREE SKP GREEN VENTURES"
+      "Serene Vibes",
+      "Spencers Retail",
+      "DHARIWAL INFRASTRUCTURE",
+      "JHARKHAND ELECTRIC COMPANY"
     ]
   },
   {
@@ -2453,11 +2426,11 @@
     "merge_flags": [],
     "members_sample": [
       "Blink Interactive, Inc",
-      "Mphasis Corporation",
+      "Digital Risk, LLC",
       "Mphasis Corporation Canada Branch",
       "Wyde Solutions Canada Inc",
       "Wyde Solutions Canada Inc. PEI Branch",
-      "Mphasis Wyde Inc"
+      "Wyde Corporation Inc"
     ]
   },
   {
@@ -2476,11 +2449,11 @@
     "merge_flags": [],
     "members_sample": [
       "Rico Logistics Pty Australia",
-      "TVS SCS Aust Pty",
-      "TVS SCS Logistics China",
-      "GFS US",
-      "TVS Logistics Iberia SL Spain",
-      "TVS Logistics Investment UK"
+      "SPC International",
+      "Rico Logistics UK",
+      "TVS Supply Chain Solutions Pte",
+      "TVS SCS Rico Italia",
+      "TVS SCS IFM UK"
     ]
   },
   {
@@ -2508,21 +2481,49 @@
     "merge_flags": [],
     "members_sample": [
       "Bellissimo Digital Infrastructure Development Management",
+      "Palava Induslogic 2",
       "Cowtown Infotech Services",
-      "Brickmart Constructions and Developers",
-      "Bellissimo In City FC Mumbai",
-      "V Hotels",
-      "Palava Induslogic 4"
+      "Goel Ganaga Ventures India",
+      "Janus Logistics And Industrial Parks",
+      "Market City Resources"
     ]
   },
   {
-    "size": 70,
-    "internal_edges": 147,
-    "density": 0.0609,
+    "size": 69,
+    "internal_edges": 68,
+    "density": 0.029,
+    "top_refs": [
+      [
+        "vigil:rpt:SCHAEFFLER",
+        68
+      ]
+    ],
+    "sectors": [
+      [
+        "Automotive",
+        1
+      ]
+    ],
+    "family_members": [],
+    "family_hit_count": 0,
+    "merge_flags": [],
+    "members_sample": [
+      "Schaeffler Australia Pty. , Australia",
+      "Schaeffler India",
+      "Schaeffler Skalica, spol. s r.o. Slovakia",
+      "Schaeffler Mexico S. de R.L. de C., Mexico",
+      "Schaeffler Kysuce Spol. s.r.o,Slovakia",
+      "Schaeffler (Malaysia) Sdn. Bhd. Malaysia"
+    ]
+  },
+  {
+    "size": 69,
+    "internal_edges": 146,
+    "density": 0.0622,
     "top_refs": [
       [
         "vigil:rpt:REDINGTON",
-        147
+        146
       ]
     ],
     "sectors": [],
@@ -2601,26 +2602,26 @@
     "merge_flags": [],
     "members_sample": [
       "Cadensworth FZE",
-      "ENSURE IT SERVICES PTY",
       "Proconnect UAE",
-      "Redington Saudi Arabia Dist. Co",
-      "RedingtonGulfArabia forIT",
-      "Redington Saudi Arabia Distribution Company"
+      "Proconnect Saudi LLC",
+      "Redington Saudi for Trading co",
+      "Redington Saudi Arabia Distribution Company",
+      "Redington Gulf Arabia for Information Technology"
     ]
   },
   {
-    "size": 69,
-    "internal_edges": 68,
-    "density": 0.029,
+    "size": 67,
+    "internal_edges": 67,
+    "density": 0.0303,
     "top_refs": [
       [
-        "vigil:rpt:SCHAEFFLER",
-        68
+        "vigil:rpt:AKZOINDIA",
+        67
       ]
     ],
     "sectors": [
       [
-        "Automotive",
+        "Building_Materials",
         1
       ]
     ],
@@ -2628,18 +2629,18 @@
     "family_hit_count": 0,
     "merge_flags": [],
     "members_sample": [
-      "Schaeffler Australia Pty. , Australia",
-      "Schaeffler India",
-      "Schaeffler Smart Machinery (Taicang) Co., , China",
-      "Schaeffler Canada Inc. Canada",
-      "Schaeffler Aerospace Germany GmbH & Co. KG Germany",
-      "SC Schaeffler Romania S.R.L.,Romania"
+      "Akzo Nobel Coatings",
+      "Akzo Nobel India",
+      "Akzo Nobel Pty",
+      "Akzo Nobel Coatings S.P.A",
+      "Akzo Nobel Chang Cheng Coatings (Guangdong) Co",
+      "Akzo\u00a0Nobel\u00a0Paints\u00a0Lanka\u00a0( )"
     ]
   },
   {
-    "size": 65,
+    "size": 63,
     "internal_edges": 84,
-    "density": 0.0404,
+    "density": 0.043,
     "top_refs": [
       [
         "vigil:rpt:HINDUNILVR",
@@ -2661,21 +2662,125 @@
     "merge_flags": [],
     "members_sample": [
       "Conopco\u00a0Inc",
-      "Hindustan Unilever",
-      "Kwality Walls (India)",
-      "Unilever Europe Business Center B.V",
-      "Magnum IP Holdings B.V",
-      "Unilever PLC"
+      "Unilever India Exports",
+      "Unilever Kenya",
+      "Unilever Singapore Pte",
+      "PT Unilever Enterprises Indonesia",
+      "Unilever Australia"
     ]
   },
   {
-    "size": 63,
-    "internal_edges": 129,
-    "density": 0.0661,
+    "size": 60,
+    "internal_edges": 82,
+    "density": 0.0463,
+    "top_refs": [
+      [
+        "vigil:rpt:CRISIL",
+        67
+      ],
+      [
+        "vigil:rpt:BSE",
+        15
+      ]
+    ],
+    "sectors": [
+      [
+        "Capital_Markets",
+        2
+      ]
+    ],
+    "family_members": [],
+    "family_hit_count": 0,
+    "merge_flags": [],
+    "members_sample": [
+      "Asia Index",
+      "BSE Technologies",
+      "BSE CSR Integrated Foundation",
+      "BSE Institute",
+      "BFSI Sector Skill Council of India",
+      "India INX Global Access IFSC"
+    ]
+  },
+  {
+    "size": 59,
+    "internal_edges": 107,
+    "density": 0.0625,
+    "top_refs": [
+      [
+        "vigil:rpt:WELSPUNLIV",
+        74
+      ],
+      [
+        "vigil:rpt:WELCORP",
+        33
+      ]
+    ],
+    "sectors": [
+      [
+        "Textiles",
+        1
+      ],
+      [
+        "Infrastructure",
+        1
+      ],
+      [
+        "Engineering_Capital_Goods",
+        1
+      ]
+    ],
+    "family_members": [
+      "Welspun Corp",
+      "Welspun Enterprises",
+      "Welspun Living"
+    ],
+    "family_hit_count": 3,
+    "merge_flags": [],
+    "members_sample": [
+      "WELSPUN EUROPE SA",
+      "Welspun DI Pipes",
+      "Welspun Living",
+      "Aryabhat Vyapar",
+      "Welspun Multiventure LLP",
+      "Welspun Corporate Services"
+    ]
+  },
+  {
+    "size": 59,
+    "internal_edges": 58,
+    "density": 0.0339,
+    "top_refs": [
+      [
+        "vigil:rpt:3MINDIA",
+        58
+      ]
+    ],
+    "sectors": [
+      [
+        "Diversified",
+        1
+      ]
+    ],
+    "family_members": [],
+    "family_hit_count": 0,
+    "merge_flags": [],
+    "members_sample": [
+      "3M Global Service Management Company",
+      "3M India",
+      "3M Hong kong",
+      "3M Poland Sp. Z O.O",
+      "3M China",
+      "3M South Asia Manufacturing"
+    ]
+  },
+  {
+    "size": 59,
+    "internal_edges": 115,
+    "density": 0.0672,
     "top_refs": [
       [
         "vigil:rpt:MASTEK",
-        129
+        115
       ]
     ],
     "sectors": [
@@ -2750,142 +2855,10 @@
     "members_sample": [
       "Evolutionary Systems Canada",
       "Mastek",
-      "Mastek Systems Pty",
-      "Mr Domenic Cirnigliaro",
-      "Domenic Cirnigliaro",
-      "Mastek Systems\u00a0Singapore\u00a0Pte"
-    ]
-  },
-  {
-    "size": 60,
-    "internal_edges": 107,
-    "density": 0.0605,
-    "top_refs": [
-      [
-        "vigil:rpt:WELSPUNLIV",
-        74
-      ],
-      [
-        "vigil:rpt:WELCORP",
-        33
-      ]
-    ],
-    "sectors": [
-      [
-        "Building_Materials",
-        1
-      ],
-      [
-        "Textiles",
-        1
-      ],
-      [
-        "Infrastructure",
-        1
-      ]
-    ],
-    "family_members": [
-      "Welspun Corp",
-      "Welspun Enterprises",
-      "Welspun Living"
-    ],
-    "family_hit_count": 3,
-    "merge_flags": [],
-    "members_sample": [
-      "WELSPUN EUROPE SA",
-      "Welspun Corp",
-      "WELSPUN PIPES COMPANY KSA",
-      "Sintex BAPL",
-      "SINTEX LOGISTICS LLC",
-      "Welspun Living"
-    ]
-  },
-  {
-    "size": 60,
-    "internal_edges": 82,
-    "density": 0.0463,
-    "top_refs": [
-      [
-        "vigil:rpt:CRISIL",
-        67
-      ],
-      [
-        "vigil:rpt:BSE",
-        15
-      ]
-    ],
-    "sectors": [
-      [
-        "Capital_Markets",
-        2
-      ]
-    ],
-    "family_members": [],
-    "family_hit_count": 0,
-    "merge_flags": [],
-    "members_sample": [
-      "Asia Index",
-      "CRISIL",
-      "Standard & Poor\u2019s Financial Services, LLC",
-      "Crisil Irevna US LLC",
-      "Coalition Development",
-      "Greenwich Associates Singapore Pte"
-    ]
-  },
-  {
-    "size": 60,
-    "internal_edges": 59,
-    "density": 0.0333,
-    "top_refs": [
-      [
-        "vigil:rpt:LINDEINDIA",
-        59
-      ]
-    ],
-    "sectors": [
-      [
-        "Chemicals",
-        1
-      ]
-    ],
-    "family_members": [],
-    "family_hit_count": 0,
-    "merge_flags": [],
-    "members_sample": [
-      "Linde Engineering (Hangzhou) Co",
-      "Linde India",
-      "Linde Engineering (Dalian) Co",
-      "PU Linde LLC",
-      "PT. Linde Indonesia",
-      "PSG Corporation Korea"
-    ]
-  },
-  {
-    "size": 59,
-    "internal_edges": 58,
-    "density": 0.0339,
-    "top_refs": [
-      [
-        "vigil:rpt:3MINDIA",
-        58
-      ]
-    ],
-    "sectors": [
-      [
-        "Diversified",
-        1
-      ]
-    ],
-    "family_members": [],
-    "family_hit_count": 0,
-    "merge_flags": [],
-    "members_sample": [
-      "3M Global Service Management Company",
-      "3M India",
-      "3M EMEA, GmbH",
-      "3M Philippines, Inc",
-      "3M Wendt Gmbh",
-      "3M Winterthur Technologies AG"
+      "BizAnalytica LLC",
+      "Mastek Enterprise Solutions",
+      "Evosys Kuwait WLL",
+      "Mastek UK"
     ]
   },
   {
@@ -2964,11 +2937,39 @@
     "merge_flags": [],
     "members_sample": [
       "Ashoka Concessions",
+      "Ashoka GVR Chennai ORR",
       "Ashoka Mudhol Nipani Roads",
       "Viva Highways",
-      "Ashoka Purestudy Technologies",
-      "Ashoka Highway Research Co",
-      "Ashoka Highway Research Centre"
+      "Ashoka Infraways",
+      "Ashoka Infrastructure"
+    ]
+  },
+  {
+    "size": 58,
+    "internal_edges": 57,
+    "density": 0.0345,
+    "top_refs": [
+      [
+        "vigil:rpt:LINDEINDIA",
+        57
+      ]
+    ],
+    "sectors": [
+      [
+        "Chemicals",
+        1
+      ]
+    ],
+    "family_members": [],
+    "family_hit_count": 0,
+    "merge_flags": [],
+    "members_sample": [
+      "Linde Engineering (Hangzhou) Co",
+      "Linde India",
+      "Linde Enterprises (West) . )",
+      "Linde Engineering North America LLC",
+      "USA061931- LGNA Helium",
+      "Praxair Technology Centre"
     ]
   },
   {
@@ -3014,9 +3015,9 @@
       "Gulf Oil International",
       "Hinduja Global Solutions",
       "Ashok Leyland",
+      "Hinduja renewables",
       "GOCL Corporation",
-      "Prathama Solar Connect Energy",
-      "Gulf Oil Lubricants India"
+      "Hinduja Automotive , United Kingdom"
     ]
   },
   {
@@ -3041,10 +3042,10 @@
     "members_sample": [
       "ZF Autocruise France S.A.S",
       "ZF Commercial Vehicle Control Systems India",
-      "ZF Automotive Systems Poland Sp. z o.o",
-      "ZF Commercial Vehicle Systems (Jinan) Co",
-      "ZF CV Distribution UK",
-      "ZF Rane Automotive India"
+      "ZF CV Logistics Germany GmbH",
+      "ZF North America, Inc",
+      "ZF Commercial Vehicle Solutions India",
+      "ZF Digital Solutions International B.V"
     ]
   },
   {
@@ -3072,17 +3073,72 @@
     "merge_flags": [],
     "members_sample": [
       "Strides Nordic APS",
-      "Strides Pharma Global Pte",
-      "Strides CIS",
-      "Strides Pharma Asia Pte",
-      "Beltapharm SpA",
-      "Strides Consumer LLC"
+      "Fairmed Healthcare GmbH",
+      "OneSource Specialty Pharma",
+      "Strides Pharma Canada Inc",
+      "Onesource Specialty Pte",
+      "Pharmapar Inc"
     ]
   },
   {
     "size": 55,
+    "internal_edges": 92,
+    "density": 0.062,
+    "top_refs": [
+      [
+        "vigil:rpt:DBREALTY",
+        92
+      ]
+    ],
+    "sectors": [],
+    "family_members": [],
+    "family_hit_count": 0,
+    "merge_flags": [],
+    "members_sample": [
+      "MIG (Bandra) Realtors & Builders",
+      "Neelkamal Realtor Suburban",
+      "Horizontal Realty and Aviation",
+      "Dynamix Realty",
+      "Valor Estate",
+      "D B Realty and Shreepati Infrastructures LLP"
+    ]
+  },
+  {
+    "size": 54,
+    "internal_edges": 78,
+    "density": 0.0545,
+    "top_refs": [
+      [
+        "vigil:rpt:UNOMINDA",
+        73
+      ],
+      [
+        "vigil:rpt:MINDACORP",
+        5
+      ]
+    ],
+    "sectors": [
+      [
+        "Automotive",
+        2
+      ]
+    ],
+    "family_members": [],
+    "family_hit_count": 0,
+    "merge_flags": [],
+    "members_sample": [
+      "Minda Corporation",
+      "Minda Vast",
+      "Uno Minda",
+      "TOYODA GOSEI SOUTH INDIA",
+      "Minda HCMF",
+      "UNO MINDA EV SYSTEMS"
+    ]
+  },
+  {
+    "size": 54,
     "internal_edges": 126,
-    "density": 0.0848,
+    "density": 0.0881,
     "top_refs": [
       [
         "vigil:rpt:MANKIND",
@@ -3156,65 +3212,10 @@
     "members_sample": [
       "BSV Biosciences Inc",
       "Bharat Serums and Vaccines",
-      "Genomicks Sdn. Bhd., Malaysia (face value of MYR. 1 each)",
+      "BSV Biosciences GmbH, Germany (Face Value of EURO 100 each)",
       "BSV Bioscience Malaysia Sdn. Bhd., Malaysia (face value of MYR. 1 each)",
       "Genomicks Sdn. Bhd., Malaysia",
       "BSV Biosciences Inc., USA (Face Value of USD. 1 each)"
-    ]
-  },
-  {
-    "size": 55,
-    "internal_edges": 92,
-    "density": 0.062,
-    "top_refs": [
-      [
-        "vigil:rpt:DBREALTY",
-        92
-      ]
-    ],
-    "sectors": [],
-    "family_members": [],
-    "family_hit_count": 0,
-    "merge_flags": [],
-    "members_sample": [
-      "MIG (Bandra) Realtors & Builders",
-      "Horizontal Ventures",
-      "Nine Paradise Erectors",
-      "D B Realty and Shreepati Infrastructures LLP",
-      "Valor Estate (Formerly known as DB Realty )",
-      "Mira Real Estate Developers"
-    ]
-  },
-  {
-    "size": 54,
-    "internal_edges": 78,
-    "density": 0.0545,
-    "top_refs": [
-      [
-        "vigil:rpt:UNOMINDA",
-        73
-      ],
-      [
-        "vigil:rpt:MINDACORP",
-        5
-      ]
-    ],
-    "sectors": [
-      [
-        "Automotive",
-        2
-      ]
-    ],
-    "family_members": [],
-    "family_hit_count": 0,
-    "merge_flags": [],
-    "members_sample": [
-      "Minda Corporation",
-      "Minda Infac",
-      "Minda HCMF",
-      "Minda VAST Access System",
-      "Minda Vast",
-      "UNO MINDA EV SYSTEMS"
     ]
   },
   {
@@ -3243,20 +3244,20 @@
     "members_sample": [
       "Colgate Palmolive Asia Pacific",
       "Colgate Palmolive India",
-      "Colgate Palmolive Europe Sarl",
-      "Colgate Palmolive E W A PTY South Africa",
-      "Colgate Palmolive Industrial",
-      "Colgate Palmolive Vietnam Co"
+      "Colgate Palmolive Europe Sar",
+      "VN02COLGATE PALMOLIVE VIETNAM CO",
+      "Colgate Palmolive Viet Nam",
+      "Colgate Palmolive Europe Sarl"
     ]
   },
   {
-    "size": 44,
-    "internal_edges": 134,
-    "density": 0.1416,
+    "size": 43,
+    "internal_edges": 130,
+    "density": 0.144,
     "top_refs": [
       [
         "vigil:rpt:CYIENT",
-        129
+        125
       ],
       [
         "vigil:rpt:CYIENTDLM",
@@ -3279,10 +3280,10 @@
     "members_sample": [
       "Celfinet UK Telecommunications Consulting Services",
       "Cyient Inc",
-      "Cyient Australia Pty",
-      "Cyient Insights",
+      "Citec Oy Ab",
+      "Akilea Overseas",
       "Citec Engineering France Sarl",
-      "Sentiec Oyj"
+      "Cyient Insights"
     ]
   },
   {
@@ -3302,10 +3303,10 @@
     "members_sample": [
       "GARDNER DENVER",
       "Ingersoll-Rand (India)",
-      "MILTON ROY INDIA",
-      "E0100 INDUSTRIAL TECHNOLOGIES AND SERVICES LLC",
-      "GARDNER DENVER KOREA",
-      "INGERSOLL RAND TECHNOLOGIES AND SERVICES"
+      "Gardner Denver Inc",
+      "GARDNER DENVER OY",
+      "Ingersoll Rand Industrial Ireland",
+      "GARDNER DENVER SRL"
     ]
   },
   {
@@ -3324,17 +3325,57 @@
     "merge_flags": [],
     "members_sample": [
       "Better & Brighter Home care",
-      "Healthyhey Foods Llp",
-      "HS Fitness",
+      "Merhaki Foods and Nutrition",
+      "Df Pharmacy",
+      "Solarista Renewables (P)",
       "Candes Technology",
-      "HS Fitness (P)",
-      "Df Pharmacy"
+      "HS Fitness (P)"
     ]
   },
   {
-    "size": 41,
-    "internal_edges": 53,
-    "density": 0.0646,
+    "size": 40,
+    "internal_edges": 78,
+    "density": 0.1,
+    "top_refs": [
+      [
+        "vigil:rpt:FLUOROCHEM",
+        40
+      ],
+      [
+        "vigil:rpt:INOXWIND",
+        28
+      ],
+      [
+        "vigil:rpt:INOXGREEN",
+        10
+      ]
+    ],
+    "sectors": [
+      [
+        "Renewables",
+        1
+      ],
+      [
+        "Chemicals",
+        1
+      ]
+    ],
+    "family_members": [],
+    "family_hit_count": 0,
+    "merge_flags": [],
+    "members_sample": [
+      "Inox Neo Energies",
+      "Inox Wind",
+      "Inox Solar",
+      "Inox Neo Energies Priavte",
+      "Flurry Wind Energy",
+      "Flutter Wind Energy"
+    ]
+  },
+  {
+    "size": 39,
+    "internal_edges": 52,
+    "density": 0.0702,
     "top_refs": [
       [
         "vigil:rpt:TORNTPOWER",
@@ -3342,7 +3383,7 @@
       ],
       [
         "vigil:rpt:TORNTPHARM",
-        11
+        10
       ],
       [
         "vigil:rpt:JBCHEPHARM",
@@ -3391,51 +3432,11 @@
     "merge_flags": [],
     "members_sample": [
       "Torrent Diagnostics",
-      "Torrent Pharmaceuticals",
-      "Torrent Investments",
-      "Torrent Urja 27",
-      "Torrent Green Energy",
-      "J.B.Chemicals & Pharmaceuticals"
-    ]
-  },
-  {
-    "size": 40,
-    "internal_edges": 78,
-    "density": 0.1,
-    "top_refs": [
-      [
-        "vigil:rpt:FLUOROCHEM",
-        40
-      ],
-      [
-        "vigil:rpt:INOXWIND",
-        28
-      ],
-      [
-        "vigil:rpt:INOXGREEN",
-        10
-      ]
-    ],
-    "sectors": [
-      [
-        "Renewables",
-        1
-      ],
-      [
-        "Chemicals",
-        1
-      ]
-    ],
-    "family_members": [],
-    "family_hit_count": 0,
-    "merge_flags": [],
-    "members_sample": [
-      "Inox Neo Energies",
-      "Inox Wind",
-      "IGREL Mahidad",
-      "Inox FMCG",
-      "Inox Neo Energies Priavte",
-      "IGREL Renewables"
+      "Torrent Electricals",
+      "Dadra and Nagar Haveli and Daman and Diu Power Distribution Corporation",
+      "J B Chemicals & Pharmaceuticals",
+      "JBCPL Philippines Inc",
+      "Unique Pharmaceutical Laboratories FZE, Dubai"
     ]
   },
   {
@@ -3491,10 +3492,10 @@
     "members_sample": [
       "Bajaj Allianz Staffing Solutions",
       "Bajaj Allianz Life Insurance Company",
-      "Bajaj Allianz Financial Distributors",
-      "Bajaj Finserv Asset management",
-      "Bajaj Finserv Direct",
-      "Bajaj General Insurance"
+      "Bajaj Finserv Ventures",
+      "Bajaj Housing Finance",
+      "Bajaj Finserv Health",
+      "Bajaj Allianz Life Insurance Co"
     ]
   },
   {
@@ -3513,11 +3514,11 @@
     "merge_flags": [],
     "members_sample": [
       "ACME Deoghar Solar Power",
+      "ACME Raisar Solar Energy",
       "ACME Yamunanagar Solar Power",
       "ACME Solar Energy (Madhya Pradesh)",
       "ACME Mahbubnagar Solar Energy",
-      "ACME Solar Technologies Gujarat",
-      "ACME Odisha Solar Power"
+      "ACME Solar Technologies Gujarat"
     ]
   },
   {
@@ -3547,7 +3548,7 @@
       "Biocon Biologics",
       "Biocon Pharma",
       "Biosimilar collaborations Ireland",
-      "Biocon Biologics Brasil a",
+      "Biocon SDN BHD",
       "Biocon Biologics UK PLC",
       "Biocon Biologics South Africa (Pty)"
     ]
@@ -3573,11 +3574,11 @@
     "merge_flags": [],
     "members_sample": [
       "KPIT Tech (Thailand) Co",
-      "Microfuzzy Industrie-Elektronic GmbH",
-      "KPIT Engineering Suarl",
-      "Firas Feki",
-      "ITaSS GmbH",
-      "KPIT Technologies (UK)"
+      "Qorix India",
+      "PathPartner Technology",
+      "KPIT Technologies Employees Welfare Trust",
+      "KPIT Technologies Inc",
+      "PathPartner Technologies Inc"
     ]
   },
   {
@@ -3628,11 +3629,11 @@
     "merge_flags": [],
     "members_sample": [
       "Jubilant Biosys",
-      "Jubilant DraxImage Inc",
-      "Jubilant Pharma UK",
-      "PSI Supply NV",
-      "Jubilant Pharmaceutical Inc",
-      "Jubilant HollisterStier Inc"
+      "Jubilant Biosys France SAS",
+      "Jubilant Clinsys",
+      "Jubilant DraxImage",
+      "Jubilant Epicore LLC",
+      "Jubilant Therapeutics Inc"
     ]
   },
   {
@@ -3651,10 +3652,10 @@
     "merge_flags": [],
     "members_sample": [
       "Powergrid Bhadla III Transmission",
-      "Powergrid Bikaner Neemrana Transmission",
       "Powergrid Koppal Gadag Transmission",
       "Powergrid Ramgarh Transmission",
-      "Powergrid Bikaner Transmission System",
+      "Powergrid Energy Services",
+      "Powergrid Bhadla Transmission",
       "Powergrid Meerut Simbhavali Transmission"
     ]
   },
@@ -3680,10 +3681,10 @@
     "members_sample": [
       "Australian Timken Proprietary",
       "Timken India",
-      "Timken (Hunan) Bearing Co",
-      "Timken South Africa PTY",
-      "Timken Chengdu Aerospace and Precision Products Co",
-      "CONE DRIVE OPERATIONS INC"
+      "TIMKEN EUROPE B V",
+      "Yantai Timken Co",
+      "Timken Engineering and Research India",
+      "PT TIMKEN BEARINGS INDONESIA"
     ]
   },
   {
@@ -3708,10 +3709,10 @@
     "members_sample": [
       "Castrol France Sas",
       "Castrol India",
-      "BP (China) Industrial Lubricants",
+      "Bp India",
       "Unforeseen Transaction",
-      "Lubricants Uk",
-      "BP Middle East LLC"
+      "Castrol (Shanghai) Management Co",
+      "Aspac Lubricants (Malaysia) Sdn Bhd"
     ]
   },
   {
@@ -3739,43 +3740,11 @@
     "merge_flags": [],
     "members_sample": [
       "Gillette India",
-      "GILLETTE (SHANGHAI)",
       "PROCTER & GAMBLE DO BRASIL A",
-      "THE PROCTER & GAMBLE U.S. BUSINESS SERVICES COMPANY",
+      "PROCTER & GAMBLE INTERNATIONAL OPERATIONS, SA",
+      "Petersburg Products International LLC",
       "THE PROCTER & GAMBLE DISTRIBUTING LLC",
-      "PROCTER & GAMBLE INTERNATIONAL OPERATIONS SA SINGAPORE BRANCH"
-    ]
-  },
-  {
-    "size": 30,
-    "internal_edges": 51,
-    "density": 0.1172,
-    "top_refs": [
-      [
-        "vigil:rpt:COALINDIA",
-        51
-      ]
-    ],
-    "sectors": [
-      [
-        "Energy",
-        1
-      ],
-      [
-        "Mining",
-        1
-      ]
-    ],
-    "family_members": [],
-    "family_hit_count": 0,
-    "merge_flags": [],
-    "members_sample": [
-      "CMPDI",
-      "South Easten Coalfields",
-      "Central Mine Planning & Design Institute",
-      "Northern Coalfields",
-      "Western Coalfields (WCL), Nagpur, Maharashtra",
-      "South Eastern Coalfields (SECL), Bilaspur, Chattisgarh"
+      "PROCTER & GAMBLE BANGLADESH"
     ]
   },
   {
@@ -3800,10 +3769,10 @@
     "members_sample": [
       "Magyar Suzuki Corporation",
       "Maruti Suzuki India",
-      "Taiwan Suzuki Automobile Corporation",
-      "Suzuki Motor De Mexico, S.A. De C.V",
-      "Suzuki Philippines Inc",
-      "Suzuki Thilawa Motor Co"
+      "Suzuki Motorcycle India",
+      "Suzuki Gb Plc",
+      "Pt Suzuki Indomobil Motors",
+      "Suzuki Business Co"
     ]
   },
   {
@@ -3828,9 +3797,9 @@
     "members_sample": [
       "Sundaram-Clayton",
       "TVS Credit Services",
-      "TVS Digital Pte",
-      "TVS EBike Company AG",
-      "TVS E Bike , UK",
+      "Home credit India Finance",
+      "Drivex Mobility",
+      "Tvs Digital",
       "TVS Motor (Singapore) Pte"
     ]
   },
@@ -3856,10 +3825,10 @@
     "members_sample": [
       "Belgacom International Carrier Services SA",
       "Route Mobile (UK)",
-      "Routesms Solutions FZE",
+      "Route Mobile Arabia Telecom",
+      "Send Clean",
       "Route Mobile INC",
-      "Send Clean INC",
-      "Route Mobile (Ghana)"
+      "Route Mobile Malta"
     ]
   },
   {
@@ -3884,10 +3853,42 @@
     "members_sample": [
       "Magnesita Refrat\u00e1rios SA",
       "RHI MAGNESITA INDIA",
-      "RHI Urmitz AG Co KG",
-      "RHI Magnesita Switzerland AG",
+      "Agellis Group AB, Lund, Sweden",
       "RHI Magnesita India Refractories",
-      "RHI Magnesita KREMEN doo"
+      "RHI Magnesita Sales Germany GmbH\n(Earlier Dalmia GSB Refractories GMBH)",
+      "RHI Magnesita Deutschland"
+    ]
+  },
+  {
+    "size": 29,
+    "internal_edges": 51,
+    "density": 0.1256,
+    "top_refs": [
+      [
+        "vigil:rpt:COALINDIA",
+        51
+      ]
+    ],
+    "sectors": [
+      [
+        "Energy",
+        1
+      ],
+      [
+        "Mining",
+        1
+      ]
+    ],
+    "family_members": [],
+    "family_hit_count": 0,
+    "merge_flags": [],
+    "members_sample": [
+      "CMPDI",
+      "Central Coalfields",
+      "Indian Institute of Coal Management",
+      "Bharat Coking Coalfields",
+      "South Eastern Coalfields",
+      "Central Mine Planning and Design Institute (CMPDIL), Ranchi, Jharkhand"
     ]
   },
   {
@@ -3943,11 +3944,11 @@
     "merge_flags": [],
     "members_sample": [
       "Max Estates",
-      "Pharmax Corporation",
-      "Max Estates Noida",
-      "Max Tower",
-      "Max Estates Gurgaon",
-      "Max Square"
+      "Max Life Insurance Company",
+      "New Delhi House Services",
+      "Antara Purukul Senior Living",
+      "Antara Senior Living",
+      "Max Ventures Investment Holding"
     ]
   },
   {
@@ -3971,11 +3972,11 @@
     "merge_flags": [],
     "members_sample": [
       "Krutrim SI Designs",
-      "Ola Cell Technologies",
-      "ANI Technologies",
-      "Ola Electric Mobility Inc., USA",
-      "Ola USA Inc",
-      "OEM UK"
+      "Ola Electric Technologies",
+      "Ola Electric Mobility Inc",
+      "Etergo BV, Netherlands",
+      "Ola Electric Mobility B.V. Netherlands",
+      "Ola Electric Mobility B.V"
     ]
   },
   {
@@ -4004,10 +4005,10 @@
     "members_sample": [
       "Restaurants Development Co",
       "Varun Beverages",
-      "CV Biotech",
+      "RJ Corp International UK",
       "Cryoviva Biotech",
       "RJ Corp",
-      "RJ Corp International UK"
+      "Devyani International"
     ]
   },
   {
@@ -4026,11 +4027,11 @@
     "merge_flags": [],
     "members_sample": [
       "Generic Health Pty , Australia",
-      "Lupin Nz , New Zealand",
-      "Lupin Australia Pty , Australia",
-      "Lupin Manufacturing Solutions , India",
-      "Lupin Pharmaceuticals, Inc., USA",
-      "Lupin Oncology Inc., USA"
+      "Southern Cross Pharma Pty , Australia",
+      "Nanomi B.V., Netherlands",
+      "Medquimica Industria Farmaceutica A, Brazil",
+      "Laboratorios Grin, S.A. de C.V., Mexico",
+      "Lupin Pharma Canada , Canada"
     ]
   },
   {
@@ -4054,11 +4055,11 @@
     "merge_flags": [],
     "members_sample": [
       "DT Associates Research and Consulting Services Inc",
-      "Indegene",
-      "Addressable Health LLC",
-      "Biopharm Communications, LLC",
-      "Trilogy Writing & Consulting GmbH",
-      "Indegene Healthcare Canada, Inc"
+      "Indegene, Inc",
+      "Indegene Healthcare Canada, Inc",
+      "Indegene Healthcare Mexico S DE RL DE CV",
+      "MJL Advertising",
+      "Indegene Ireland"
     ]
   },
   {
@@ -4082,11 +4083,11 @@
     "merge_flags": [],
     "members_sample": [
       "Nazara Technologies Uk",
+      "Dataworkz UK",
+      "Sportskeed Inc, USA",
       "Nazara Technologies",
       "Wildworks Holdco, Inc",
-      "Kiddopia Inc",
-      "Mediaworks Inc",
-      "Sportskeed Inc, USA"
+      "Wildworks INC"
     ]
   },
   {
@@ -4115,10 +4116,10 @@
     "members_sample": [
       "Cigniti Technologies UK",
       "Coforge",
-      "Cigniti Technologies",
-      "Coforge Spain",
-      "Coforge SA",
-      "Coforge Technologies (Erstwhile Coforge DPA )"
+      "Coforge BPS America Inc",
+      "Fifth Third Bank",
+      "Coforge Business Process Solutions",
+      "Cigniti Technologies Inc , Canada"
     ]
   },
   {
@@ -4143,10 +4144,10 @@
     "members_sample": [
       "Bombay Plaza",
       "EIH",
-      "Oberoi Holdings",
-      "Oberoi Investments",
-      "Oberoi Properties",
-      "Oberoi Leasing and Finance Company"
+      "Oberoi Buildings and Investments",
+      "Aravali Polymers LLP",
+      "Oberoi International LLP",
+      "Oberoi Plaza"
     ]
   },
   {
@@ -4165,11 +4166,11 @@
     "merge_flags": [],
     "members_sample": [
       "Encore IT Services Solutions",
-      "Sonata Software North America Inc",
-      "Sonata Software Malaysia SDN. BHD",
-      "Sonata Australia Pty",
-      "Gapbuster Worldwide Pty",
-      "Sonata Latin America S. de R.L. de C.V"
+      "Encore Software Services, Inc",
+      "Sonata Software Solutions",
+      "Quant Systems Inc",
+      "Quant Cloud Solutions",
+      "Srihari Veeravalli"
     ]
   },
   {
@@ -4194,8 +4195,8 @@
     "members_sample": [
       "Hyundai Motor Company Italy S.R.L",
       "Hyundai Motor India",
+      "Hyundai Motor Business Service company",
       "Hyundai Motor CIS LLC",
-      "Hyundai Motor Poland Sp. Zo.o",
       "PT Hyundai Motor Manufacturing Indonesia",
       "Hyundai Thanh Cong Vietnam JSC"
     ]
@@ -4226,10 +4227,10 @@
     "members_sample": [
       "Indian Oil NTPC Green Energy",
       "NTPC",
-      "Green Valley Renewable Energy",
-      "NTPC-GE Power Services",
+      "NTPC Rajasthan Green Energy",
+      "NTPC Renewable Energy",
       "NTPC Vidyut Vyapar Nigam",
-      "THDC India (THDCIL)"
+      "NTPC Renewable Energy (NREL)"
     ]
   },
   {
@@ -4253,11 +4254,11 @@
     "merge_flags": [],
     "members_sample": [
       "Elgi Compressors Europe S.r.l",
+      "Elgi Compressors Iberia S.L",
+      "Elgi Compressors France SAS",
       "Elgi Compressors UK and Ireland",
-      "Elgi Equipments",
-      "L.G. Balakrishnan & Bros (Firm)",
-      "Adisons Precision Instruments Manufacturing Company",
-      "L.G. Balakrishnan And Bros (FIRM)"
+      "Elgi Compressors Italy S.R.L",
+      "Elgi Compressors USA Inc"
     ]
   },
   {
@@ -4283,9 +4284,9 @@
       "British-American Tobacco (Singapore)",
       "ITC",
       "Ceylon Tobacco Company plc",
-      "Souza Cruz a",
       "ITC Filtrona",
-      "Surya Nepal"
+      "Surya Nepal",
+      "ITC Infotech India"
     ]
   },
   {
@@ -4310,10 +4311,10 @@
     "members_sample": [
       "WHIRLPOOL SOUTHAFRICA PTY",
       "Whirlpool of India",
-      "Whirlpool (Taiwan) Co",
-      "Kitchenaid Australia",
-      "Whirlpool Asia LLP",
-      "Whirlpool China Investment Co"
+      "Whirlpool Overseas Hong Kong",
+      "KitchenAid Trading Co",
+      "WHIRLPOOL S A",
+      "Whirlpool Southeast Asia Pte"
     ]
   },
   {
@@ -4332,11 +4333,11 @@
     "merge_flags": [],
     "members_sample": [
       "Apollo Tyres (Europe) B.V",
-      "Apollo Tyres Africa (Pty)",
+      "Apollo Tyres (Thailand)",
       "Apollo Tyres (NL) B.V",
       "Apollo Tyres (Hungary) Kft",
-      "Apollo Tyres Holdings (Singapore) Pte",
-      "Apollo Tyres Cooperatief U.A"
+      "Apollo Tyres Global R&D B.V",
+      "Apollo Tyres (Polska) Sp. Z.o.o"
     ]
   },
   {
@@ -4373,10 +4374,10 @@
     "members_sample": [
       "Mr.HARESH VALA",
       "Sanofi India",
-      "Sanofi Consumer Healthcare India",
-      "Opella Healthcare Malaysia",
-      "Sanofi-Aventis Recherche & Development",
-      "Hoechst GmbH"
+      "Sanofi Consumer Healthcare",
+      "Euro API Germany GMBH",
+      "Hoechst GmbH",
+      "Sanofi-aventis (Malaysia) SDN. BHD"
     ]
   },
   {
@@ -4400,11 +4401,11 @@
     "merge_flags": [],
     "members_sample": [
       "Asirvad Micro Finance",
-      "Manappuram Insurance Brokers",
-      "Manappuram Foundation",
-      "Manappuram Agro Farms",
-      "Maben Nidhi",
-      "Manappuram Jewellers"
+      "Manappuram Finance",
+      "Manappuram Home Finance",
+      "Manappuram Travels",
+      "MACOM",
+      "Manappuram Comptech and Consultants"
     ]
   },
   {
@@ -4428,11 +4429,11 @@
     "merge_flags": [],
     "members_sample": [
       "Blinkit Foods",
-      "Blink Commerce",
-      "Wasteland Entertainment",
+      "Eternal",
+      "Zomato Inc",
+      "Zomato Media Sri lanka",
       "Zomato Local Services",
-      "Orbgen Technologies",
-      "Zomato Payments"
+      "Zomato Entertainment"
     ]
   },
   {
@@ -4468,11 +4469,11 @@
     "merge_flags": [],
     "members_sample": [
       "IIFL Capital Asset Management (Formerly known as IIFL Securities Alternate Asset Management )",
-      "IIFL Management Services",
-      "5paisa Capital",
+      "IIFL Open Fintech",
       "IIFL CAPITAL SERVICES (FORMERLY KNOWN AS IIFL SECURITIES )",
-      "India Infoline Foundation",
-      "Livlong Insurance Brokers"
+      "IIFL Wealth Uk",
+      "IIFL Securities Services IFSC",
+      "5paisa Capital"
     ]
   },
   {
@@ -4497,10 +4498,10 @@
     "members_sample": [
       "BATA MALAYSIA SDN BHD",
       "Bata India",
+      "Bata Nederland BV",
+      "Global Footwear Services Pte",
       "COMPAR S.P.A ITALY (BATA ITALY)",
-      "BATA THAILAND",
-      "Bata Canada erstwhile Power Athletics",
-      "BATA SHOE SINGAPORE PTE"
+      "EMPRESAS COMERCIALES SA"
     ]
   },
   {
@@ -4525,10 +4526,10 @@
     "members_sample": [
       "Eimco Elecon (India)",
       "Elecon Engineering",
-      "Radicon Transmission (Australia) Pty",
-      "Radicon Transmission UK",
-      "Elecon Singapore Pte",
-      "Emitici Engineering"
+      "Modsonic Instrument Mfg. Co",
+      "Vijay M. Mistry Construction",
+      "Speciality Woodpack",
+      "Elecon Peripherals"
     ]
   },
   {
@@ -4548,10 +4549,10 @@
     "members_sample": [
       "Dot and Key Wellness",
       "Nykaa E-Retail",
-      "Nykaa Fashion",
-      "Earth Rhythm",
       "Illuminar Media",
-      "Dot & Key Wellness"
+      "Dot & Key Wellness",
+      "Nykaa Fashion",
+      "Nykaa-KK Beauty"
     ]
   },
   {
@@ -4576,10 +4577,10 @@
     "members_sample": [
       "Classic Vacations LLC",
       "TBO Tek",
-      "United Experts for Information Systems technology Co",
-      "TBO LLC",
-      "Tek Travels Arabia for Travel and Tourism",
-      "TBO Tek Ireland"
+      "TBO Tek Ireland",
+      "Jumbonline Accommodations & Services, S.L.U",
+      "TBO Jumbonline Canarias, S.L.U",
+      "TBO Holidays Brasil Agencia De Viagens E Reservas A"
     ]
   },
   {
@@ -4604,10 +4605,10 @@
     "members_sample": [
       "Daawat Foods",
       "Eco Pure Specialities",
-      "Nature Bio Foods Bv",
-      "Leev.NU. B.V",
       "Bonne Nature",
-      "Nature Bio Foods Inc"
+      "Nature Bio Foods Inc",
+      "Nature Bio Foods Bv",
+      "Leev.NU. B.V"
     ]
   },
   {
@@ -4640,10 +4641,10 @@
     "members_sample": [
       "L&T Finance",
       "LTM",
-      "L&T Technology Services",
-      "L&T Network Services",
-      "LTIMindtree",
-      "L&T Finance (formerly known as L&T Finance Holdings )"
+      "L&T Technology Services LLC",
+      "L&T Technology Services (Canada)",
+      "Intelliswift software Inc",
+      "LTIMindtree"
     ]
   },
   {
@@ -4673,9 +4674,9 @@
       "Waaree Power",
       "EWWA Renewable Techno Solutions",
       "Waaree Renewable Technologies",
-      "Indosolar",
-      "Waaree Forever Energies",
-      "Waaneep Solar One"
+      "Waaree Transpower",
+      "Sangam Solar One",
+      "Waaree Clean Energy Solutions"
     ]
   },
   {
@@ -4694,9 +4695,9 @@
     "merge_flags": [],
     "members_sample": [
       "Reliance CleanGen",
-      "Reliance Infrastructure",
       "Reliance GAH2",
-      "Reliance Neo Energies",
+      "Reliance GH2",
+      "Reliance NU Suntech",
       "Rosa Power Supply Company",
       "Sasan Power"
     ]
@@ -4724,9 +4725,9 @@
     "merge_flags": [],
     "members_sample": [
       "CIE Aluminium Castings India",
+      "CIE Automotive Rus, LLC",
       "Somaschini S.p.A",
       "CIE Automotive India",
-      "Somaschini North America LLC",
       "Gameko Fabricaci\u00f3n de Componentes, S.A",
       "CIE Galfor, S.A"
     ]
@@ -4747,11 +4748,11 @@
     "merge_flags": [],
     "members_sample": [
       "Alivira Animal Health , India",
-      "Alivira Saude Animal Brasil Participacoes a",
-      "Evanvet Distribuidora De Produtos Veterinarios a, Brazil",
+      "Bremer Pharma GmbH, Germany",
+      "Provet Veteriner Urunleri San.Ve Tic. A.S., Turkey",
       "Alivira Saude Animal a, Brazil",
-      "Phytotherapic Solutions S.L., Spain",
-      "Alivira Italia S.R.L"
+      "Evanvet Distribuidora De Produtos Veterinarios a, Brazil",
+      "Laboratorios Karizoo S.A. de C.V.,Mexico"
     ]
   },
   {
@@ -4776,10 +4777,10 @@
     "members_sample": [
       "Texmaco Asis JV",
       "Texmaco Rail & Engineering",
-      "Bright-Kalindee JV",
-      "Bright-Texmaco JV",
-      "ISC Projects -Texmaco JV",
-      "Kalindee Cobra JV"
+      "JMC-Vijaywargi-Bright Power JV",
+      "JMC-GPT-Vijaywargi-Bright Power JV",
+      "Kalindee URC JV",
+      "Bright-Texmaco JV"
     ]
   },
   {
@@ -4798,11 +4799,11 @@
     "merge_flags": [],
     "members_sample": [
       "Brigade Flexible Office Spaces",
-      "Brigade Hotel Ventures",
-      "WTC Trades Projects",
-      "SRP Prosperita Hotel Ventures",
+      "Aureya FM Services Formerly Known as WTC Trades and Projects",
       "Mysore Projects",
-      "Brigade Tetrarch"
+      "WTC Trades Projects",
+      "Brigade Tetrarch",
+      "Vibrancy Real Estates"
     ]
   },
   {
@@ -4826,11 +4827,11 @@
     "merge_flags": [],
     "members_sample": [
       "Blue Dart Aviation",
-      "DHL Aviation (Netherlands) B.V",
-      "European Air Transport, Leipzig Gmbh",
-      "Deutsche Post IT Services, GMBH",
+      "DHL Aviation EEMEA, Kingdom of Bahrain",
       "Blue Dart Express",
-      "DHL eCommerce Holding GmbH"
+      "Deutsche Post Global Mail (Australia Pty ), Australia",
+      "DHL eCommerce (India) Limted, India",
+      "DHL Information Services (India) LLP"
     ]
   },
   {
@@ -4849,11 +4850,11 @@
     "merge_flags": [],
     "members_sample": [
       "African Consumer Care",
+      "Hair Rejuvenation and Revitalization LLC",
       "Naturelle LLC",
-      "Badshah Masala",
-      "Dabur International IOM",
-      "Excel Investments LLC",
-      "Dabur Bangladesh"
+      "Hobi Kozmetik",
+      "Urban Laboratories South Africa",
+      "D & A Cosmetics Proprietary"
     ]
   },
   {
@@ -4879,9 +4880,9 @@
       "GMM Pfaudler",
       "GMM Pfaudler JDS LLC",
       "Pfaudler (Chang Zou) Process Equipment Company",
-      "Pfaudler Normag Systems Gmbh",
-      "Pfaudler Sa De Cv",
-      "Pfaudler Service Benelux B.V"
+      "Mixel France Sas",
+      "GMM Inox S P Z.o.o",
+      "Hydro Air Research Italia S.r.l"
     ]
   },
   {
@@ -4900,11 +4901,11 @@
     "merge_flags": [],
     "members_sample": [
       "Kirloskar Brothers (Thailand)",
-      "Kirloskar Brothers International B.V",
-      "Kirloskar Pompen B.V",
-      "SPP France S.A.S",
-      "Micawber 784 Proprietary",
-      "SPP Pumps South Africa Proprietary"
+      "Kirloskar Ebara Pumps",
+      "Karad Projects and Motors",
+      "The Kolhapur Steel",
+      "SPP Pumps (MENA) LLC",
+      "Kirloskar Brothers International B.V"
     ]
   },
   {
@@ -4926,8 +4927,8 @@
       "Suryoday Renewables",
       "Suyash Renewables",
       "Vignaharta Renewable Energy",
-      "Suzlon Shared Services",
-      "Freya Renewables"
+      "Freya Renewables",
+      "Shreya Green Urja"
     ]
   },
   {
@@ -4951,10 +4952,10 @@
     "merge_flags": [],
     "members_sample": [
       "Pearl Global (HK)",
-      "Pearl Global Industries",
       "SHORETEX SA",
-      "DSSP Global",
-      "Prudent Fashions",
+      "Pearl Grass Creations",
+      "Pearl Global Vietnam Co",
+      "Vin Pearl Global Vietnam",
       "Pearl Global USA Inc"
     ]
   },
@@ -4979,11 +4980,11 @@
     "merge_flags": [],
     "members_sample": [
       "Piramal Healthcare UK",
-      "Piramal Healthcare Inc",
-      "PPL Pharma Inc",
+      "PPL Pharma Solutions Riverview LLC",
       "Piramal Critical Care",
+      "Piramal Critical Care Pty",
       "Piramal Critical Care Deutschland GmbH",
-      "Piramal Critical Care Italia, S.P.A"
+      "Piramal Critical Care South Africa (Pty)"
     ]
   },
   {
@@ -5002,11 +5003,11 @@
     "merge_flags": [],
     "members_sample": [
       "Bhira Investments Pte",
-      "Tata Power International Pte",
-      "Itezhi Tezhi Power Corporation",
-      "Resurgent Power Ventures Pte",
-      "PT Baramulti Suksessarana Tbk",
-      "Adjaristsqali Netherlands BV"
+      "PT Indocoal Kaltim Resources",
+      "PT Dwikarya Prima Abadi",
+      "PT Kaltim Prima Coal",
+      "Khopoli Investments",
+      "PT Marvel Capital Indonesia"
     ]
   },
   {
@@ -5034,11 +5035,11 @@
     "merge_flags": [],
     "members_sample": [
       "AWL Agri Business",
+      "Wilmar Oleo North America Llc",
       "Pgeo Biotech Sdn Bhd",
       "Goodman Fielder International Fiji (Pte)",
-      "Raffles Shipping International Pte",
-      "Shree Renuka Sugars",
-      "WII Pte"
+      "Wilmar Ingredients (Australia) Pty",
+      "Dubois-Natural Esters Sdn. Bhd"
     ]
   },
   {
@@ -5063,10 +5064,10 @@
     "members_sample": [
       "AD Hydro Power",
       "HEG",
-      "Chango Yangthang Hydro Power",
-      "Indo Canadian Consultancy Services",
-      "Graphite Education & Welfare Society",
-      "Abhav Realtors"
+      "BMD",
+      "LNJ Realty",
+      "BSL",
+      "Bhilwara Technical Textiles"
     ]
   },
   {
@@ -5090,10 +5091,10 @@
     "merge_flags": [],
     "members_sample": [
       "Anand Rathi Global Finance",
-      "AR Digital Wealth",
+      "Freedom Wealth Solutions",
+      "Amit Capital and Securities",
       "Anand Rathi Shares & Stock Brokers",
-      "Anand Rathi Financial Services",
-      "Anand Rathi Capital Advisors",
+      "Anand Rathi IT",
       "Aqua Proof Wall Plast"
     ]
   },
@@ -5119,10 +5120,10 @@
     "members_sample": [
       "DBL-AHC JV",
       "Dilip Buildcon",
-      "DBL-SRBG JV",
-      "Dilip Buildcon-Varah Infra (JV)",
-      "HCC-DBL JV",
-      "DBL SIPL JV"
+      "VKMCPL-DBL(JV)",
+      "DBL-MBZ JV",
+      "Dbl-Deco Jv",
+      "HCC-DBL JV"
     ]
   },
   {
@@ -5141,11 +5142,11 @@
     "merge_flags": [],
     "members_sample": [
       "Astute Investments",
-      "JM Financial Credit Solutions",
-      "JM Financial Home Loans",
+      "JM Financial Products",
       "JM Financial Asset Reconstruction Company",
-      "JM Financial Institutional Securities",
-      "JM Financial Securities, Inc"
+      "JM Financial Home Loans",
+      "Arb Maestro",
+      "JM Financial Institutional Securities"
     ]
   },
   {
@@ -5164,11 +5165,11 @@
     "merge_flags": [],
     "members_sample": [
       "MOmentum CapEdge",
-      "Motilal Oswal Finvest",
-      "Motilal Oswal Finsec IFSC",
-      "Motilal Oswal Custodial Services",
-      "Motilal Oswal Capital",
-      "Motilal Oswal Asset Management (Mauritius)"
+      "Mo Alternate Investment Advisors",
+      "Motilal Oswal Broking and Distribution",
+      "Motilal Oswal Home Finance",
+      "Mometum CapEdge",
+      "Motilal Oswal Finvest"
     ]
   },
   {
@@ -5194,9 +5195,9 @@
       "Glaxo Operations UK , U.K",
       "GlaxoSmithKline Pharmaceuticals",
       "GlaxoSmithKline Egypt SKE",
-      "GSK Trading Services",
-      "GlaxoSmithKline Research & Development , U.K",
-      "GlaxoSmithKline Biologicals S.A., Belgium"
+      "GlaxoSmithKline Export , U.K",
+      "GlaxoSmithKline Pharma India",
+      "PT Glaxo welcome Indonesia"
     ]
   },
   {
@@ -5221,10 +5222,10 @@
     "members_sample": [
       "Algorhythm Tech",
       "Delhivery",
-      "Delhivery Bangladesh Logistics",
-      "Delhivery Corp , London, United Kingdom",
       "Delhivery Robotics LLC",
-      "Delhivery Financial Services"
+      "Spoton Logistics",
+      "Delhivery Financial Services",
+      "Delhivery USA LLC"
     ]
   },
   {
@@ -5244,31 +5245,32 @@
     "sectors": [
       [
         "Insurance",
+        2
+      ],
+      [
+        "Capital_Markets",
         1
       ],
       [
         "Banking",
         1
-      ],
-      [
-        "Capital_Markets",
-        1
       ]
     ],
     "family_members": [
       "ICICI Bank",
+      "ICICI Lombard General Insurance",
       "ICICI Prudential Asset Management Company",
       "ICICI Prudential Life Insurance"
     ],
-    "family_hit_count": 3,
+    "family_hit_count": 4,
     "merge_flags": [],
     "members_sample": [
       "ICICI Investment Management Company",
       "ICICI Securities",
       "ICICI Prudential Life Insurance",
-      "ICICI Home Finance Company",
-      "i-Process Services (India)",
-      "ICICI Bank"
+      "ICICI Prudential Asset Management Company",
+      "ICICI Securities Primary Dealership",
+      "ICICI Home Finance Company"
     ]
   },
   {
@@ -5292,11 +5294,11 @@
     "merge_flags": [],
     "members_sample": [
       "AT Railway Sub Systems",
-      "Yujin Machinery India",
-      "Yujin Machinery",
-      "Power One Micro Systems",
+      "Amber Enterprises India",
       "Ascent Circuits",
-      "Ever Electronics"
+      "PICL India",
+      "Sidwal refrigeration Industries",
+      "Il Jin Electronics"
     ]
   },
   {
@@ -5316,10 +5318,10 @@
     "members_sample": [
       "Billion Careers",
       "Quess Corp",
-      "Quesscorp Singapore Pte",
-      "Quess Corp NA LLC",
-      "MFXchange US, Inc",
-      "Stellarslog Technovation"
+      "Excelus Learning Solutions",
+      "Quess Corp Lanka ( )",
+      "Quess international services",
+      "Terrier Security Services (India)"
     ]
   },
   {
@@ -5344,10 +5346,10 @@
     "members_sample": [
       "N D Foundation",
       "Pricol",
-      "Saggittarius Investments",
-      "Pricol Travel",
       "Pricol Durapack",
-      "PPL Enterprises"
+      "Infusion Hospitality",
+      "Pricol Travel",
+      "Siruthuli"
     ]
   },
   {
@@ -5366,11 +5368,11 @@
     "merge_flags": [],
     "members_sample": [
       "BLS International FZE",
-      "Rahyab Gozar Arta, Iran",
+      "Visametric LLC Azerbaijan",
       "Visametric Vize Hiz. Ve Dan.\nDis Tic. A.S. (Turkey)",
-      "VisaMetric LLC Tajikistan",
-      "VisaMetric d.o.o. Bosnia",
-      "VisaMetric Dooel Macedonia"
+      "VisaMetric LLC Kazakhstan",
+      "VisaMetric LLC Kosovo",
+      "VisaMetric Albenia SHPK"
     ]
   },
   {
@@ -5394,11 +5396,11 @@
     "merge_flags": [],
     "members_sample": [
       "Birlasoft (UK) (Including Netherland Branch)",
-      "Birlasoft Solutions ME FZE (including Australia branch)",
+      "Birlasoft Solutions France",
       "Birlasoft",
       "Birlasoft Solutions Mexico, S.A. DE C.V",
-      "Birlasoft Inc",
-      "Birlasoft Solutions ME FZE (includes Australia branch)"
+      "Birlasoft (UK) (Including Netherlands Branch)",
+      "Birlasoft Sdn. Bhd"
     ]
   },
   {
@@ -5420,8 +5422,8 @@
       "Kalyan Al Sharq Jewellers Procurement WLL",
       "Kalyan Jewellers FZE",
       "Kalyan Jewellers Procurement LLC",
-      "Kalyan Jewellers LLC, Oman",
-      "Kalyan Jewellers Procurement SPC, Oman"
+      "Kalyan Jewellers SPC- Oman",
+      "Kalyan Jewellers LLC, UAE"
     ]
   },
   {
@@ -5446,9 +5448,9 @@
     "members_sample": [
       "Aepona Group",
       "Persistent Systems",
-      "Persistent Systems Poland Sp. z o.o",
-      "MediaAgility Inc",
-      "Persistent Systems Lanka ( )",
+      "Persistent Systems Switzerland AG",
+      "Persistent Systems Australia Pty",
+      "Persistent Systems S.R.L.- Romania",
       "Persistent Systems Israel"
     ]
   },
@@ -5477,7 +5479,7 @@
       "Oil and Natural Gas Corporation (ONGC)",
       "Mangalore SEZ",
       "ONGC Campos",
-      "ONGC Petro additions"
+      "Petronet MHB"
     ]
   },
   {
@@ -5492,11 +5494,11 @@
     ],
     "sectors": [
       [
-        "Diagnostics",
+        "Hospitals",
         1
       ],
       [
-        "Hospitals",
+        "Diagnostics",
         1
       ]
     ],
@@ -5505,11 +5507,11 @@
     "merge_flags": [],
     "members_sample": [
       "Acibadem Teknoloj A.S",
-      "Fortis Hospotel",
-      "Hiranandani healthcare",
-      "Centre for Digestive and Kidney Diseases (India)",
-      "Agilus Diagnostics",
-      "Bharat Certis Agriscience"
+      "International Hospital",
+      "Fortis Hospitals",
+      "Fortis Cauvery",
+      "Escorts Heart Institute and Research Centre",
+      "Fortis Health management"
     ]
   },
   {
@@ -5534,10 +5536,10 @@
     "members_sample": [
       "STS Jewels Inc",
       "Vaibhav Global",
-      "STS Global Supply",
+      "VGL Retail Ventures",
       "STS (Guangzhou) Trading",
-      "Shop LC Global Inc",
-      "STS Global , Thailand"
+      "STS Global Supply",
+      "Shop LC GMBH"
     ]
   },
   {
@@ -5578,9 +5580,9 @@
       "Afcons Gunanusa Joint Venture",
       "Afcons Infrastructure",
       "Afcons SMC Joint Venture, Tanzania",
-      "Strabag-AG Afcons Joint Venture",
-      "Afcons - Vijeta - PES Joint Venture",
-      "Afcons-Hindustan Joint Venture"
+      "Afcons-Hindustan Joint Venture",
+      "Afcons \u2013 Sibmost \u2013 Joint Venture",
+      "Transtonnelstroy-Afcons Joint Venture"
     ]
   },
   {
@@ -5602,7 +5604,7 @@
       "Maxcure Nutravedics",
       "Qualymed Pharma",
       "Akums Healhcare",
-      "Nicholas Healthcare",
+      "Unosource Pharma",
       "Akumentis Healtcare"
     ]
   },
@@ -5623,10 +5625,10 @@
     "members_sample": [
       "Britannia Employees Medical Welfare Association",
       "Gilt Edge Finance and Investments",
-      "Vasana Agrex and Herbs",
-      "Manna Foods",
-      "International Bakery Products",
-      "J B Mangharam Foods"
+      "Britannia Employees General Welfare Association",
+      "Flora Investments Company",
+      "Ganges Vally Foods",
+      "Britannia Employees Educational Welfare Association"
     ]
   },
   {
@@ -5649,7 +5651,7 @@
       "Suketu R Shah",
       "Man Aaradhya Infraconstruction LLP",
       "Viral Jitendra Bhadra",
-      "Tapas Rajendra Chaturvedi"
+      "Rajendra Rameshchandra Chaturvedi"
     ]
   },
   {
@@ -5669,10 +5671,10 @@
     "members_sample": [
       "Evey Trans",
       "OLECTR GREENTECH",
-      "Evey Trans (THA)",
+      "Evey Trans (MSR)",
+      "Evey Trans (IDR)",
       "Evey Trans (MPS)",
-      "MEIL Foundation",
-      "Evey Trans (PDY)"
+      "Evey Trans (UKS)"
     ]
   },
   {
@@ -5692,9 +5694,9 @@
     "members_sample": [
       "OOO RUTGERS Severtar",
       "Rain commodities FZCO",
-      "Rain Carbon GmbH",
       "Rain Holdings",
       "Rain CII Carbon (Vizag)",
+      "Rain Carbon Shangai",
       "Rain Cements"
     ]
   },
@@ -5720,10 +5722,10 @@
     "members_sample": [
       "Nestle Business Services India",
       "Nestle India",
-      "Soci\u00e9t\u00e9 des Produits Nestl\u00e9 S.A",
-      "Nestl\u00e9 R & D Center (Pte)",
       "Nestle Nespresso S.A",
-      "Others"
+      "Nestl\u00e9 R & D Center (Pte)",
+      "Nestl\u00e9 R&D Centre India",
+      "Maggi Enterprises"
     ]
   },
   {
@@ -5742,11 +5744,11 @@
     ],
     "sectors": [
       [
-        "Financial_Services",
+        "Housing_Finance",
         1
       ],
       [
-        "Housing_Finance",
+        "Financial_Services",
         1
       ]
     ],
@@ -5755,11 +5757,11 @@
     "merge_flags": [],
     "members_sample": [
       "Canara Bank Securities",
-      "Canara HSBC Life Insurance Company",
-      "Andhra Pragati Grameen Bank",
+      "Canbank Computer Services",
       "Karnataka Vikas Grameena Bank",
+      "Canbank Factors",
       "Kerela Gramin Bank",
-      "Karnataka Grameena Bank"
+      "Andhra Pragati Grameen Bank"
     ]
   },
   {
@@ -5784,10 +5786,10 @@
     "members_sample": [
       "Chongqing Carelife Pharmaceutical Co",
       "Gland Pharma",
-      "Fosun Pharma SAS",
-      "Suzhou Erye Pharmaceutical Co",
-      "Hunan Dongting Pharmaceutical Co",
-      "Tridem Pharma SAS"
+      "Shanghai Henlius Biotech Inc",
+      "Tridem Pharma Tanzania",
+      "Tridem Pharma SAS",
+      "Shanghai Fosun Pharmaceutical Industrial Development Co"
     ]
   },
   {
@@ -5827,10 +5829,10 @@
     "members_sample": [
       "Ashoka Aakshya JV",
       "Ashoka Buildcon",
-      "Ashoka Premises",
-      "Ashoka Aakshya Infraways",
+      "Ashoka Builders (Nasik)",
       "Ashoka Nirmiti",
-      "ABL-GEL-LNA JV MCGM"
+      "Ashoka Universal Academy",
+      "Ashoka Aakshya Joint Venture"
     ]
   },
   {
@@ -5849,11 +5851,11 @@
     "merge_flags": [],
     "members_sample": [
       "Bharat Forge CDP GmbH",
+      "Bharat Forge Aluminiumtechnik GmbH",
+      "Bharat Forge Daun GmbH",
       "Bharat Forge International",
-      "Refu Drive GmbH",
       "Bharat Forge Global Holding GmbH",
-      "Bharat Forge America Inc",
-      "Bharat Forge Aluminiumtechnik GmbH"
+      "Refu Drive GmbH"
     ]
   },
   {
@@ -5872,11 +5874,11 @@
     "merge_flags": [],
     "members_sample": [
       "EPL Brasil A",
-      "EPL Americas LLC",
-      "EPL Packaging (Guangzhou)",
-      "EPL Propack Philippines, INC",
-      "EPL Packaging (Jiangsu)",
-      "EPL MISR for Advanced Packaging S.A.E"
+      "EPL Propack De Mexico S.A. De C.V",
+      "EPL Poland SP. z.o.o",
+      "Lamitube Technology , Mauritius",
+      "EPL Propack UK",
+      "EPL Americas LLC"
     ]
   },
   {
@@ -5900,11 +5902,11 @@
     "merge_flags": [],
     "members_sample": [
       "Alexis Multi-Speciality Hospital",
+      "Hometrail Buildtech",
       "Jaypee Healthcare",
       "Muthoot Hospital",
       "Max Healthcare FZ-LLC",
-      "Hometrail Buildtech",
-      "Dr. Balabhai Nanavati Hospital"
+      "Crosslay Remedies"
     ]
   },
   {
@@ -5932,7 +5934,7 @@
       "Taghleef Latin America S.A",
       "Polyplex Europe Polyester Film Sannayi Ve Ticaret Anonim Siriketi",
       "Taghleef Industries S.L",
-      "Polyplex Paketleme Cozumleri Sannayi Ve Ticaret Anonim Siriketi"
+      "Polyplex Thailand Public Co"
     ]
   },
   {
@@ -5951,11 +5953,11 @@
     "merge_flags": [],
     "members_sample": [
       "Brunton Wire Ropes FZCo",
-      "Usha Martin Europe B.V",
+      "Usha Martin UK",
       "Usha Siam Specialty Wire Rope Company",
-      "Usha Martin Americas Inc",
-      "Usha Siam Steel Industries Public Company",
-      "Usha Martin Australia Pty"
+      "Brunton Wire Ropes Industrial Company",
+      "Usha Martin Australia Pty",
+      "Usha Martin Vietnam Company"
     ]
   },
   {
@@ -5980,10 +5982,10 @@
     "members_sample": [
       "Ecolife Mobility Vehicles",
       "JBM Auto",
-      "MH Ecolife Emobility",
-      "Ecolife Mobility Odisa",
       "TL Ecolife Mobility",
-      "JBM Ecolife Mobility"
+      "JBM Ecolife Mobility",
+      "JBM EV Ventures",
+      "Ecolife Mobility Odisha"
     ]
   },
   {
@@ -6012,10 +6014,10 @@
     "members_sample": [
       "Diageo plc",
       "United Spirits",
-      "Diageo Great Britain",
-      "Diageo Mexico Comercializadora SA de CV",
       "UDV Kenya",
-      "Diageo Brands BV"
+      "Diageo North America Inc",
+      "Diageo Business Service India",
+      "Royal Challengers Sports"
     ]
   },
   {
@@ -6039,11 +6041,11 @@
     "merge_flags": [],
     "members_sample": [
       "Hyacinth Hotels",
-      "Iora Hotels",
-      "Inovoa Hotels and Resorts",
+      "Berggruen Hotels",
       "Celsia Hotels",
-      "Totally Foxed Solutions",
-      "Sukhsagar Complexes"
+      "Inovoa Hotels and Resorts",
+      "Iora Hotels",
+      "Totally Foxed Solutions"
     ]
   },
   {
@@ -6069,11 +6071,11 @@
     "merge_flags": [],
     "members_sample": [
       "Ennore Coal Terminal",
-      "Ennore Bulk Terminal",
+      "JSW Infrastructure",
       "South West Port",
-      "JSW Dharamtar Port",
-      "PNP Maritime Services",
-      "JSW Keni Port"
+      "JSW Jaigarh Port",
+      "Paradip East Quay Coal Terminal",
+      "JSW Dharamtar Port"
     ]
   },
   {
@@ -6098,38 +6100,10 @@
     "members_sample": [
       "Atvantic Finechem",
       "Epigral",
-      "MEGHMANI INDUSTRIES",
+      "Meghmani Organics",
       "ARJAN OWNERS LLP",
       "Kilburn Chemicals",
       "MEGHMANI NOVOTECH"
-    ]
-  },
-  {
-    "size": 13,
-    "internal_edges": 18,
-    "density": 0.2308,
-    "top_refs": [
-      [
-        "vigil:rpt:ERIS",
-        18
-      ]
-    ],
-    "sectors": [
-      [
-        "Healthcare",
-        1
-      ]
-    ],
-    "family_members": [],
-    "family_hit_count": 0,
-    "merge_flags": [],
-    "members_sample": [
-      "ERIS OAKNET HEALTHCARE",
-      "Eris Lifesciences",
-      "APRICA HEALTHCARE",
-      "ERIS M.J. BIOPHARM",
-      "ERIS THERAPEUTICS",
-      "ERIS HEALTHCARE"
     ]
   },
   {
@@ -6154,10 +6128,10 @@
     "members_sample": [
       "Kalyani Investment Company",
       "Kalyani Steels",
-      "Kalyani Stratagic Management Services",
-      "Synise Technologies",
-      "Bharat Forge",
-      "KALYANI TECHNOFORGE"
+      "KALYANI TECHNOFORGE",
+      "Akutai Kalyani Charitable Trust",
+      "SAARLOHA ADVANCED MATERIALS",
+      "KALYANI TRANSMISSION TECHNOLOGIES"
     ]
   },
   {
@@ -6176,11 +6150,11 @@
     "merge_flags": [],
     "members_sample": [
       "Anant Raj Cons. & Development",
-      "Pasupati Aluminium",
-      "Romano Inftrastructure",
       "Echo Properties",
       "Empire Promoters",
-      "Century Promotes"
+      "Century Promotes",
+      "Romano Inftrastructure",
+      "Pasupati Aluminium"
     ]
   },
   {
@@ -6202,8 +6176,8 @@
       "Strategic Brands Holding Company , Dubai",
       "Strategic Foods Uganda , Uganda",
       "Britannia and Associates (Dubai) Company , Dubai",
-      "Catalyst Britania Brands , Mauritius",
-      "Strategic Food International Co. LLC, Dubai"
+      "Strategic Brands Holdings Co",
+      "Catalyst Britania Brands"
     ]
   },
   {
@@ -6225,7 +6199,7 @@
       "CUMI America Inc",
       "Sterling Abrasives",
       "NET ACCESS INDIA",
-      "Murgappa Morgan Thermal ceramics",
+      "Ciria India",
       "Foskor Zirconia (pty)"
     ]
   },
@@ -6246,10 +6220,10 @@
     "members_sample": [
       "IRB PS Highway",
       "Mhaiskar Infrastructure",
-      "IRB Goa Tollway",
       "Aryan Hospitality",
+      "GE1 Expressway",
       "IRB Sindhudurg Airport",
-      "Aryan Infrastructure Investments"
+      "IRB Ahmedabad Vadodara Super Express Tollway"
     ]
   },
   {
@@ -6268,11 +6242,11 @@
     "merge_flags": [],
     "members_sample": [
       "HOLIDAY CLUB CANARIAS INVESTMENTS S.L.U",
-      "HOLIDAY CLUB CANARIAS SALES AND MARKETING S.L.U",
-      "HOLIDAY CLUB SWEDEN AB ARE",
-      "OWNERSHIP SERVICES SWEDEN AB",
+      "HOLIDAY CLUB CANARIAS VACATION CLUB SLU",
       "HOLIDAY CLUB RESORTS OY",
-      "COVINGTON S.A.R.L"
+      "KIINTEIST\u00d6 OY RAUHAN LIIKEKIINTEIST\u00d6T 1",
+      "COVINGTON S.A.R.L",
+      "HOLIDAY CLUB SWEDEN AB ARE"
     ]
   },
   {
@@ -6296,10 +6270,10 @@
     "merge_flags": [],
     "members_sample": [
       "Icall Support Services",
-      "PB Wheels (Erstwhile, Accurex Marketing and Consulting )",
       "PB Fintech FZ LLC (UAE)",
       "Policybazaar Middle East Insurance Brokers LLC (Erstwhile, Genesis Insurance Brokers LLC)",
       "PB Fintech",
+      "PB Wheels (Erstwhile, Accurex Marketing and Consulting )",
       "Policybazaar Insurance Brokers"
     ]
   },
@@ -6319,10 +6293,10 @@
     "merge_flags": [],
     "members_sample": [
       "Gurugram Commercity",
-      "Signatureglobal Developers",
+      "Signature Infrabuild",
       "Indeed fincap",
-      "Rose Building Solutions",
       "Forever Buildtech",
+      "Sternal Buildcon",
       "Maa Vaishno Net-Tech"
     ]
   },
@@ -6342,11 +6316,11 @@
     "merge_flags": [],
     "members_sample": [
       "Karix Digital Labs FZ LLC",
-      "Karix Mobile",
-      "Tanla Foundation",
+      "Tanla Digital Labs",
+      "Tanla Digital Labs FZ LLC",
       "Tanla Digital India",
-      "ValueFirst Digital Media",
-      "Unimobile messaging Solutions LLP"
+      "Tanla Foundation",
+      "ValueFirst Digital Media"
     ]
   },
   {
@@ -6366,10 +6340,10 @@
     "members_sample": [
       "Nuvama (DIFC) )",
       "Nuvama Asset Management",
-      "Nuvama Wealth Finance",
-      "PAG Invesment Advisors Pte",
-      "Nuvama India Access LVF",
-      "Nuvama (DIFC) (Formerly known as Nuvama Wealth Management (DIFC) )"
+      "Nuvama Wealth Management (DIFC)",
+      "Nuvama (DIFC) (Formerly known as Nuvama Wealth Management (DIFC) )",
+      "Nuvama Wealth And Investment",
+      "Nuvama And Cushman & Wakefield Management"
     ]
   },
   {
@@ -6395,8 +6369,8 @@
       "HCG NCHRI Oncology LLP",
       "HCG Manavata Oncology LLP",
       "HCG Oncology Hospitals LLP (formerly, Apex HCG Oncology Hospitals LLP)",
-      "Healthcare Global Enterprises",
-      "HCG Oncology LLP",
+      "HCG Medi-surge Hospitals",
+      "Malnad Hospital & Institute of Oncology",
       "Suchirayu Health Care Solutions"
     ]
   },
@@ -6422,10 +6396,10 @@
     "members_sample": [
       "Threpsi Solutions",
       "Thyrocare Technologies",
-      "Pulse Hitech Health Services (Ghatkopar) LLP",
-      "Nueclear Healthcare",
-      "Avighna Medicare",
-      "Aycon Graph Connect"
+      "Vardhaman Health Specialities",
+      "Aycon Graph Connect",
+      "Ayro Retail Solutions",
+      "Pulse Hitech Health Services (Ghatkopar) LLP"
     ]
   },
   {
@@ -6453,7 +6427,7 @@
       "SRF Global BV",
       "SRF Europe Kft",
       "SRF Industries (Thailand)",
-      "SRF Industex Belting (Pty)"
+      "SRF Flexipak (South Africa) (Pty)"
     ]
   },
   {
@@ -6482,10 +6456,10 @@
     "members_sample": [
       "LLOYDS LUXURIES",
       "Lloyds Engineering Works",
-      "M/s Lloyds Infinited Foundation",
       "Trofi Chain Factory",
       "M/s. Lloyds Infrastructure & Construction",
-      "M/s. Aeon Trading LLP"
+      "M/s. Lloyds Infinite Foundation",
+      "M/s. Lloyds Luxuries"
     ]
   },
   {
@@ -6510,10 +6484,38 @@
     "members_sample": [
       "Mycorrhizal Applications, LLC",
       "Sumitomo Chemical India",
+      "Valent BioSciences LLC",
       "Sumitomo Chemical Agro Europe S.A.S",
       "Sumitomo Chemical Vietnam Co",
-      "Sumika Agrotech Co",
-      "Sumitomo Chemical Asia Pte"
+      "Sumitomo Chemical Philippines, INC"
+    ]
+  },
+  {
+    "size": 12,
+    "internal_edges": 17,
+    "density": 0.2576,
+    "top_refs": [
+      [
+        "vigil:rpt:ERIS",
+        17
+      ]
+    ],
+    "sectors": [
+      [
+        "Healthcare",
+        1
+      ]
+    ],
+    "family_members": [],
+    "family_hit_count": 0,
+    "merge_flags": [],
+    "members_sample": [
+      "ERIS OAKNET HEALTHCARE",
+      "Eris Lifesciences",
+      "APRICA HEALTHCARE",
+      "ERIS OAKNET HELATHCATE",
+      "ERIS THERAPEUTICS",
+      "ERIS HEALTHCARE"
     ]
   },
   {
@@ -6537,11 +6539,11 @@
     "merge_flags": [],
     "members_sample": [
       "Hexaware Technologies",
-      "Hexaware Technologies GmbH",
-      "Hexaware Technologies, Mexico S. De. R.L. De. C.V",
-      "Hexaware Technologies Colombia S.A.S",
-      "Softcrylic LLC",
-      "Hexaware Technologies Inc"
+      "Hexaware Technologies UK",
+      "Mobiquity Softech",
+      "Hexaware Technologies Inc",
+      "Tech SMC Square India",
+      "SMC Squared LLC"
     ]
   },
   {
@@ -6565,11 +6567,11 @@
     "merge_flags": [],
     "members_sample": [
       "Jindal Saw Gulf L.L.C",
+      "Jindal Saw Middle East FZE",
       "Jindal Saw Holding FZE",
-      "S.V. Trading",
-      "JINDAL SAW USA, LLC",
-      "Ralael holdings",
-      "Jindal Saw"
+      "World Transload & Logistics LLC",
+      "Drill Pipe International LLC",
+      "Tube Technologies INC"
     ]
   },
   {
@@ -6589,8 +6591,8 @@
     "members_sample": [
       "Eastern Solid Fuels (Pty)",
       "Jindal Africa investment Pty",
+      "Jindal Mining Namibia (pty)",
       "Jspl Mozambique Minerais Lda",
-      "Jindal Investmentos SA",
       "Vulcan Mozambique SA",
       "Jindal Steel Chhatisgarh"
     ]
@@ -6611,11 +6613,11 @@
     "merge_flags": [],
     "members_sample": [
       "Comenergia Automotive Technologies Mexicana, S.de R.L.de C.V",
-      "Comestel Automotive Technologies Mexicana",
-      "Comestel Automotive Technologies Mexicana, S.de R.L.de C.V",
-      "Comstar Automotive Technologies Services",
+      "Comestel Automotive Technologies Mexicana , HK",
+      "Comstar Automotive Technology Services",
       "Comstar Automotive USA LLC",
-      "Comstar Automotive Hongkong"
+      "Comstar Automotive Hongkong",
+      "Comstar Automotive Hangzhou Co"
     ]
   },
   {
@@ -6634,11 +6636,11 @@
     "merge_flags": [],
     "members_sample": [
       "DUET INDIA HOTELS (AHMEDABAD)",
-      "SAMHI Hotels (Ahmedabad)",
-      "Innmar Tourism and Hotels",
+      "Caspia Hotels",
       "DUET INDIA HOTELS (CHENNAI)",
       "DUET India Hotels (Navi Mumbai)",
-      "Argon Hotels"
+      "Duet India Hotels (Jaipur)",
+      "Duet India Hotels (Chennai OMR)"
     ]
   },
   {
@@ -6666,7 +6668,7 @@
       "Chongqing Varroc TYC Auto Lamps Co, China",
       "Varroc Poland s.p.z.oo",
       "Varroc Vietnam Co",
-      "Varroc Romania S.A"
+      "Varroc Japan Co"
     ]
   },
   {
@@ -6692,9 +6694,9 @@
       "AstraZeneca FZ LLC, Dubai",
       "AstraZeneca Pharma India",
       "AstraZeneca Pty , Australia",
+      "AstraZeneca Pharmaceuticals (Phils) Inc, Philippines",
       "AstraZeneca Singapore Pte , Singapore",
-      "AstraZeneca Pharmaceuticals LP US",
-      "AstraZeneca Pharmaceuticals , Kenya"
+      "P.T. AstraZeneca Indonesia"
     ]
   },
   {
@@ -6718,11 +6720,11 @@
     "merge_flags": [],
     "members_sample": [
       "Dharamshila Cancer Foundation and Research Centre",
-      "Samyat Healthcare (SHPL)",
+      "Narayana Hrudayalaya",
+      "Meridian Medical Research & Hospitals",
+      "Narayana Health Insurance",
       "Narayana Hrudayalaya Surgical Hospital",
-      "Narayana Hrudayalaya Foundation",
-      "Narayana Vaishno Devi Specialty Hospitals (NVDSHPL)",
-      "Narayana Health Insurance"
+      "Narayana Hrudayalaya Foundation"
     ]
   },
   {
@@ -6746,39 +6748,11 @@
     "merge_flags": [],
     "members_sample": [
       "Anaven LLP",
-      "Atul",
-      "Amal",
-      "Aaranyak Urmi",
+      "Osia Infrastructure",
+      "Rudolf Atul chemicals",
       "Atul Infotech",
-      "Rudolf Atul chemicals"
-    ]
-  },
-  {
-    "size": 11,
-    "internal_edges": 10,
-    "density": 0.1818,
-    "top_refs": [
-      [
-        "vigil:rpt:ISGEC",
-        10
-      ]
-    ],
-    "sectors": [
-      [
-        "Infrastructure",
-        1
-      ]
-    ],
-    "family_members": [],
-    "family_hit_count": 0,
-    "merge_flags": [],
-    "members_sample": [
-      "Blue Water Enterprises",
-      "ISGEC Heavy Engineering",
-      "Yamuna Syndicate",
-      "N.A.Cold Storages",
-      "Isgec SFW Boilers",
-      "Isgec Redecam Enviro Solutions"
+      "Amal",
+      "Aaranyak Urmi"
     ]
   },
   {
@@ -6806,7 +6780,7 @@
       "Blue Star Engineering & Electronics",
       "Blue Star Climatech",
       "Blue Star Innovation Japan LLC",
-      "Blue Star Europe B.V"
+      "Blue Star North America Inc"
     ]
   },
   {
@@ -6826,10 +6800,10 @@
     "members_sample": [
       "Optival Health Solutions",
       "Kalyani Meditimes",
+      "Nova Sud Pharmaceuticals",
       "MHS Pharmaceuticals",
-      "Sidson Pharma Distributors",
-      "Sai Sridhar Pharma",
-      "Medplus Insurance Brokers"
+      "Medplus Insurance Brokers",
+      "Sai Sridhar Pharma"
     ]
   },
   {
@@ -6848,11 +6822,11 @@
     "merge_flags": [],
     "members_sample": [
       "AE Rotor Holding B.V",
-      "Suzlon Wind Energy Uruguay SA",
+      "Suzlon Wind Energy South-Africa (PTY)",
       "Suzlon Wind Energy Portugal Energia Elocia Unipessoal Lda",
+      "Suzlon Wind Energy Romania SRL",
       "Suzlon Energy Australia Pty",
-      "Suzlon Wind Energy Espana, S.L",
-      "Suzlon Wind Enerji Sanayi Ve Ticaret Sirketi"
+      "Suzlon Wind Energy Espana, S.L"
     ]
   },
   {
@@ -6872,10 +6846,10 @@
     "members_sample": [
       "Adani Global Pte",
       "Adani Green Energy PTE",
-      "Adani Green Energy SL",
-      "Phuoc Minh Renewables Pte ., Singapore",
-      "Phuoc Minh Wind Pte ., Singapore (Formerly known as Adani Renewable Pte )",
-      "Phuoc Minh Solar Pte ., Singapore Pte )"
+      "Phuoc Minh Wind Pte ., Singapore",
+      "Phuoc Minh Solar Pte ., Singapore Pte )",
+      "Phuoc Minh Renewables Pte ., Singapore (Formerly known as Adani Phuoc Minh Renewables Pte )",
+      "Adani Green Energy SL"
     ]
   },
   {
@@ -6894,11 +6868,11 @@
     "merge_flags": [],
     "members_sample": [
       "First Games Technology",
-      "Paytm Insurance Broking",
-      "Paytm Services",
+      "One 97 Communications",
+      "Paytm Payments Services",
       "Paytm Cloud Technologies",
-      "One 97 Communications India",
-      "Paytm Money"
+      "Mobiquest Mobile Technologies",
+      "Nearbuy India"
     ]
   },
   {
@@ -6922,11 +6896,39 @@
     "merge_flags": [],
     "members_sample": [
       "Religare Capital Markets",
-      "Religare Commodities",
-      "Religare Enterprises",
-      "Religare Housing Development Finance Corporation",
+      "Religare Finvest",
       "Care Health Insurance",
-      "MIC Insurance web Aggregator"
+      "Religare Digital Solutions",
+      "MIC Insurance web Aggregator",
+      "Religare Housing Development Finance Corporation"
+    ]
+  },
+  {
+    "size": 10,
+    "internal_edges": 9,
+    "density": 0.2,
+    "top_refs": [
+      [
+        "vigil:rpt:ISGEC",
+        9
+      ]
+    ],
+    "sectors": [
+      [
+        "Infrastructure",
+        1
+      ]
+    ],
+    "family_members": [],
+    "family_hit_count": 0,
+    "merge_flags": [],
+    "members_sample": [
+      "Blue Water Enterprises",
+      "ISGEC Heavy Engineering",
+      "N.A.Cold Storages",
+      "The Yamuna Syndicate",
+      "Saraswati Sugar Mills",
+      "Isgec Titan Metal Fabricators"
     ]
   },
   {
@@ -6950,11 +6952,11 @@
     "merge_flags": [],
     "members_sample": [
       "BLS E Services",
+      "BLS E-solutions",
       "BLS IT Services",
       "Bls International Services LLC, UAE",
-      "Citizenship Invest",
       "Consular Outsourcing Services, Kenya",
-      "Starfin India"
+      "Citizenship Invest"
     ]
   },
   {
@@ -6973,10 +6975,10 @@
     "merge_flags": [],
     "members_sample": [
       "Caplin One Labs",
+      "Caplin Point Far East , (Hong Kong)",
       "Caplin Steriles",
       "Caplin Point Laboratories Colombia SAS",
       "Caplin One Labs (Formerly Known as Caplin Onco )",
-      "Neoethicals CIA. A - Ecuador",
       "Nuevos Eticos Neo Ethicals S.A - Guatemala"
     ]
   },
@@ -6997,9 +6999,9 @@
     "members_sample": [
       "Blazeclan Americas Inc",
       "Blazeclan Technologies Inc",
-      "Blazeclan Technologies LLC",
       "Blazeclan Technologies Pty",
       "Blazeclan Technologies",
+      "Blazeclan Technologies LLC",
       "Blazeclan Technologies PTE"
     ]
   },
@@ -7020,9 +7022,9 @@
     "members_sample": [
       "Mithra Buildcon",
       "Sahrish Construction",
-      "Rammit Corporate Solutions",
-      "Sahrish Constructions",
       "Sunteck Realty (Refer Note 4)",
+      "Sunteck Real Estates",
+      "Sunteck Realty Holdings",
       "Sunteck lifespace"
     ]
   },
@@ -7042,11 +7044,11 @@
     "merge_flags": [],
     "members_sample": [
       "One97 Benin SA",
-      "One97 Communications Tanzania",
-      "One97 Ivory Coast SA",
-      "One97 Uganda",
+      "One97 Communications Rwanda",
       "One97 Communications FZ LLC",
-      "One97 Communications Bangladesh"
+      "One97 Communications Bangladesh",
+      "One97 Ivory Coast SA",
+      "One Nine Seven Communication Saudi Arabia for Communication & Information Technology"
     ]
   },
   {
@@ -7065,11 +7067,11 @@
     "merge_flags": [],
     "members_sample": [
       "Emul Tek",
-      "Solar Nigachem",
       "Solar Explochem Zambia Liamited",
-      "Solar Defence and aerospace",
-      "Emultek",
-      "Solar explochem Limted"
+      "Solar Nitro Ghana",
+      "Solar Explochem",
+      "Solar Nigachem",
+      "Solar Defence and aerospace"
     ]
   },
   {
@@ -7095,9 +7097,9 @@
       "Crystal HR and Security Solutions",
       "TSR Darashaw HR Services",
       "TeamLease Digital",
-      "TeamLease HRTech",
-      "TeamLease Regtech",
-      "TeamLease Skills University (\u2018TLSU\u2019)"
+      "Teamlease Foundation",
+      "TeamLease Edtech Foundation",
+      "TeamLease Regtech"
     ]
   },
   {
@@ -7129,11 +7131,11 @@
     "merge_flags": [],
     "members_sample": [
       "Zydus Healthcare",
+      "Zydus Wellness Products",
+      "Zydus MedTech",
+      "LM Manufacturing India",
       "Zydus Wellness",
-      "Zydus Lifesciences",
-      "Zydus Animal Health and Investments",
-      "Zydus Lifesciences Global FZE [UAE]",
-      "German Remedies Pharma"
+      "Zydus Lifesciences"
     ]
   },
   {
@@ -7158,10 +7160,10 @@
     "members_sample": [
       "Garware Environmental Services",
       "Garware Technical Fibres",
-      "Garware Technical Fibres Foundation",
       "Garware Technical Fibres UK",
-      "Garware Technical Fibres Chile SpA",
-      "Garware Technical Fibres AS"
+      "Garware Technical Textiles",
+      "Garware Technical Fibres USA Inc",
+      "Garware Technical Fibres Foundation"
     ]
   },
   {
@@ -7186,10 +7188,10 @@
     "members_sample": [
       "PREMIER ENERGIES STORAGE SOLUTIONS",
       "Premier Energies",
-      "Premier Energies Photovoltaic",
-      "Premier Photovoltaic Zaheerabad",
       "Premier Energies International",
-      "Premier Energies Global Environment"
+      "Premier Energies Photovoltaic",
+      "PREMIER-GREEN ALUMINIUM",
+      "Premier Photovoltaic Gajwel"
     ]
   },
   {
@@ -7217,11 +7219,11 @@
     "merge_flags": [],
     "members_sample": [
       "Aegis Gas (LPG)",
-      "Aegis Terminal (Pipavav)",
       "CRL Terminals",
-      "Sealord Containers",
-      "Konkan Storage Systems (Kochi)",
-      "Aegis Vopak Terminals"
+      "Aegis Vopak Terminals",
+      "Hindustan Aegis LPG",
+      "Aegis Group International Pte",
+      "Aegis Terminal (Pipavav)"
     ]
   },
   {
@@ -7259,10 +7261,10 @@
     "members_sample": [
       "Aditya Birla Digital Fashion",
       "Aditya Birla Lifestyle Brands",
-      "Goodview Fashion",
       "Jaypore E-Comm",
-      "House of Masaba Lifestyle",
-      "Indivinity Clothing Retail"
+      "Aditya Birla Fashion and Retail",
+      "Aditya Birla Garments",
+      "House of Masaba Lifestyle"
     ]
   },
   {
@@ -7282,10 +7284,10 @@
     "members_sample": [
       "Alok Infrastructure",
       "Alok International (Middle East) FZE",
-      "Alok International Inc",
       "Alok Industries International",
       "Triumphant Victory Holdings",
-      "Grabal Alok International"
+      "Grabal Alok International",
+      "Alok International Inc"
     ]
   },
   {
@@ -7304,11 +7306,11 @@
     "merge_flags": [],
     "members_sample": [
       "Vodafone Idea Business Services",
-      "Vodafone Idea Next-Gen Solutions",
+      "Vodafone Idea Technology Solutions",
       "Vodafone Idea Shared Services",
       "Vodafone Foundation",
-      "Vodafone Idea Manpower Services",
-      "Vodafone Idea Communication Systems"
+      "Vodafone Idea Communication Systems",
+      "Vodafone Idea Manpower Services"
     ]
   },
   {
@@ -7328,8 +7330,8 @@
     "members_sample": [
       "FineMS Electronics",
       "Optiemus Electronics",
-      "XO Ventures",
-      "GDN Enterprises",
+      "Optiemus Unmanned Systems",
+      "Optiemus Micro Electronics",
       "Troosol Enterprises",
       "Optiemus Vision Technology"
     ]
@@ -7356,9 +7358,9 @@
     "members_sample": [
       "Sagility (Jamaica)",
       "Sagility LLC",
-      "Sagility Technologies LLC",
       "Sagility (Colombia) SAS",
       "Sagility Provider Solutions LLC",
+      "Sagility Technologies LLC",
       "Sagility"
     ]
   },
@@ -7378,11 +7380,11 @@
     "merge_flags": [],
     "members_sample": [
       "Tega Holdings Pte",
+      "Tega Industries Chile SpA",
+      "Tega Do Brasil Servicos Technicos a",
       "Tega Investments South Africa Pty",
-      "Tega Industries Africa Proprietary",
-      "Tega Industries Canada Inc",
-      "Losugen Pty",
-      "Tega Industries Australia Pty"
+      "Tega Industries Inc",
+      "Tega Industries Canada Inc"
     ]
   },
   {
@@ -7401,11 +7403,11 @@
     "merge_flags": [],
     "members_sample": [
       "Al Nakhla Crusher, LLC, Fujairah, UAE",
+      "Star Super Cement Industry LLC",
+      "Star Cement Co LLC, RAK, UAE",
       "Star Cement Co LLC, Dubai, UAE",
       "Duqm Cement Project International LLC",
-      "UltraTech Cement Co W.L.L, Bahrain",
-      "UltraTech Cement Lanka",
-      "Star Cement Co LLC, RAK, UAE"
+      "UltraTech Cement Lanka"
     ]
   },
   {
@@ -7425,10 +7427,10 @@
     "members_sample": [
       "ONGC Nile Ganga B.V, Netherlands",
       "Oil & Natural Gas Corporation",
+      "ONGC VIDESH Rovuma (OVRL Subsidiary of OVL)",
       "OVL Overseas IFSC (OOIL)",
-      "OGL One",
       "ONGC NTPC Green (ONGPL JV of OGL)",
-      "ONGC Campos a, Brazil"
+      "ONGC Videsh Vankorneft Pte (Subsidiary of OVL)"
     ]
   },
   {
@@ -7453,9 +7455,9 @@
     "members_sample": [
       "Dream Digital Technology",
       "Ethos",
+      "VBL Innovations",
       "Mahen Distribution",
-      "Cognition Digital LLP",
-      "Pylania SA",
+      "Saboo Housing Projects LLP",
       "Saboo Ventures LLP"
     ]
   },
@@ -7480,11 +7482,11 @@
     "merge_flags": [],
     "members_sample": [
       "CAMS Insurance Repository Services",
-      "Think Analytics India",
+      "Computer Age Management Services",
       "CAMS Investor Services",
-      "Sterling Software",
-      "CAMS Payment Services",
-      "Computer Age Management Services"
+      "Fintuple Technologies",
+      "CAMS Financial Information Services",
+      "CAMS Payment Services"
     ]
   },
   {
@@ -7509,10 +7511,10 @@
     "members_sample": [
       "Anand Automotive",
       "Gabriel India",
-      "Anevolve Mando E Mobility",
-      "Anevolve",
+      "Anevolve Technologies",
       "Anand I Power",
-      "ANAND CY MYUTEC AUTOMOTIVE"
+      "Anevolve Mando E Mobility",
+      "Anevolve"
     ]
   },
   {
@@ -7537,10 +7539,10 @@
     "members_sample": [
       "JSW Steel Netherlands",
       "JSW Steel USA, Inc",
-      "JSW STEEL (NETHERLAND)",
       "Jsw Steel Usa Ohio Inc",
-      "Plank Holdings",
-      "Planck Holdings"
+      "Planck Holding, LLC",
+      "Planck Holdings",
+      "Acero Junction Holdings, Inc"
     ]
   },
   {
@@ -7560,10 +7562,10 @@
     "members_sample": [
       "Harrisons Shipping ( )",
       "Kansai Paints Lanka ( )",
+      "S-Lon Lanka ( )",
       "The Capital Maharaja Organisation",
       "International Cosmetics ( )",
-      "MBC Networks ( )",
-      "PE Plus ( )Lid"
+      "Jones Carriers ( )"
     ]
   },
   {
@@ -7587,10 +7589,10 @@
     "merge_flags": [],
     "members_sample": [
       "Ganesh Housing",
-      "Mahavir (Thaltej) Complex",
-      "Madhukamal Infrastructure",
+      "Maheshwari (Thaltej) Complex",
       "Madhukamal Real Estate Investment",
       "Gatil Properties",
+      "Vibhor Realty",
       "Unmesh Complex"
     ]
   },
@@ -7616,10 +7618,10 @@
     "members_sample": [
       "Berger Paints (Bangaladesh)",
       "Berger Paints India",
-      "Jenson & Nicholson (Asia)",
+      "Kanwar Properties",
       "Wang Investment And Finance",
       "Citland Commercial Credits",
-      "Bolix S.A"
+      "Jenson & Nicholson (Asia)"
     ]
   },
   {
@@ -7645,9 +7647,9 @@
       "Supr Infotech Solutions",
       "Swiggy Networks",
       "Swiggy",
-      "Surendranath Majety Hotel Minerva",
+      "Swiggy Sports",
       "Swiggy Instamart",
-      "Swiggy Sports"
+      "Surendranath Majety Hotel Minerva"
     ]
   },
   {
@@ -7672,10 +7674,10 @@
     "members_sample": [
       "Escorts Crop Solutions",
       "Escorts Kubota",
-      "Kubota Europe S.A.S",
-      "Kubota Northern Europe Distribution\nCenter B.V Netherlands",
+      "Invigorated Business Consulting",
       "Kubota Holdings Europe B.V",
-      "Invigorated Business Consulting"
+      "Kubota Northern Europe Distribution\nCenter B.V Netherlands",
+      "Kubota Europe S.A.S"
     ]
   },
   {
@@ -7719,7 +7721,7 @@
     "sectors": [
       [
         "Real_Estate",
-        1
+        2
       ]
     ],
     "family_members": [
@@ -7728,17 +7730,18 @@
       "JV Holding",
       "Mac Charles India",
       "OMR Investments LLP",
-      "Udhyaman Investments"
+      "Udhyaman Investments",
+      "WeWork India Management"
     ],
-    "family_hit_count": 6,
+    "family_hit_count": 7,
     "merge_flags": [],
     "members_sample": [
       "Embassy Developments",
-      "Embassy Office Park Management Services",
       "JV Holding",
       "Udhyaman Investments",
-      "We Work India Management",
-      "Mac Charles India"
+      "OMR Investments LLP",
+      "WeWork India Management",
+      "Embassy Office Park Management Services"
     ]
   },
   {
@@ -7762,11 +7765,11 @@
     "merge_flags": [],
     "members_sample": [
       "Allcargo Logistics",
-      "Gati Projects",
-      "Gati Ship",
-      "Zen Cargo Movers",
       "TransIndia Logistics Parks",
-      "Gati Import Export Trading"
+      "Gati Ship",
+      "Gati Projects",
+      "Zen Cargo Movers",
+      "Gati Logistics Parks"
     ]
   },
   {
@@ -7789,7 +7792,7 @@
       "Biocon SA",
       "Biocon Pharma Malta I",
       "Biocon Pharma UK",
-      "Biocon Pharma Ireland"
+      "Biocon Pharma Malta"
     ]
   },
   {
@@ -7809,10 +7812,10 @@
     "members_sample": [
       "V E C V Lanka ( )",
       "VE Commercial Vehicles",
-      "VE Connected Solutions formerly Aquila Mobility Solutions",
+      "VE Connected Solutions",
+      "Volvo Malaysia Sdn Bhd",
       "VECV South Africa Pty",
-      "PT VECV Automotive Indonesia",
-      "VE Connected Solutions"
+      "PT VECV Automotive Indonesia"
     ]
   },
   {
@@ -7831,11 +7834,11 @@
     "merge_flags": [],
     "members_sample": [
       "Caretta Minerals, LLC",
-      "Meadow Creek Minerals, LLC",
-      "Purest Energy, LLC",
+      "Lower Hutchinson Minerals, LLC",
+      "Planck Holdings, LLC",
       "Hutchinson Minerals, LLC",
-      "Periama Holdings, LLC",
-      "Planck Holdings, LLC"
+      "Purest Energy, LLC",
+      "Periama Holdings, LLC"
     ]
   },
   {
@@ -7859,10 +7862,10 @@
     "members_sample": [
       "GSI LUCCHINI",
       "JSW Steel Italy Piombino SpA",
-      "PIOMBINO LOGISTICS SPA",
-      "GSI Luchhini SpA",
+      "JSW Steel Italy S.r.l",
       "GSI Lucchini SpA",
-      "JSW Severfield structures"
+      "JSW Severfield structures",
+      "PIOMBINO LOGISTICS SPA"
     ]
   },
   {
@@ -7881,11 +7884,11 @@
     "merge_flags": [],
     "members_sample": [
       "Decision Point",
-      "Decision Point Analytics Inc., USA",
-      "LatentView Analytics UK",
       "Decision Point Latam SPA",
       "Decision Point LATAM, Mexico",
-      "LatentView Analytics Corporation"
+      "LatentView Analytics Corporation",
+      "LatentView Analytics Pte",
+      "LatentView Analytics UK"
     ]
   },
   {
@@ -7909,11 +7912,11 @@
     "merge_flags": [],
     "members_sample": [
       "Pfizer",
-      "Pfizer export B.V",
+      "Pfizer Products India , India",
       "Pfizer Service Company BVBA, Belgium",
-      "Pfizer Products India",
       "Pfizer Worldwide Services Company",
-      "Pfizer Products India , India"
+      "Pfizer Healthcare India",
+      "Pfizer export B.V"
     ]
   },
   {
@@ -7933,10 +7936,10 @@
     "members_sample": [
       "Comenergia Automotive Technologies Mexicana, S. DE R.L. DE C.V (Comenergia Mexico)",
       "Comestel Automotive Technologies Mexicana (Comestel HK)",
+      "Comestel Automotive Technologies Mexicana, S.de R.L.de C.V, MX (Comestel Mexico)",
       "Comstar Automotive Technologies Services (Comstar Services)",
       "Comstar Automotive USA LLC (Comstar USA)",
-      "Comstar Automotive Hongkong (Comstar HK)",
-      "Comstar Automotive Hangzhou Co., , China (Comstar China)"
+      "Comstar Automotive Hongkong (Comstar HK)"
     ]
   },
   {
@@ -7955,11 +7958,11 @@
     "merge_flags": [],
     "members_sample": [
       "Climate Technologies Pty",
-      "IMPCO S DE RL DE C V., Mexico",
-      "Climate Techinologies",
-      "Bonaire USA, LLC",
+      "Guangdong Symphony Keruilai Air Coolers Co",
+      "Symphony Climatizadores a",
       "Dongguan GSK Appliances Co",
-      "Symphony Climatizadores a"
+      "Climate Techinologies",
+      "IMPCO S DE RL DE C V., Mexico"
     ]
   },
   {
@@ -7981,7 +7984,7 @@
       "ZEE Entertainment Middle East FZ LLC",
       "Z5X Global FZ LLC",
       "Asia Today",
-      "Zee Multimedia Worldwide (Mauritius)",
+      "Zee Studios",
       "ATL Media"
     ]
   },
@@ -8002,10 +8005,10 @@
     "members_sample": [
       "LLOYDS GLOBAL RESOURCES FZCO",
       "Lloyds Metals and Energy",
-      "Thriveni Earthmovers And Infra",
-      "CloudCruze Aviation Leasing Services IFSC",
       "Lloyds Infinite Foundation",
-      "Thriveni Earthmovers And Infra (Teipl)"
+      "Thriveni Earthmovers And Infra (Teipl)",
+      "THRIVENI EARTHMOVERS AND INFRA (TEIPL) (PNG)",
+      "Thriveni Earthmovers And Infra"
     ]
   },
   {
@@ -8024,10 +8027,10 @@
     "merge_flags": [],
     "members_sample": [
       "CP Pharmaceuticals",
-      "Wockhardt UK Holdings (Consolidated)",
-      "Wockhardt UK Holdings",
       "Pinewood Laboratories",
       "Wockhardt UK",
+      "Wockhardt UK Holdings",
+      "Pinewood Healthcare",
       "Wockahrdt UK"
     ]
   },
@@ -8053,8 +8056,8 @@
     "members_sample": [
       "Bhavarlal And Kantabai Jain Multipurpose Foundation",
       "Jain Irrigation Systems",
-      "Advance Received against Supply",
       "Ex-Cel Plastics",
+      "Advance Received against Supply",
       "Jain Farm Fresh Foods",
       "Jain (Americas) Inc-Usa"
     ]
@@ -8083,8 +8086,8 @@
       "Britannia Industries",
       "Dowbiggin Enterprises Pte , Singapore",
       "Nacupa Enterprises Pte , Singapore",
-      "Spargo Enterprises Pte , Singapore",
-      "Valletort Enterprises Pte , Singapore"
+      "Valletort Enterprises Pte , Singapore",
+      "Spargo Enterprises Pte , Singapore"
     ]
   },
   {
@@ -8109,10 +8112,10 @@
     "members_sample": [
       "ALVL Foundation",
       "Dr. Lal PathLabs",
+      "Dr. Lal Pathlabs Employee Welfare Trust",
       "Lal Pathlabs Foundation",
       "Paliwal Diagnostics",
-      "Centrapath Labs",
-      "Dr. Lal Pathlabs Employee Welfare Trust"
+      "Centrapath Labs"
     ]
   },
   {
@@ -8137,9 +8140,9 @@
     "members_sample": [
       "GMDC Gramya Vikas Trust",
       "Gujarat Mineral Development",
-      "Gujarat Mineral Research & Industrial Counsultancy Society",
       "GMDC Science & Research Center",
       "GMDC Science & Research Centre",
+      "Gujarat Mineral Research & Industrial Counsultancy Society",
       "Gujarat Mineral Research & Industrial Consultancy Society"
     ]
   },
@@ -8165,10 +8168,10 @@
     "members_sample": [
       "Kansai Helios - France",
       "Kansai Nerolac Paints",
-      "Kansai Paint Philippines Inc",
       "Kansai Paint Co. , Japan",
-      "Kansai Helios RUS",
-      "PT Kansai Prakarsa Coatings"
+      "PT Kansai Prakarsa Coatings",
+      "Kansai Paint Philippines Inc",
+      "Kansai Helios RUS"
     ]
   },
   {
@@ -8196,11 +8199,11 @@
     "merge_flags": [],
     "members_sample": [
       "GSPC Pipavav Power Company",
-      "Gujarat State Petronet",
+      "GSPL India Gasnet",
+      "HPCL Rajasthan Refinery",
       "Gujarat Gas",
       "GSPL India Transco",
-      "GSPL India Gasnet",
-      "HPCL Rajasthan Refinery"
+      "Gujarat State Petronet"
     ]
   },
   {
@@ -8219,11 +8222,11 @@
     "merge_flags": [],
     "members_sample": [
       "AIS Adhesives",
-      "AIS Distribution Services",
-      "GX Glass Sales & Services Ltimited",
       "Shield Autoglass",
       "AIS Consumer Glass Solutions",
-      "AIS GLASS SOLUTIONS"
+      "AIS GLASS SOLUTIONS",
+      "AIS Distribution Services",
+      "GX Glass Sales & Services Ltimited"
     ]
   },
   {
@@ -8242,11 +8245,11 @@
     "merge_flags": [],
     "members_sample": [
       "Axis Asset Management Company",
-      "Axis Securities",
-      "Axis Capital",
-      "AXIS FINANCE",
       "Axis Trustee Services",
-      "Axis Mutual Fund Trustee"
+      "AXIS FINANCE",
+      "Axis Mutual Fund Trustee",
+      "Axis Securities",
+      "Axis Capital"
     ]
   },
   {
@@ -8275,10 +8278,10 @@
     "members_sample": [
       "Cholamandalam Investment and Finance Company",
       "Cholamandalam MS General Insurance Company",
+      "Cholamandalam Securities",
       "Cholamandalam Leasing",
-      "Cholamandalam Home Finance",
       "Cholamandalam Ms Risk Services",
-      "Cholamandalam Securities"
+      "Cholamandalam Home Finance"
     ]
   },
   {
@@ -8297,11 +8300,11 @@
     "merge_flags": [],
     "members_sample": [
       "Avenues Infinite",
-      "Nueromind Technologies",
-      "Rediff.com India",
       "Infibeam Projects Management",
+      "Infibeam Logistics",
+      "Rediff.com India",
       "Infibeam Digital Entertainment",
-      "Infibeam Logistics"
+      "Nueromind Technologies"
     ]
   },
   {
@@ -8320,11 +8323,11 @@
     "merge_flags": [],
     "members_sample": [
       "Bill Forge De Mexico SA de CV",
+      "Maquinados de Precisi\u00f3n M\u00e9xico",
       "GAT Mexico",
-      "Pintura, Estampado y Montaje, S.A. de C.V",
-      "CIE GOIAN",
       "CIE Automotive de Mexico, SAPI de C.V",
-      "Maquinados de Precisi\u00f3n M\u00e9xico"
+      "Pintura, Estampado y Montaje, S.A. de C.V",
+      "CIE GOIAN"
     ]
   },
   {
@@ -8348,11 +8351,11 @@
     "merge_flags": [],
     "members_sample": [
       "Excel Controlinkage",
+      "MLR Auto",
+      "Bestway Agencies",
       "Pygmalion Foundation",
       "Greaves Cotton",
-      "Premium Transmission",
-      "MLR Auto",
-      "Bestway Agencies"
+      "Premium Transmission"
     ]
   },
   {
@@ -8372,10 +8375,10 @@
     "members_sample": [
       "IOC Global Capital Management IFSC",
       "IndianOil (Mauritius)",
-      "IOC Middle East FZE",
-      "Lanka IOC PLC",
       "IOCL (USA) INC",
-      "IOCL Singapore Pte"
+      "IOCL Singapore Pte",
+      "IOC Middle East FZE",
+      "Lanka IOC PLC"
     ]
   },
   {
@@ -8394,11 +8397,11 @@
     "merge_flags": [],
     "members_sample": [
       "Horizon Packs",
+      "Securipax Packaging Limitd",
       "The Sirpur Paper Mills",
-      "JKPL Packaging Products",
-      "Securipax Packaging",
       "JKPL Utility Packaging Solutions",
-      "Securipax Packaging Limitd"
+      "Securipax Packaging",
+      "JKPL Packaging Products"
     ]
   },
   {
@@ -8422,11 +8425,11 @@
     "merge_flags": [],
     "members_sample": [
       "Maharshtra Seamless",
-      "Jindal Drilling & Industries",
-      "RAIGAD PLASTIC",
+      "Sigma Infrasture",
       "SIGMA INFRASTRUCTURE",
+      "RAIGAD PLASTIC",
       "Jindal Pipes",
-      "Sigma Infrasture"
+      "Jindal Drilling & Industries"
     ]
   },
   {
@@ -8446,10 +8449,10 @@
     "members_sample": [
       "AYUSH MANISH SHAH",
       "MICL Creators LLP",
-      "VISHANT MANISH SHAH",
-      "Manmantra Infracon LLP",
+      "Manan P. Shah",
       "Vyas Family LLP",
-      "Manan P. Shah"
+      "VISHANT MANISH SHAH",
+      "Manmantra Infracon LLP"
     ]
   },
   {
@@ -8469,10 +8472,10 @@
     "members_sample": [
       "Kapil Vinod Vyas",
       "Man Infra Contracts LLP",
-      "Yash Urvish Vora",
+      "Ila Haresh Vyas",
       "Manan Dhruv Vyas",
-      "Ketan Vinod Vyas",
-      "Ila Haresh Vyas"
+      "Yash Urvish Vora",
+      "Ketan Vinod Vyas"
     ]
   },
   {
@@ -8514,11 +8517,11 @@
     "merge_flags": [],
     "members_sample": [
       "Neotec Enterprises",
-      "Revolt Coco (Formely known as Neoseller )",
+      "Revolt Coco (Formerly known as Neoseller )",
+      "Neotec Insurance Broker",
       "Revolt Coco",
       "Neotec Insurance Brokers",
-      "Neotec Insurance Broker",
-      "Revolt Coco (Formerly known as Neoseller )"
+      "Revolt Coco (Formely known as Neoseller )"
     ]
   },
   {
@@ -8538,10 +8541,10 @@
     "members_sample": [
       "Garlock Glacier Bearings, Slovakia",
       "Timken GGB Technology",
-      "Garlock Glacier Bearings, Heilbronn GmbH",
       "Garlock Glacier Bearings, France EURL",
+      "GGB Bearing Technology Suzhou Co , China",
       "Garlock Glacier Bearings, Thorofare",
-      "GGB Bearing Technology Suzhou Co , China"
+      "Garlock Glacier Bearings, Heilbronn GmbH"
     ]
   },
   {
@@ -8566,10 +8569,10 @@
     "members_sample": [
       "Heumann Pharma GmbH & Co Generica KG, Germany",
       "Torrent Pharma (Malta)",
-      "Torrent Pharma Inc.(TPI), USA",
+      "Torrent Pharma GmbH (TPG), Germany",
       "Torrent Pharma (UK) (TPUK), UK",
-      "Heunet Pharma GmbH, Germany",
-      "Torrent Pharma GmbH (TPG), Germany"
+      "Torrent Pharma Inc.(TPI), USA",
+      "Heunet Pharma GmbH, Germany"
     ]
   },
   {
@@ -8588,11 +8591,11 @@
     "merge_flags": [],
     "members_sample": [
       "Ahluwalia Contracts (India)",
-      "Dipesh Mining",
-      "Jiwanjyoti Traders",
       "Splendor Distributors",
-      "Premsagar Merchants",
-      "Paramount Dealcomm"
+      "Dipesh Mining",
+      "Paramount Dealcomm",
+      "Jiwanjyoti Traders",
+      "Premsagar Merchants"
     ]
   },
   {
@@ -8612,10 +8615,10 @@
     "members_sample": [
       "KEC Investment Holdings",
       "SAE Towers Brasil Torres de Transmiss\u00e3o a",
+      "SAE Towers",
       "SAE Towers Mexico S de RL de CV",
       "SAE Prestadora de Servicios Mexico, S de RL de CV",
-      "KEC Engineering & Construction Servcices S de RL de CV",
-      "SAE Towers"
+      "KEC Engineering & Construction Servcices S de RL de CV"
     ]
   },
   {
@@ -8657,10 +8660,10 @@
     "merge_flags": [],
     "members_sample": [
       "Chhattisgarh Hydro Power LLP",
-      "Sarda Renewable Energy",
       "Sarda Energy and Minerals",
       "Sarda Hydro Power LLP",
       "Shri Ram Electricity LLP",
+      "Sarda Renewable Energy",
       "Sarda Energy"
     ]
   },
@@ -8686,9 +8689,9 @@
     "members_sample": [
       "Astra Defence Technologies",
       "Astra Microwave Products",
+      "Aelius Semiconductors Pte. , Singapore",
       "Bhavyabhanu Electronics",
-      "Astra formerly Astra Foundation",
-      "Aelius Semiconductors Pte. , Singapore"
+      "Astra formerly Astra Foundation"
     ]
   },
   {
@@ -8713,9 +8716,9 @@
     "members_sample": [
       "DAYA CHARAN & COMPANY",
       "JK Cement",
+      "FPEL UJWAL",
       "ATRIA WIND POWER",
-      "AMP SOLAR URJA",
-      "FPEL UJWAL"
+      "AMP SOLAR URJA"
     ]
   },
   {
@@ -8762,8 +8765,8 @@
     "members_sample": [
       "Refex Industries",
       "Sherisha Technologies",
-      "Sparzana Aviation",
       "Ugamdevi Tarachand Foundation",
+      "Sparzana Aviation",
       "Refex Renewables & Infrastructure"
     ]
   },
@@ -8783,10 +8786,10 @@
     "merge_flags": [],
     "members_sample": [
       "AUTHUM INVESTMENT AND INFRASTRUCTURE",
-      "REJOICE REALTY",
-      "NITCO REALITIES",
       "RECONDO",
-      "NITCO REALTIES"
+      "NITCO REALTIES",
+      "REJOICE REALTY",
+      "NITCO REALITIES"
     ]
   },
   {
@@ -8810,10 +8813,10 @@
     "merge_flags": [],
     "members_sample": [
       "Alkem Wellness",
+      "Indchemie Health Specialities",
       "Cachet Pharmaceuticals",
       "Galpha Laboratories",
-      "Alkem Laboratories",
-      "Indchemie Health Specialities"
+      "Alkem Laboratories"
     ]
   },
   {
@@ -8832,10 +8835,10 @@
     "merge_flags": [],
     "members_sample": [
       "Tecosim , UK",
-      "Tecosim GmbH, Germany",
-      "Tecosim Engineering Services India",
       "Tecosim Engineering s.r.l., Romania",
-      "Tecosim Inc, USA"
+      "Tecosim Inc, USA",
+      "Tecosim GmbH, Germany",
+      "TECOSIM Engineering Services , India"
     ]
   },
   {
@@ -8854,10 +8857,10 @@
     "merge_flags": [],
     "members_sample": [
       "CMS Info Foundation",
-      "Hemabh Technology",
-      "Securens Systems",
       "Securitrans India",
-      "Quality Logistics Services"
+      "Quality Logistics Services",
+      "Hemabh Technology",
+      "Securens Systems"
     ]
   },
   {
@@ -8878,8 +8881,8 @@
       "Coforge (Branch Office)",
       "Coforge Healthcare Digital Automation LLC",
       "Coforge Branch",
-      "Coforge BPM Inc",
-      "Coforge DPA (Canada branch)"
+      "Coforge DPA (Canada branch)",
+      "Coforge BPM Inc"
     ]
   },
   {
@@ -8898,10 +8901,10 @@
     "merge_flags": [],
     "members_sample": [
       "HDFC Asset Management Company",
-      "HDFC Securities",
-      "HDFC Trustee Company",
       "HDFC ERGO General Insurance Company",
-      "HDFC Sales"
+      "HDFC Sales",
+      "HDFC Trustee Company",
+      "HDFC Securities"
     ]
   },
   {
@@ -8971,9 +8974,9 @@
     "members_sample": [
       "STAR CEMENT MEGHALAYA",
       "Star Cement (I)",
-      "Star Smart Building Solutions",
       "Star Cement North East",
-      "Star Smart Building Solution"
+      "Star Smart Building Solution",
+      "Star Smart Building Solutions"
     ]
   },
   {
@@ -8993,9 +8996,9 @@
     "members_sample": [
       "G-Mobile Devices",
       "Ismartu India",
+      "S Mobile Devices",
       "Tecno Mobile",
-      "Tecno Reallytek",
-      "S Mobile Devices"
+      "Tecno Reallytek"
     ]
   },
   {
@@ -9015,9 +9018,9 @@
     "members_sample": [
       "KUNSHAN Q TECHNOLOGY (HONG KONG)",
       "Kunshan QTech Microelectronics (India)",
+      "Kunshan QTech Biological Recognition Technology",
       "KUNSHAN Q TECHNOLOGY INTERNATIONAL",
-      "KUNSHAN QTECH MICROELECTRONICS CO",
-      "Kunshan QTech Biological Recognition Technology"
+      "KUNSHAN QTECH MICROELECTRONICS CO"
     ]
   },
   {
@@ -9037,8 +9040,8 @@
     "members_sample": [
       "Al-Sharif Group and KEC Company",
       "KEC EPC LLC",
-      "KEC Malaysia SDN BHD",
       "KEC International (Malaysia) SDN. BHD",
+      "KEC Malaysia SDN BHD",
       "KEC Towers LLC"
     ]
   },
@@ -9059,31 +9062,9 @@
     "members_sample": [
       "Nodwin Gaming International Pte",
       "Nodwin Gaming MENA FZ LLC",
-      "Branded Pte",
       "Freaks 4U Gaming GmbH",
+      "Branded Pte",
       "Publishme Global FZ-LLC"
-    ]
-  },
-  {
-    "size": 5,
-    "internal_edges": 4,
-    "density": 0.4,
-    "top_refs": [
-      [
-        "vigil:rpt:TARIL",
-        4
-      ]
-    ],
-    "sectors": [],
-    "family_members": [],
-    "family_hit_count": 0,
-    "merge_flags": [],
-    "members_sample": [
-      "Taril Infrastructure",
-      "Taril Switchgear",
-      "Transweld Mechnical Engineering Works",
-      "Savas Engineering Company",
-      "Transweld MechnicalEngineering Works"
     ]
   },
   {
@@ -9102,10 +9083,10 @@
     "merge_flags": [],
     "members_sample": [
       "VA Tech Wabag (Philippines) Inc, Philippines",
-      "VA Tech Wabag (Singapore) Pte. , Singapore",
       "VA Tech Wabag GmbH, Austria",
       "VA Tech Wabag Muscat LLC, Oman",
-      "Wabag Belhasa JV WLL, Bahrain"
+      "Wabag Belhasa JV WLL, Bahrain",
+      "VA Tech Wabag (Singapore) Pte. , Singapore"
     ]
   },
   {
@@ -9129,9 +9110,9 @@
     "merge_flags": [],
     "members_sample": [
       "Mr. Jermyn Wong",
-      "UTI Asset Management Company",
+      "UTI International",
       "Mr. Praveen Jagwani",
-      "UTI International"
+      "UTI Asset Management Company"
     ]
   },
   {
@@ -9156,8 +9137,8 @@
     "members_sample": [
       "Bharat Financial Inclusion",
       "IndusInd Bank",
-      "Mr. Ashish Pipliya",
-      "Harshada Pipaliya"
+      "Harshada Pipaliya",
+      "Mr. Ashish Pipliya"
     ]
   },
   {
@@ -9187,8 +9168,8 @@
     "members_sample": [
       "Morph",
       "Prestige Estates Projects",
-      "Prestige Property Management & Services",
-      "K2K Infrastructure (India)"
+      "K2K Infrastructure (India)",
+      "Prestige Property Management & Services"
     ]
   },
   {
@@ -9215,36 +9196,6 @@
       "CEAT",
       "Ceat Kelani International Tyres ( .)",
       "Ceat OHT Lanka ( )"
-    ]
-  },
-  {
-    "size": 4,
-    "internal_edges": 4,
-    "density": 0.6667,
-    "top_refs": [
-      [
-        "vigil:rpt:HINDPETRO",
-        2
-      ],
-      [
-        "vigil:rpt:ONGC",
-        2
-      ]
-    ],
-    "sectors": [
-      [
-        "Energy",
-        1
-      ]
-    ],
-    "family_members": [],
-    "family_hit_count": 0,
-    "merge_flags": [],
-    "members_sample": [
-      "HPCL-Mittal Pipelines",
-      "Hindustan Petroleum Corporation",
-      "HMEL Organics",
-      "Hindustan Petroleum"
     ]
   },
   {
@@ -9295,8 +9246,8 @@
     "members_sample": [
       "GREENPLY MIDDLE EAST",
       "Greenpanel Industries",
-      "PRIME HOLDINGS",
-      "BLUESKY PROJECTS"
+      "BLUESKY PROJECTS",
+      "PRIME HOLDINGS"
     ]
   },
   {
@@ -9342,8 +9293,8 @@
     "members_sample": [
       "EIEPL-HNB JV",
       "Enviro Infra Engineers",
-      "EIEL AIEPL JV",
-      "BIPL-EIEPL JV"
+      "BIPL-EIEPL JV",
+      "EIEL AIEPL JV"
     ]
   },
   {
@@ -9363,8 +9314,8 @@
     "members_sample": [
       "Apex Buildsys",
       "G R Infraprojects",
-      "Rahul Infrastructure",
-      "UDAIPUR TECH FABRIC"
+      "UDAIPUR TECH FABRIC",
+      "Rahul Infrastructure"
     ]
   },
   {
@@ -9431,8 +9382,8 @@
     "members_sample": [
       "360 ONE Prime",
       "Moneygoals Solutions",
-      "BANAYANTREE SERVICES",
-      "Banyantree Services"
+      "Banyantree Services",
+      "BANAYANTREE SERVICES"
     ]
   },
   {
@@ -9456,9 +9407,9 @@
     "merge_flags": [],
     "members_sample": [
       "Archean Chemical Industries",
+      "Goodearth Maritime",
       "Sea Salt Holdings Pte",
-      "Jakhau Salt Company",
-      "Goodearth Maritime"
+      "Jakhau Salt Company"
     ]
   },
   {
@@ -9477,9 +9428,9 @@
     "merge_flags": [],
     "members_sample": [
       "APL Apollo Building Products",
-      "APL Apollo Tubes Company LLC",
       "Apollo Metalex",
-      "APL Apollo Mart"
+      "APL Apollo Mart",
+      "APL Apollo Tubes Company LLC"
     ]
   },
   {
@@ -9499,8 +9450,8 @@
     "members_sample": [
       "BLS International USA Inc",
       "Consular Outsourcing BLS Services Inc., USA",
-      "BLS United Ventures, Mexico",
-      "BLS INTERNATIONAL REALTY INC., USA"
+      "BLS INTERNATIONAL REALTY INC., USA",
+      "BLS United Ventures, Mexico"
     ]
   },
   {
@@ -9519,9 +9470,9 @@
     "merge_flags": [],
     "members_sample": [
       "Jayem Automotive",
-      "TIVOLT Electric Vehicles",
+      "IPLTech Electric",
       "TICMPL Technology (Shenzhen) Co",
-      "IPLTech Electric"
+      "TIVOLT Electric Vehicles"
     ]
   },
   {
@@ -9540,9 +9491,9 @@
     "merge_flags": [],
     "members_sample": [
       "CONCOR Air",
-      "Harish Girdhar",
       "Narmadeshwar Jha",
-      "D.MANOJ KUMAR"
+      "D.MANOJ KUMAR",
+      "Harish Girdhar"
     ]
   },
   {
@@ -9562,8 +9513,8 @@
     "members_sample": [
       "Alok Badkul",
       "Fresh And Healthy Enterprises",
-      "Pushpender Banduni",
-      "Ravindra Raghuram Bhat"
+      "Ravindra Raghuram Bhat",
+      "Pushpender Banduni"
     ]
   },
   {
@@ -9624,9 +9575,9 @@
     "merge_flags": [],
     "members_sample": [
       "DCM Shriram Bio Enchem",
-      "Shriram Agsmart",
       "DCM Shriram Foundation",
-      "Shriram Polytech"
+      "Shriram Polytech",
+      "Shriram Agsmart"
     ]
   },
   {
@@ -9645,9 +9596,9 @@
     "merge_flags": [],
     "members_sample": [
       "Deepak Mining Solutions",
+      "Ishanya Realty Corporation",
       "Mahadhan AgriTech",
-      "Performance Chemiserve",
-      "Ishanya Realty Corporation"
+      "Performance Chemiserve"
     ]
   },
   {
@@ -9687,9 +9638,9 @@
     "merge_flags": [],
     "members_sample": [
       "Easy Trip Planners",
-      "Priyanka Tiwari",
+      "Bhoomika Fabricators",
       "Travelluxe Emt",
-      "Bhoomika Fabricators"
+      "Priyanka Tiwari"
     ]
   },
   {
@@ -9708,9 +9659,9 @@
     "merge_flags": [],
     "members_sample": [
       "Force MTU Power Systems",
-      "MTU Asia Pte",
       "Rolls-Royce Solutions America Inc",
-      "MTU India"
+      "MTU India",
+      "MTU Asia Pte"
     ]
   },
   {
@@ -9818,9 +9769,9 @@
     "merge_flags": [],
     "members_sample": [
       "Nippon Life India Asset Management",
-      "Nippon Life India",
+      "Nissay Asset Management",
       "Nippon Life India Trustee (NLITL)",
-      "Nissay Asset Management"
+      "Nippon Life India"
     ]
   },
   {
@@ -9839,9 +9790,9 @@
     "merge_flags": [],
     "members_sample": [
       "Nina Percept",
-      "Pyramid Waterproofing Services LLP",
       "Nina Concrete Systems",
-      "Impact Floors India"
+      "Impact Floors India",
+      "Pyramid Waterproofing Services LLP"
     ]
   },
   {
@@ -9860,9 +9811,9 @@
     "merge_flags": [],
     "members_sample": [
       "Addverb Technologies Pte",
+      "Addverb Technologies Pty",
       "Addverb Technologies USA Inc",
-      "Addverb Technologies B.V",
-      "Addverb Technologies Pty"
+      "Addverb Technologies B.V"
     ]
   },
   {
@@ -9881,9 +9832,9 @@
     "merge_flags": [],
     "members_sample": [
       "CarTrade Exchange Solutions",
+      "Augeo Asset Management",
       "Shriram Automall India",
-      "Adroit Inspection Services",
-      "Augeo Asset Management"
+      "Adroit Inspection Services"
     ]
   },
   {
@@ -9903,8 +9854,8 @@
     "members_sample": [
       "TARC Buildtech",
       "TARC Projects",
-      "Ganga Bishan & Co",
-      "Echo Buildtech"
+      "Echo Buildtech",
+      "Ganga Bishan & Co"
     ]
   },
   {
@@ -9965,9 +9916,9 @@
     "merge_flags": [],
     "members_sample": [
       "Svastida Projects (Wholly-owned Subsidiary of the Company)",
+      "Triveni Engineering (Wholly-owned Subsidiary of the Company)",
       "United Shippers & Dredgers (Wholly-owned Subsidiary of the Company)",
-      "Gaurangi Enterprises (Wholly-owned Subsidiary of the Company)",
-      "Triveni Engineering (Wholly-owned Subsidiary of the Company)"
+      "Gaurangi Enterprises (Wholly-owned Subsidiary of the Company)"
     ]
   },
   {
@@ -9986,9 +9937,9 @@
     "merge_flags": [],
     "members_sample": [
       "Industria Meccanica E Stampaggio S.p.a",
+      "Nuova CTS S.r.l, Italy",
       "VarrocCorp Holding B.V., The Netherlands",
-      "Varroc European Holding B.V.,The Netherlands",
-      "Nuova CTS S.r.l, Italy"
+      "Varroc European Holding B.V.,The Netherlands"
     ]
   },
   {
@@ -10012,9 +9963,9 @@
     "merge_flags": [],
     "members_sample": [
       "Sterling and Wilson International Solar FZCO",
+      "Sterling and Wilson Solar LLC",
       "Sterling and Wilson Renewable Energy Spain S.L",
-      "Sterling and Wilson Solar Spain S.L",
-      "Sterling and Wilson Solar LLC"
+      "Sterling and Wilson Solar Spain S.L"
     ]
   },
   {
@@ -10034,8 +9985,8 @@
     "members_sample": [
       "Capri Global Securities",
       "Mr. Yashesh Bhatt",
-      "Capri Global Insurance Broking",
-      "Capri Global Capital Markets"
+      "Capri Global Capital Markets",
+      "Capri Global Insurance Broking"
     ]
   },
   {
@@ -10060,8 +10011,8 @@
     "members_sample": [
       "Dodla Dairy",
       "Hanslot Pile Foundation",
-      "Dodla Nutri Feeds LLP",
-      "Surekha Milk Chilling Centre"
+      "Surekha Milk Chilling Centre",
+      "Dodla Nutri Feeds LLP"
     ]
   },
   {
@@ -10081,8 +10032,8 @@
     "members_sample": [
       "Kalyan Jewelers Inc., USA",
       "Kalyan Jewellers India",
-      "Enovate Lifestyles",
-      "Kalyan Gold & Diamond Jewellery -UK"
+      "Kalyan Gold & Diamond Jewellery -UK",
+      "Enovate Lifestyles"
     ]
   },
   {
@@ -10104,6 +10055,27 @@
       "Superhero Brands",
       "Trinity Gaming India",
       "Unpause Entertainment"
+    ]
+  },
+  {
+    "size": 4,
+    "internal_edges": 3,
+    "density": 0.5,
+    "top_refs": [
+      [
+        "vigil:rpt:TARIL",
+        3
+      ]
+    ],
+    "sectors": [],
+    "family_members": [],
+    "family_hit_count": 0,
+    "merge_flags": [],
+    "members_sample": [
+      "Taril Infrastructure",
+      "Taril Switchgear",
+      "Transweld MechnicalEngineering Works",
+      "Savas Engineering Company"
     ]
   },
   {
@@ -10177,8 +10149,33 @@
     "merge_flags": [],
     "members_sample": [
       "Muthoot Capital Services",
-      "Muthoot Microfin",
-      "Muthoot Finance"
+      "Muthoot Finance",
+      "Muthoot Microfin"
+    ]
+  },
+  {
+    "size": 3,
+    "internal_edges": 2,
+    "density": 0.6667,
+    "top_refs": [
+      [
+        "vigil:rpt:HINDPETRO",
+        2
+      ]
+    ],
+    "sectors": [
+      [
+        "Energy",
+        1
+      ]
+    ],
+    "family_members": [],
+    "family_hit_count": 0,
+    "merge_flags": [],
+    "members_sample": [
+      "HPCL-Mittal Pipelines",
+      "Hindustan Petroleum",
+      "HMEL Organics"
     ]
   },
   {
@@ -10277,8 +10274,8 @@
     "merge_flags": [],
     "members_sample": [
       "ALEMBIC PHARMACEUTICALS SA de CV",
-      "Alembic Pharmaceuticals",
-      "Alembic Global Holding SA"
+      "Alembic Global Holding SA",
+      "Alembic Pharmaceuticals"
     ]
   },
   {
@@ -10467,8 +10464,8 @@
     "merge_flags": [],
     "members_sample": [
       "Caplin Point Laboratories",
-      "Caplin Point laboratories Colombia, SAS, (Colombia)",
-      "Caplin Point Meenakshi CSR Trust"
+      "Caplin Point Meenakshi CSR Trust",
+      "Caplin Point laboratories Colombia, SAS, (Colombia)"
     ]
   },
   {
@@ -10532,8 +10529,8 @@
     "merge_flags": [],
     "members_sample": [
       "Coromandel International",
-      "E.I.D. Parry (India)",
-      "Parry Infrastructure Company"
+      "Parry Infrastructure Company",
+      "E.I.D. Parry (India)"
     ]
   },
   {
@@ -10572,8 +10569,8 @@
     "merge_flags": [],
     "members_sample": [
       "Endurance GmbH",
-      "Endurance Overseas SpA",
-      "Ingenia Automation Srl"
+      "Ingenia Automation Srl",
+      "Endurance Overseas SpA"
     ]
   },
   {
@@ -10632,8 +10629,8 @@
     "merge_flags": [],
     "members_sample": [
       "Rashtriya Chemicals and Fertilizers",
-      "URVARAK VIDESH",
-      "Talcher Fertilizers"
+      "Talcher Fertilizers",
+      "URVARAK VIDESH"
     ]
   },
   {
@@ -10694,26 +10691,6 @@
       "Greaves Finance",
       "Greaves Technologies",
       "GREAVES ELECTRIC MOBILITY"
-    ]
-  },
-  {
-    "size": 3,
-    "internal_edges": 2,
-    "density": 0.6667,
-    "top_refs": [
-      [
-        "vigil:rpt:GRWRHITECH",
-        2
-      ]
-    ],
-    "sectors": [],
-    "family_members": [],
-    "family_hit_count": 0,
-    "merge_flags": [],
-    "members_sample": [
-      "Garware HiTech Films International",
-      "Global HiTech Films INC",
-      "Garware Hi-Tech Films International"
     ]
   },
   {
@@ -10881,8 +10858,8 @@
     "merge_flags": [],
     "members_sample": [
       "Mahanagar Gas",
-      "Mrs. Pushppa Khanna",
-      "Mrs. Yogita Phadtare"
+      "Mrs. Yogita Phadtare",
+      "Mrs. Pushppa Khanna"
     ]
   },
   {
@@ -10921,8 +10898,8 @@
     "merge_flags": [],
     "members_sample": [
       "ICA Pidilite",
-      "Industria Chimica Adritica Spa (ICA Italy)",
-      "Valspar (India) Coating Corporation"
+      "Valspar (India) Coating Corporation",
+      "Industria Chimica Adritica Spa (ICA Italy)"
     ]
   },
   {
@@ -11021,8 +10998,8 @@
     "merge_flags": [],
     "members_sample": [
       "Ratnamani Finow Spooling Solutions",
-      "Technoenergy AG Switzerland",
-      "Technoenergy AG"
+      "Technoenergy AG",
+      "Technoenergy AG Switzerland"
     ]
   },
   {
@@ -11045,8 +11022,8 @@
     "merge_flags": [],
     "members_sample": [
       "Arena Connect Teknoloji Sanayi ve Ticaret A.\u015e",
-      "PayNet \u00d6deme Hizmetleri A.\u015e",
-      "Arena Mobile \u0130leti\u015fim Hizmetleri ve T\u00fcketici Elektroni\u011fi Sanayi ve Ticaret A.\u015e"
+      "Arena Mobile \u0130leti\u015fim Hizmetleri ve T\u00fcketici Elektroni\u011fi Sanayi ve Ticaret A.\u015e",
+      "PayNet \u00d6deme Hizmetleri A.\u015e"
     ]
   },
   {
@@ -11067,26 +11044,6 @@
       "Refex Holding",
       "Venwind Refex Power",
       "Refex Green Mobility (Subsidiary)"
-    ]
-  },
-  {
-    "size": 3,
-    "internal_edges": 2,
-    "density": 0.6667,
-    "top_refs": [
-      [
-        "vigil:rpt:RPOWER",
-        2
-      ]
-    ],
-    "sectors": [],
-    "family_members": [],
-    "family_hit_count": 0,
-    "merge_flags": [],
-    "members_sample": [
-      "RELIANCE NU SUNTECH (Formerly known as Siyom Hydro Power )",
-      "Reliance Defence",
-      "Reliance NU Suntech (formerly known as Siyom Hydro Power )"
     ]
   },
   {
@@ -11285,8 +11242,8 @@
     "merge_flags": [],
     "members_sample": [
       "Adani Energy Holdings (Formerly known as SB Energy Holdings )",
-      "Adani Thirteen A -Adani Energy Holdings",
-      "Adani Thirteen Holdings"
+      "Adani Thirteen Holdings",
+      "Adani Thirteen A -Adani Energy Holdings"
     ]
   },
   {
@@ -11365,8 +11322,8 @@
     "merge_flags": [],
     "members_sample": [
       "ELEL Hotels and Investments",
-      "Sheena Investments",
-      "Luthria And Lalchandani Hotel And Properties"
+      "Luthria And Lalchandani Hotel And Properties",
+      "Sheena Investments"
     ]
   },
   {
@@ -11409,8 +11366,8 @@
     "merge_flags": [],
     "members_sample": [
       "ABV Electronics Inc (D/B/A Sienna Corporation)",
-      "Avalon Technology & Services",
-      "Sienna ECAD Technologies"
+      "Sienna ECAD Technologies",
+      "Avalon Technology & Services"
     ]
   },
   {
@@ -11429,8 +11386,8 @@
     "merge_flags": [],
     "members_sample": [
       "Jindal Bvi",
-      "Jindal Energy Botswana (Pty)",
-      "Jindal Botswana (Pty)"
+      "Jindal Botswana (Pty)",
+      "Jindal Energy Botswana (Pty)"
     ]
   },
   {
@@ -11469,8 +11426,8 @@
     "merge_flags": [],
     "members_sample": [
       "KEC Asian Cables",
-      "KEC Power India",
-      "KEC Spur Infrastructure"
+      "KEC Spur Infrastructure",
+      "KEC Power India"
     ]
   },
   {
@@ -11489,8 +11446,8 @@
     "merge_flags": [],
     "members_sample": [
       "OCL Tech Platforms (formerly known as One 97 Communications India )",
-      "Paytm Financial Services",
-      "Admirable Software"
+      "Admirable Software",
+      "Paytm Financial Services"
     ]
   },
   {
@@ -12916,6 +12873,25 @@
     "density": 1.0,
     "top_refs": [
       [
+        "vigil:rpt:GRWRHITECH",
+        1
+      ]
+    ],
+    "sectors": [],
+    "family_members": [],
+    "family_hit_count": 0,
+    "merge_flags": [],
+    "members_sample": [
+      "Garware HiTech Films International",
+      "Global HiTech Films INC"
+    ]
+  },
+  {
+    "size": 2,
+    "internal_edges": 1,
+    "density": 1.0,
+    "top_refs": [
+      [
         "vigil:rpt:IKS",
         1
       ]
@@ -13547,6 +13523,25 @@
     "members_sample": [
       "GCO Solar Pty",
       "Sterling And Wilson Solar Australia Pty"
+    ]
+  },
+  {
+    "size": 2,
+    "internal_edges": 2,
+    "density": 2.0,
+    "top_refs": [
+      [
+        "vigil:rpt:RPOWER",
+        2
+      ]
+    ],
+    "sectors": [],
+    "family_members": [],
+    "family_hit_count": 0,
+    "merge_flags": [],
+    "members_sample": [
+      "Reliance NU Suntech (formerly known as Siyom Hydro Power )",
+      "Reliance Defence"
     ]
   },
   {
