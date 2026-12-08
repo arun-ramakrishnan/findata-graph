@@ -1,0 +1,262 @@
+{
+  "_note": "Curated sector labels for invested_in targets that carry NO company note, so the note-tag lane (sync_tags E5a) cannot reach them. One row per entity; `via` names the evidence class: 'vendor' = yfinance sector/industry for the entity's own ticker, 'attested' = curator-attested (exchange master + name; no vendor taxonomy). Consumers: entities.sector_classification (assign-primary per-sector cuts) and the canonical sector hyperedge membership. Apply with helpers/misc/backfill_sector_labels.py (dry-run default, --apply writes).",
+  "generated": "2026-12-08",
+  "source_ref": "backfill:invested_in_sector_labels:2026-12-08",
+  "rows": [
+    {
+      "name": "A B Cotspin India",
+      "ticker": "ABCOTS.NS",
+      "via": "vendor",
+      "vendor_sector": "Consumer Cyclical",
+      "vendor_industry": "Textile Manufacturing",
+      "sector": "Textiles",
+      "rationale": "vendor industry Textile Manufacturing → Textiles"
+    },
+    {
+      "name": "Advani Hotels & Resorts (India)",
+      "ticker": "ADVANIHOTR.NS",
+      "via": "vendor",
+      "vendor_sector": "Consumer Cyclical",
+      "vendor_industry": "Lodging",
+      "sector": "Travel",
+      "rationale": "vendor industry Lodging → Travel (house roster has Travel, not Lodging)"
+    },
+    {
+      "name": "Aravali Securities & Finance",
+      "ticker": "ARAVALIS.BO",
+      "via": "vendor",
+      "vendor_sector": "Financial Services",
+      "vendor_industry": "Capital Markets",
+      "sector": "Capital_Markets",
+      "rationale": "vendor industry Capital Markets → Capital_Markets (deals in shares/securities)"
+    },
+    {
+      "name": "Capital India Finance",
+      "ticker": "CIFL.NS",
+      "via": "vendor",
+      "vendor_sector": "Financial Services",
+      "vendor_industry": "Credit Services",
+      "sector": "NBFC",
+      "rationale": "vendor industry Credit Services → NBFC (lending book, house convention)"
+    },
+    {
+      "name": "Capital Trust",
+      "ticker": "CAPTRUST.NS",
+      "via": "vendor",
+      "vendor_sector": "Financial Services",
+      "vendor_industry": "Credit Services",
+      "sector": "NBFC",
+      "rationale": "vendor industry Credit Services → NBFC (micro-lending, house convention)"
+    },
+    {
+      "name": "DSJ keep Learning",
+      "ticker": "KEEPLEARN.NS",
+      "via": "vendor",
+      "vendor_sector": "Consumer Defensive",
+      "vendor_industry": "Education & Training Services",
+      "sector": "Education_Training",
+      "rationale": "vendor industry Education & Training Services → Education_Training"
+    },
+    {
+      "name": "Emami Paper Mills",
+      "ticker": "EMAMIPAP.NS",
+      "via": "vendor",
+      "vendor_sector": "Basic Materials",
+      "vendor_industry": "Paper & Paper Products",
+      "sector": "Packaging",
+      "rationale": "paper/paper products folds into Packaging (precedent: derive_indices INDUSTRY_TO_SECTOR 'Forest Materials' → Packaging)"
+    },
+    {
+      "name": "Euro Panel Products",
+      "ticker": "EUROBOND.BO",
+      "via": "vendor",
+      "vendor_sector": "Industrials",
+      "vendor_industry": "Building Products & Equipment",
+      "sector": "Building_Materials",
+      "rationale": "vendor industry Building Products & Equipment → Building_Materials"
+    },
+    {
+      "name": "Ice Make Refrigeration",
+      "ticker": "ICEMAKE.NS",
+      "via": "vendor",
+      "vendor_sector": "Industrials",
+      "vendor_industry": "Specialty Industrial Machinery",
+      "sector": "Engineering_Capital_Goods",
+      "rationale": "vendor industry Specialty Industrial Machinery → Engineering_Capital_Goods"
+    },
+    {
+      "name": "India Motor Parts and Accessories",
+      "ticker": "IMPAL.NS",
+      "via": "vendor",
+      "vendor_sector": "Consumer Cyclical",
+      "vendor_industry": "Auto Parts",
+      "sector": "Automotive",
+      "rationale": "vendor industry Auto Parts → Automotive"
+    },
+    {
+      "name": "Infomedia Press",
+      "ticker": "INFOMEDIA.NS",
+      "via": "vendor",
+      "vendor_sector": "Financial Services",
+      "vendor_industry": "Shell Companies",
+      "sector": "Media_Entertainment",
+      "rationale": "vendor 'Shell Companies' is an operational status, not a sector; legacy printing/publishing business under Network18 → Media_Entertainment (house roster has no shell sector)"
+    },
+    {
+      "name": "Jyoti Resins & Adhesives",
+      "ticker": "JYOTIRES.BO",
+      "via": "vendor",
+      "vendor_sector": "Basic Materials",
+      "vendor_industry": "Specialty Chemicals",
+      "sector": "Chemicals",
+      "rationale": "vendor industry Specialty Chemicals → Chemicals"
+    },
+    {
+      "name": "Kolte-Patil Developers",
+      "ticker": "KOLTEPATIL.NS",
+      "via": "vendor",
+      "vendor_sector": "Real Estate",
+      "vendor_industry": "Real Estate - Development",
+      "sector": "Real_Estate",
+      "rationale": "vendor sector/industry → Real_Estate"
+    },
+    {
+      "name": "Kross",
+      "ticker": "KROSS.NS",
+      "via": "vendor",
+      "vendor_sector": "Consumer Cyclical",
+      "vendor_industry": "Auto Parts",
+      "sector": "Automotive",
+      "rationale": "vendor industry Auto Parts → Automotive"
+    },
+    {
+      "name": "M TEK COPPER",
+      "ticker": "MCL.NS",
+      "via": "vendor",
+      "vendor_sector": "Basic Materials",
+      "vendor_industry": "Copper",
+      "sector": "Metals",
+      "rationale": "vendor industry Copper → Metals"
+    },
+    {
+      "name": "NESCO",
+      "ticker": "NESCO.NS",
+      "via": "vendor",
+      "vendor_sector": "Industrials",
+      "vendor_industry": "Conglomerates",
+      "sector": "Real_Estate",
+      "rationale": "vendor 'Conglomerates' is coarse; vendor business summary reports Realty + Bombay Exhibition Center as the revenue segments → Real_Estate (house Diversified is reserved for multi-business conglomerates)"
+    },
+    {
+      "name": "Nimbus Projects",
+      "ticker": "NIMBSPROJ.BO",
+      "via": "vendor",
+      "vendor_sector": "Real Estate",
+      "vendor_industry": "Real Estate - Development",
+      "sector": "Real_Estate",
+      "rationale": "vendor sector/industry → Real_Estate"
+    },
+    {
+      "name": "Orient Press",
+      "ticker": "ORIENTLTD.NS",
+      "via": "vendor",
+      "vendor_sector": "Consumer Cyclical",
+      "vendor_industry": "Packaging & Containers",
+      "sector": "Packaging",
+      "rationale": "vendor industry Packaging & Containers → Packaging"
+    },
+    {
+      "name": "Popular Vehicles and Services",
+      "ticker": "PVSL.NS",
+      "via": "vendor",
+      "vendor_sector": "Consumer Cyclical",
+      "vendor_industry": "Auto & Truck Dealerships",
+      "sector": "Automotive",
+      "rationale": "vendor industry Auto & Truck Dealerships → Automotive"
+    },
+    {
+      "name": "Pranav Constructions",
+      "ticker": "544909.BO",
+      "via": "attested",
+      "vendor_sector": null,
+      "vendor_industry": null,
+      "sector": "Infrastructure",
+      "rationale": "vendor returns no taxonomy for the BSE line (544909, ISIN INE0H4201019, segment main); construction business per the exchange master name → Infrastructure (house Construction → Infrastructure)"
+    },
+    {
+      "name": "Rajdarshan Industries",
+      "ticker": "ARENTERP.NS",
+      "via": "vendor",
+      "vendor_sector": "Basic Materials",
+      "vendor_industry": "Other Industrial Metals & Mining",
+      "sector": "Metals",
+      "rationale": "vendor industry Other Industrial Metals & Mining → Metals (same fold as derive_indices 'Metals & Mining' → Metals)"
+    },
+    {
+      "name": "Rama Phosphates",
+      "ticker": "RAMAPHO.NS",
+      "via": "vendor",
+      "vendor_sector": "Basic Materials",
+      "vendor_industry": "Agricultural Inputs",
+      "sector": "Fertilizer",
+      "rationale": "SSP/fertilizer producer; vendor Agricultural Inputs → Fertilizer"
+    },
+    {
+      "name": "Shalby",
+      "ticker": "SHALBY.NS",
+      "via": "vendor",
+      "vendor_sector": "Healthcare",
+      "vendor_industry": "Medical Care Facilities",
+      "sector": "Hospitals",
+      "rationale": "vendor industry Medical Care Facilities → Hospitals (house splits Hospitals from Healthcare)"
+    },
+    {
+      "name": "Shankesh Jewellers",
+      "ticker": "SHANKESH.BO",
+      "via": "vendor",
+      "vendor_sector": "Consumer Cyclical",
+      "vendor_industry": "Luxury Goods",
+      "sector": "Retail",
+      "rationale": "gold-jewellery wholesaler/retailer; house Retail roster already holds jewellers (Baba Jewellers, BlueStone)"
+    },
+    {
+      "name": "Sudarshan Colorants India",
+      "ticker": "SUDARCOLOR.NS",
+      "via": "vendor",
+      "vendor_sector": "Basic Materials",
+      "vendor_industry": "Specialty Chemicals",
+      "sector": "Chemicals",
+      "rationale": "vendor industry Specialty Chemicals → Chemicals"
+    },
+    {
+      "name": "Sundaram-Clayton",
+      "ticker": "SUNCLAY.NS",
+      "via": "vendor",
+      "vendor_sector": "Industrials",
+      "vendor_industry": "Metal Fabrication",
+      "sector": "Automotive",
+      "rationale": "vendor 'Metal Fabrication' is coarse; business summary is non-ferrous die castings for trucks/passenger cars (TVS group auto-components) → Automotive"
+    },
+    {
+      "name": "Vikas EcoTech",
+      "ticker": "VIKASECO.NS",
+      "via": "vendor",
+      "vendor_sector": "Basic Materials",
+      "vendor_industry": "Specialty Chemicals",
+      "sector": "Chemicals",
+      "rationale": "vendor industry Specialty Chemicals → Chemicals"
+    },
+    {
+      "name": "Vinyl Chemicals (India)",
+      "ticker": "VINYLINDIA.NS",
+      "via": "vendor",
+      "vendor_sector": "Basic Materials",
+      "vendor_industry": "Specialty Chemicals",
+      "sector": "Chemicals",
+      "rationale": "vendor industry Specialty Chemicals → Chemicals"
+    }
+  ],
+  "notes": {
+    "2026-12-08_fold": "PCBL Chemical removed from this map: the stub was folded into the note-backed entity 'Phillips Carbon Black' (ticker PCBL.NS, ISIN INE602A01031) on 2026-12-08 — the note body records the 2024 legal rename to PCBL Chemical Limited, so the label 'Chemicals' was correct but the duplicate node was not."
+  }
+}

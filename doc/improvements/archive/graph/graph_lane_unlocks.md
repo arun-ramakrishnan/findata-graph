@@ -135,8 +135,55 @@ line (bridge count) only if the mode lands clean.
    semantics (S2 removes rows no query should have been serving; S3
    defaults are decided, not auto-flipped).
 
-## 5. Unmet-trigger register (STAYS GATED — frozen 2026-10-31; re-swept 2026-11-30 and 2026-12-02, no trigger flipped)
+## 5. Unmet-trigger register (STAYS GATED — frozen 2026-10-31; re-swept 2026-11-30, 2026-12-02 and 2026-12-08 — T3 closed, no other trigger flipped)
 
+> 2026-12-08 sweep outcome: **one row FLIPPED (T3)**, one measurement
+> refreshed (P2.2), the rest unchanged (duckdb 2.0.1, onager 0.5.0
+> community build, convo index 1.49 GB vs the 3 GB trigger, `embed_cache`
+> 269,365 rows vs the 500k trigger, `note_search_vec` 19,413 vs the 10^5
+> trigger, cosine leg 41 ms warm).
+>
+> - **T3 `min_weight_full_bipartite_matching` — CLOSED (superseded +
+>   trigger met).** The per-sector cut landed 2026-10-16 (#401, 84/84
+>   zero exclusions) — 15 days BEFORE the freeze, so the row was already
+>   stale when frozen and the 2026-11-30 / 2026-12-02 sweeps copied the
+>   2026-10-16 figures without re-running. Live 2026-12-08: `invested_in`
+>   is 1,154 investors × 177 targets; the raw full matching assigns
+>   175/177 (98.9%, the same two Hall exclusions as #401 — Mitsubishi
+>   Chemical Group, Sodexo), and the per-sector cut now assigns
+>   **177/177, 0 excluded, 32 sectors**. The 29 targets that had arrived
+>   since 2026-10-16 carried no company note (exchange-seeded stubs, no
+>   `entities.file_path`) and so had no `sector_classification`; they were
+>   labelled from vendor evidence via
+>   `helpers/misc/backfill_sector_labels.py` (map
+>   `helpers/misc/sector_labels_backfill.json`, 29 rows, source_ref
+>   `backfill:invested_in_sector_labels:2026-12-08`) — the E5a note-tag
+>   derivation is untouched for every entity that HAS a note. Two of the
+>   stubs were duplicates of a note-backed company and were folded rather
+>   than labelled: `PCBL Chemical` (minted 2026-09-22 from the listing
+>   name "PCBL Chemical Ltd") and bare `PCBL` both fold into
+>   **Phillips Carbon Black** (`findata/Companies/Chemicals/
+>   Phillips_Carbon_Black.md`, ticker PCBL.NS, ISIN INE602A01031 — the
+>   note body records the October-2024 legal rename to PCBL Chemical
+>   Limited, so the stub name was the current one and the note title the
+>   old one). Every child surface re-pointed with collision-drop
+>   (graph_edges 57 moved / 1 duplicate dropped, hyper_incidences 28 moved
+>   / 3 duplicate memberships dropped, hidden_connections 11,
+>   ppr_results 2, analytics cache rows deduped 36+6, ultimate_parent 2
+>   self-rows dropped); post-fold integrity: 0 orphaned edges/incidences/
+>   metrics. After the fold the SHP symbol ladder resolves BSE 506590
+>   through the `PCBL` ticker bridge onto the canonical entity instead of
+>   the deleted stub.
+> - **P2.2 — still gated, measurement refreshed** (row below): the
+>   `graph_rebuild` leg is over the 5.0 s line, but `graph_pending.md:50`
+>   retired that line as a reopen criterion (T(R) ≈ 2.28 s + 3.0 µs·R,
+>   ~87% fixed statement overhead) — watch item, no reopen.
+> - U5 / U6 / HGX core-periphery / Security Phase 4 / Mojo / numba Phase
+>   C / LanceDB / duckdb_20 re-entry: triggers still unmet (consumer
+>   check re-run via ripwire: `fit_communities` = `_cli` + bench + 3
+>   tests, `fit_core_periphery` = `_cli` + 1 test, `check_family` = `_cli`
+>   + 3 tests — still consumerless).
+>
 > 2026-12-02 sweep outcome: no environment or data trigger flipped
 > (duckdb 2.0.1, onager 0.5.0 community build, convo index 1.46 GB vs
 > the 3 GB retention trigger, 19,390 note vectors vs the 10^5 GEMM
@@ -178,8 +225,8 @@ line (bridge count) only if the mode lands clean.
 | MAX-engine GEMM rung | CLOSED 2026-12-02 — entry point absent from the installed build; Rust fused kernel at BLAS parity (entry 572) | embed_cache 259,157 rows (2026-11-30 closest-ever; 179k at the freeze) but the consumer is still single-query brute force (no GEMM shape); watch |
 | numba Phase C backend | ≥500k-row production matrix | 259k closest-ever (2026-11-30); not there |
 | HGX core-periphery / MMSBM disagreement study | a consumer for block-disagreement QA | consumerless, stay-gated (#439 register) |
-| T3 `min_weight_full_bipartite_matching` | fuller invested_in edge type or per-sector full coverage | 277×84, Hall collision (82/84) unchanged |
-| P2.2 incremental DuckDB materialization | mirror leg busts perf budget or grows >10× | 2.6–3.7 s, fine |
+| T3 `min_weight_full_bipartite_matching` | CLOSED 2026-12-08 — per-sector cut landed 2026-10-16 (#401) and the trigger is met again; reopen only if a consumer needs the raw un-partitioned matching (the 2 Hall exclusions) or per-sector coverage regresses | raw: 1,154 investors × 177 targets, 175 assigned / 2 excluded (Mitsubishi Chemical Group, Sodexo); per-sector: 177/177 assigned, 0 excluded, 32 sectors |
+| P2.2 incremental DuckDB materialization | mirror leg busts perf budget or grows >10× | `graph_rebuild` 5.70 s on 2026-12-08 (5.56 s on 2026-12-06; 4.2–4.5 s earlier) vs the 5.0 s line — but `graph_pending.md:50` retires that line as a reopen criterion (T(R) ≈ 2.28 s + 3.0 µs·R, ~87% fixed overhead): watch, do not reopen on the 5 s line alone |
 | Security Phase 4 (deploy-time) | the app deploys | not deployed |
 | Mojo disposition | operator ruling on freeze-vs-retire | **FROZEN 2026-12-03 (operator ruling)** — bench-side only, no new ports; reopen only on an explicit operator call |
 | U5 SQL-native motif census (S5; row added 2026-10-31 post-archival audit — S5 items had no trigger) | a hypergraph-structure consumer appears (e.g. the MMSBM block-disagreement row above) — run the census first; one GROUP BY over `hyper_incidences`, 100% incidence coverage | **MEASURED + REJECTED 2026-11-20** at 50.2–100% visibility: 1,258,775 distinct 3-node motifs, 17.0% cross-edge multiplicity ≥2; edition's 77.1% is period-panel duplication, partition families (industry/sub_sector/sector) are definitional zeros (`harvest_promotions_and_census_writeup.md` §2.1–2.4). Clique-expansion reopen half FIRED 2026-11-30, also no signal (`hgx_unlock_shelf_probe.md` Lane 1). Remaining trigger = a consumer needing motif/overlap QA on a **deduplicated** panel — not another census |
