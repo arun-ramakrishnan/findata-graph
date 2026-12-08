@@ -562,9 +562,7 @@ class TestShapes:
             {"shape": "hyperedge_roles", "params": {"edge_type": "edition"}},
         ) == ["reader"]
         with pytest.raises(gate.GateError, match="hyperedge_roles"):
-            gate.answer_question(
-                connect(parent), {"shape": "hyperedge_roles", "params": {}}
-            )
+            gate.answer_question(connect(parent), {"shape": "hyperedge_roles", "params": {}})
 
     def test_concept_mappings_for_active_only(self, dbs):
         parent, _ = dbs

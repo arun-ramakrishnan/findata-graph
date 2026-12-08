@@ -190,6 +190,31 @@ def test_coalition_collect_builds_anchor_sets(db):
     assert fact["properties"]["n_members"] == 4
 
 
+def test_coalition_labels_are_unique_per_anchor_member_set(db):
+    """The member set alone repeats across anchors; the label must not.
+
+    ``hyper_edges`` is UNIQUE(edge_type, label) on the SQLite restore axis,
+    so two facts sharing a member set (here via the same two neighbours)
+    must still get distinct labels."""
+    con = connect(db)
+    try:
+        _dyads(
+            con,
+            [
+                ("Anchor Co", "Alpha Ltd", "promoted_by", "r:1"),
+                ("Anchor Co", "Beta Ltd", "same_group", "r:2"),
+                ("Other Anchor", "Alpha Ltd", "promoted_by", "r:3"),
+                ("Other Anchor", "Beta Ltd", "same_group", "r:4"),
+            ],
+        )
+        facts = collect_coalition(con)["facts"]
+    finally:
+        con.close()
+    labels = [f["label"] for f in facts]
+    assert len(labels) == len(set(labels)) == 2
+    assert {tuple(sorted(n for n, _ in f["members"])) for f in facts} == {("Alpha Ltd", "Beta Ltd")}
+
+
 def test_coalition_never_mints_entities(db):
     con = connect(db)
     try:

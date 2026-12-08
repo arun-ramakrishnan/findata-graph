@@ -122,6 +122,7 @@ SHAPE_INTENTS: dict[str, tuple[str, str]] = {
     "edge_neighbors": ("relations", "dyadic relation traversal (§2.1)"),
     "hyperedge_members": ("nary", "hyperedge incidence membership (§2.5)"),
     "hyperedge_labels": ("nary", "whole n-ary family label census (§2.5)"),
+    "hyperedge_roles": ("nary", "role vocabulary of one n-ary family (§2.5)"),
     "event_counterparties": ("events", "event participant rollup (§2.3/§2.4)"),
     "ultimate_parent_of": ("control", "corporate control chain (R3 insight lane)"),
     "insight_counterparts": ("insight", "derived insight counterparts (R3)"),
@@ -258,6 +259,23 @@ def _answer_hyperedge_labels(con: duckdb.DuckDBPyConnection, params: dict) -> li
         for row in con.execute(
             "SELECT label FROM sqlite__hyper_edges WHERE edge_type = ?", (edge_type,)
         ).fetchall()
+    )
+
+
+def _answer_hyperedge_roles(con: duckdb.DuckDBPyConnection, params: dict) -> list[str]:
+    edge_type = params.get("edge_type")
+    if not edge_type:
+        raise ProbeError("hyperedge_roles question needs params.edge_type")
+    return sorted(
+        {
+            row[0]
+            for row in con.execute(
+                "SELECT DISTINCT hi.role FROM sqlite__hyper_incidences hi "
+                "JOIN sqlite__hyper_edges he ON he.id = hi.edge_id "
+                "WHERE he.edge_type = ? AND hi.role IS NOT NULL AND TRIM(hi.role) <> ''",
+                (edge_type,),
+            ).fetchall()
+        }
     )
 
 
@@ -474,6 +492,7 @@ _SHAPES = {
     "edge_neighbors": _answer_edge_neighbors,
     "hyperedge_members": _answer_hyperedge_members,
     "hyperedge_labels": _answer_hyperedge_labels,
+    "hyperedge_roles": _answer_hyperedge_roles,
     "concept_mappings_for": _answer_concept_mappings_for,
     "provenance_agents_for": _answer_provenance_agents,
     "ultimate_parent_of": _answer_ultimate_parent,

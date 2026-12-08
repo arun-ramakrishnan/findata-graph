@@ -57,6 +57,7 @@ from helpers.core.db import DEFAULT_DB_PATH, connect  # noqa: E402
 from helpers.graph.incidence_batch import (  # noqa: E402
     _is_duckdb_conn,
     bulk_replace_hyper_incidences,
+    delete_hyper_edges,
 )
 
 MEMBERSHIP_HYPER_TYPE = "org_membership"
@@ -140,10 +141,7 @@ def apply_derivation(conn, members: dict[str, dict[str, dict]], *, dry_run: bool
     stage: list[tuple] = []
     with conn:
         for label in dropped_edges:
-            conn.execute(
-                "DELETE FROM hyper_edges WHERE edge_type = ? AND label = ?",
-                (MEMBERSHIP_HYPER_TYPE, label),
-            )  # incidences follow by ON DELETE CASCADE
+            delete_hyper_edges(conn, MEMBERSHIP_HYPER_TYPE, label)
         for label, mems in sorted(members.items()):
             props_json = json.dumps({"n_members": len(mems)}, sort_keys=True)
             if label in existing:

@@ -39,6 +39,7 @@ from helpers.core.entity_identity import fold_registry, name_key  # noqa: E402
 from helpers.graph.hyperedge_types import PROMOTER_COALITION_TYPE  # noqa: E402
 from helpers.graph.incidence_batch import (  # noqa: E402
     bulk_replace_hyper_incidences,
+    delete_hyper_edges,
 )
 from helpers.core.vec_search import _is_duckdb_conn  # noqa: E402
 
@@ -54,9 +55,15 @@ SOURCE_TIER = "derive"
 ROLE_TYPES = ("promoted_by", "controlled_by_kmp", "associate_of", "same_group")
 
 
-def _coalition_label(members: list[str]) -> str:
-    """Stable label: ``coalition:<12-hex>`` over the sorted member list."""
-    digest = hashlib.sha256("\n".join(sorted(members)).encode("utf-8")).hexdigest()[:12]
+def _coalition_label(members: list[str], anchor: str) -> str:
+    """Stable label: ``coalition:<12-hex>`` over the anchor and sorted members.
+
+    The member set alone is NOT unique: many companies sit in the same
+    1-hop set (346 of 5,927 live labels collided, one 65 times), and the
+    SQLite restore axis enforces ``UNIQUE(edge_type, label)``. The anchor
+    makes the label a key of the fact.
+    """
+    digest = hashlib.sha256("\n".join([anchor, *sorted(members)]).encode("utf-8")).hexdigest()[:12]
     return f"coalition:{digest}"
 
 
@@ -106,7 +113,7 @@ def collect(conn) -> dict:
         facts.append(
             {
                 "edge_type": COALITION_TYPE,
-                "label": _coalition_label(members),
+                "label": _coalition_label(members, canon(company)),
                 "members": [(m, "member") for m in members],
                 "properties": props,
             }
@@ -169,10 +176,7 @@ def apply_derivation(conn, facts: list[dict], *, dry_run: bool = True) -> dict:
     stage: list[tuple] = []
     with conn:
         for edge_type, label in dropped:
-            conn.execute(
-                "DELETE FROM hyper_edges WHERE edge_type = ? AND label = ?",
-                (edge_type, label),
-            )  # incidences follow by ON DELETE CASCADE
+            delete_hyper_edges(conn, edge_type, label)
         for fact in facts:
             edge_type, label = fact["edge_type"], fact["label"]
             props_json = json.dumps(fact["properties"], sort_keys=True)
@@ -219,9 +223,7 @@ def derive(
     try:
         collected = collect(conn)
         stats = apply_derivation(conn, collected["facts"], dry_run=not apply)
-        print(
-            f"promoter_coalition: facts={stats['facts']} members={stats['members']}"
-        )
+        print(f"promoter_coalition: facts={stats['facts']} members={stats['members']}")
         print(
             f"  {'[dry-run]' if not apply else '[apply]'} new_edges={stats['new_edges']} "
             f"dropped_edges={len(stats['dropped_edges'])} "

@@ -66,9 +66,20 @@ from helpers.graph.hyper_hysc import (  # noqa: E402  # consumer-arc fold (HySC)
 )
 
 FULL_SOURCES = (
-    "sector", "theme", "industry", "sub_sector", "group", "subsidiary",
-    "supply", "index", "edition", "org_membership", "event", "jv",
-    "demerger", "merger",
+    "sector",
+    "theme",
+    "industry",
+    "sub_sector",
+    "group",
+    "subsidiary",
+    "supply",
+    "index",
+    "edition",
+    "org_membership",
+    "event",
+    "jv",
+    "demerger",
+    "merger",
 )
 DEFAULT_SOURCES = ("sector", "theme", "industry", "sub_sector")
 #: D21 full-universe source set (2026-12-06, measured): every family except

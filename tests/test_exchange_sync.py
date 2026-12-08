@@ -1,6 +1,7 @@
 """Tests for helpers/maintenance/exchange_sync.py (D19)."""
 
 import argparse
+import datetime
 import io
 import json
 import sqlite3
@@ -303,7 +304,19 @@ def test_fold_gone_scoped_to_fetched_segments():
     assert gone == [{"exchange": "TSX", "symbol": "IDX.TO", "segment": "tsx60"}]
 
 
-def test_lane_fresh_per_exchange():
+@pytest.fixture
+def pin_today(monkeypatch):
+    """Pin date.today: the freshness fixtures carry fixed 2026-09-16 stamps."""
+
+    class _Pin(datetime.date):
+        @classmethod
+        def today(cls):
+            return datetime.date(2026, 9, 16)
+
+    monkeypatch.setattr(xs, "date", _Pin)
+
+
+def test_lane_fresh_per_exchange(pin_today):
     con = make_con()
     # sse never fetched -> not fresh
     assert xs.lane_fresh(con, "sse", 80) is False
@@ -316,7 +329,7 @@ def test_lane_fresh_per_exchange():
     assert xs.lane_fresh(con, "sse", 7) is False
 
 
-def test_lane_fresh_all_exchanges_must_be_fresh():
+def test_lane_fresh_all_exchanges_must_be_fresh(pin_today):
     con = make_con()
     con.execute(
         "insert into exchange_listings values (null, 'a', null, 'equity', 'NASDAQ', 'main', 'AAPL', '2026-09-16')"
@@ -335,7 +348,7 @@ def test_lane_fresh_all_exchanges_must_be_fresh():
     assert xs.lane_fresh(con, "us", 80) is True
 
 
-def test_lane_fresh_wiki_segment_scoped():
+def test_lane_fresh_wiki_segment_scoped(pin_today):
     con = make_con()
     # TSX rows exist but under the tmx segment, NOT tsx60 -> wiki not fresh
     con.execute(

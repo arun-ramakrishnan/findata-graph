@@ -145,11 +145,11 @@ class TestSnapshot:
         rows = snapshot_con.execute(
             *sa.query(sa.get("metric_lookup"), ["degree_centrality", "Reliance Industries", 5])
         ).fetchall()
-        # rank re-pinned 2 -> 6 (2026-12-05 gate arc): the snapshot's
+        # rank re-pinned 2 -> 6 -> 1 (2026-12-08 gate arc): the snapshot's
         # degree_centrality ordering moved under Reliance as the graph grew;
         # the property under test is that the entity filter returns exactly
         # one row whose rank is its value-order position, not the number.
-        assert len(rows) == 1 and rows[0][0] == "Reliance Industries" and rows[0][3] == 6
+        assert len(rows) == 1 and rows[0][0] == "Reliance Industries" and rows[0][3] == 1
         top = snapshot_con.execute(
             *sa.query(sa.get("metric_lookup"), ["degree_centrality", None, 3])
         ).fetchall()

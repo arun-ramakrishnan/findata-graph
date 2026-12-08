@@ -3,7 +3,7 @@ title: "Expanded-edge insight trials — measure what the new company edges actu
 status: executed
 filed: "2026-12-06"
 executed: "2026-12-06"
-completed_md: 611
+completed_md: "611"
 area: "graph"
 ---
 

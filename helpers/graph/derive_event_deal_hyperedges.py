@@ -42,6 +42,7 @@ from helpers.core.vec_search import _is_duckdb_conn  # noqa: E402
 from helpers.graph.hyperedge_types import EVENT_DEAL_TYPE  # noqa: E402
 from helpers.graph.incidence_batch import (  # noqa: E402
     bulk_replace_hyper_incidences,
+    delete_hyper_edges,
 )
 
 DEAL_TYPE = EVENT_DEAL_TYPE
@@ -56,9 +57,7 @@ SOURCE_TIER = "derive"
 DEAL_EDGE_TYPES = ("jv_with", "acquired", "demerger")
 
 #: Shared-document artifacts, not deals — excluded before the k>=3 floor.
-EXCLUDED_REFS = frozenset(
-    {"derive:relations:The_Chatter", "derive:relations:Points_And_Figures"}
-)
+EXCLUDED_REFS = frozenset({"derive:relations:The_Chatter", "derive:relations:Points_And_Figures"})
 
 MIN_MEMBERS = 3
 
@@ -177,10 +176,7 @@ def apply_derivation(conn, facts: list[dict], *, dry_run: bool = True) -> dict:
     stage: list[tuple] = []
     with conn:
         for edge_type, label in dropped:
-            conn.execute(
-                "DELETE FROM hyper_edges WHERE edge_type = ? AND label = ?",
-                (edge_type, label),
-            )
+            delete_hyper_edges(conn, edge_type, label)
         for fact in facts:
             edge_type, label = fact["edge_type"], fact["label"]
             props_json = json.dumps(fact["properties"], sort_keys=True)

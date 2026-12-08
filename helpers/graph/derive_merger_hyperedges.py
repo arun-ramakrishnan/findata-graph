@@ -67,6 +67,7 @@ from helpers.graph.hyperedge_types import MERGER_HYPEREDGE_TYPES  # noqa: E402
 from helpers.graph.incidence_batch import (  # noqa: E402
     _is_duckdb_conn,
     bulk_replace_hyper_incidences,
+    delete_hyper_edges,
 )
 
 MERGER_TYPE = "merger"
@@ -341,10 +342,7 @@ def apply_derivation(conn, facts: list[dict], *, dry_run: bool = True) -> dict: 
     stage: list[tuple] = []
     with conn:
         for edge_type, label in dropped:
-            conn.execute(
-                "DELETE FROM hyper_edges WHERE edge_type = ? AND label = ?",
-                (edge_type, label),
-            )  # incidences follow by ON DELETE CASCADE
+            delete_hyper_edges(conn, edge_type, label)
         for fact in facts:
             edge_type, label = fact["edge_type"], fact["label"]
             props_json = json.dumps(fact["properties"], sort_keys=True)
