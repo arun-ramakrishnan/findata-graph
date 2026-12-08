@@ -3,7 +3,7 @@ title: "D14 stub convergence — ticker hygiene and an industry→sector path fo
 status: deferred
 filed: "2026-10-16"
 executed: "2026-10-16"
-completed_md: "404"
+completed_md: "404+613"
 area: "helpers/maintenance"
 ---
 
@@ -157,3 +157,117 @@ unresolvable by `enrich_from_yfinance` until S1 lands.
 |---|---|
 | 2026-10-16 | filed; 21 D14 stubs classified out-of-band; S3 cut 118/118 |
 | 2026-10-16 | **S1 executed** (`helpers/maintenance/ticker_hygiene.py`, 22 tests): 4,159 scrip tickers → **3,678 verified Yahoo symbols (88.4%)** — 1,110 `.NS` / 2,568 `.BO`; guarded `UPDATE … WHERE name AND old-ticker`, `skipped_moved=0`. Guard hardening in `enrich_from_yfinance._name_tokens` (accent NFKD fold + plural fold, both sides) recovered +45 false refusals (Sai Parenterals, Shangar Décor, Venky's…). Tier-2 BSE PeerSmartSearch fallback built but **403-blocked from this network** (same as the exchange_sync BSE lane) — 481 scrips remain: renames needing an entity-rename pass + search-absent names, all in `outputs/ticker_hygiene_report.md`. dup/person-census 0 after apply. Chain wiring landed: `--fetch-only` in phase A, `--apply-only` in phase B before `enrich_from_yfinance`. |
+| 2026-12-08 | follow-up filed (§7): the D19 re-mint guard compares exact tickers, so a listing name that is a *rename* of a note-backed company can still mint a stub when the canonical holds an exchange-suffixed ticker |
+| 2026-12-08 | §7 **implemented**: `listed_carrier` (ISIN-first + ticker-base) in the exchange guard; RPT ladder consults the fold ledger by display form (`related_party_sync.py:768`); PCBL variants registered in `_name_fold_ledger.jsonl` + `entity_identifiers` aliases. Measured mint path was the name-only RPT INSERT (`related_party_sync.py:1144`), not `seed_stubs` — both holes closed; residual = name-only mints still need the periodic census pass. Shipped as #613 |
+
+## 7. Follow-up (filed and implemented 2026-12-08, completed.md #613) — the D19 guard misses name-variant re-mints
+
+Surfaced by the 2026-12-08 sector-label backfill on `invested_in`: two
+note-less stubs, `PCBL Chemical` and bare `PCBL` (minted 2026-09-22 from
+the listing names), duplicated the note-backed entity
+`Phillips Carbon Black` (ticker `PCBL.NS`, ISIN `INE602A01031`). The note
+body records the October-2024 legal rename to "PCBL Chemical Limited", so
+the listing name was the *current* one and the stub minted on it was a
+name-variant duplicate that the D19 guard is supposed to stop.
+
+### Why it happened — two holes, and the guard is the smaller one
+
+**(a) The exact-ticker guard.** `helpers/maintenance/exchange_sync.py:983`
+(the filed version) compares the listing's ticker verbatim:
+
+```python
+("select 1 from entities where ticker = ? and entity_type = 'company'",)
+((tk,),)
+```
+
+`tk` for an exchange lane is the bare trading symbol (`PCBL`), while
+canonical companies carry exchange-suffixed Yahoo tickers (`PCBL.NS`,
+written by S1/ticker_hygiene). `'PCBL' != 'PCBL.NS'`, so the guard passes.
+
+**(b) The actual mint path — the guard was never consulted.** Measured
+during implementation: `seed_stubs` always stamps a ticker on the row it
+creates, yet `PCBL Chemical` has `ticker IS NULL`. The row was not minted
+there. It came from the RPT/VIGIL lane,
+`helpers/maintenance/related_party_sync.py:1144`:
+
+```python
+"INSERT OR IGNORE INTO entities (name, entity_type, normalized_name, file_path)"
+
+(" VALUES (?, 'company', ?, NULL)",)
+```
+
+name-only, no carrier check of any kind, fed by filings whose
+`source_ref` is `vigil:rpt:<symbol>`. So hardening the exchange guard
+alone would not have stopped this instance — but it is still the correct
+guard for its own lane (NSE/BSE parse rows do carry `ticker` and `isin`,
+`related_party_sync.py:607`/`:666`), and the *same* 2026-09-22 batch is
+the documented `_loose_key` twin factory, so the lane is a live producer
+of name-variant mints.
+
+Either way the stub's `normalized_name` (`PCBL_Chemical`) then wins the
+shareholding resolver's exact-normalization join
+(`helpers/maintenance/shareholding_sync.py:1251`), which is how 11
+`invested_in` edges, 26 promoter-coalition memberships and 57 graph edges
+hung off the wrong node.
+
+**Why it was not a live re-mint.** The BSE listing row (scrip 506590)
+already existed in `exchange_listings`, so it never appears in the
+refresh's `all_new` set and nothing re-seeded it after 2026-09-22. The
+exposure is a listing that disappears and returns (delist → relist, or a
+segment reassignment that re-reports it as new).
+
+### What landed (2026-12-08)
+
+1. **Exchange guard, hardened.** `helpers/maintenance/exchange_sync.py:964
+   listed_carrier(cur: Any, ticker: str, isin: str = "") -> str | None` —
+   ISIN first (`entity_identifiers`, `identifier_type='isin'`, decisive
+   *when present*: 12,911 of 44,471 live equity rows), then the ticker
+   **base** (`base, _, suffix = tk.partition('.')`, matched against
+   `entities.ticker` with `LIKE base || '.%'` — `_escape_like` at
+   `:959` keeps `%`/`_` literal). Guard site `:1032`:
+   `if tk and listed_carrier(cur, tk, r.get("isin") or ""): continue`.
+   Tests in `tests/test_exchange_sync.py` (34 pass, 4 new): base match,
+   ISIN wins, missing identifier table still mints, metachars literal.
+2. **RPT ladder, hardened.** `helpers/maintenance/related_party_sync.py:768`
+   — after `display = _safe_display(raw)`, the ladder consults
+   `fold.get(name_key(FOOTNOTE_RE.sub("", display)))` and honours the hit
+   only when the canonical exists in this registry. The ledger records the
+   display form ("PCBL Chemical"), while a filing's full legal form
+   ("PCBL Chemical Limited") keeps the tail in its census key, so without
+   this the ladder re-minted the very stub the fold had deleted. Tests:
+   `TestResolvePartyFoldDisplayForm` in `tests/test_related_party_sync.py`
+   (86 pass, 2 new).
+3. **Durable fold record** (no new machinery — both are existing
+   repo-tracked surfaces): `_append_ledger` wrote
+   `{"PCBL Chemical" → "Phillips Carbon Black"}` and `{"PCBL" → …}` into
+   `findata/Misc/_name_fold_ledger.jsonl` (202 rows), and two alias rows
+   went into `entity_identifiers` (`identifier_type='alias'`,
+   `namespace='rpt_variant'`, `source_ref='fold:pcbl_chemical:2026-12-08'`)
+   so the note/classify lane's `get_alias_map` sees them too — it reads
+   identifiers, not the ledger.
+
+Verified against the live store: `PCBL Chemical`, `PCBL Chemical Limited`,
+`PCBL Chemical Ltd` and bare `PCBL` all resolve to `Phillips Carbon Black`
+with 0 mints; `entities` holds at 34,618.
+
+### Residual — what the fix does not promise
+
+- **Name-only mints remain undetectable at the sink.** Nothing in the RPT
+  lane compares a disclosed name to a fold or an ISIN, and filings carry
+  no ISIN. The ledger is the lever only *after* a variant is known: a new
+  rename→mint of the same class still needs a human/periodic census pass
+  (the D14 stub audit is that pass) to register the variant. Treat the
+  ledger row as the fix for a *known* alias, not a re-mint *preventer*.
+- **The shareholding name ladder stays as-is** (non-goal): it already
+  bridges through tickers, and with the stub gone resolves 506590 onto the
+  canonical.
+- **`n_members` restamp untouched.** The fold of the coalition edge left
+  `hyper_edge 157540` storing 5 where 4 incidences exist; DuckDB refuses
+  `UPDATE` on hyper_edges rows that hyper_incidences reference
+  (`helpers/graph/sector_membership.py:86`), so the stale count rides the
+  next derive convergence, alongside 7 pre-existing same-class drifts
+  (country 850, index 1897/1939/1941/34351, group 13368, sector 7).
+
+Evidence for the fold itself (moved/dropped counts, integrity result):
+`doc/improvements/archive/graph/graph_lane_unlocks.md` §5, 2026-12-08
+sweep block.

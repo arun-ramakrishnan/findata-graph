@@ -788,6 +788,16 @@ class TestS2FoldLedgerInvariants:
         def scope_ok(variant: str, canonical: str) -> bool:
             if normalise(variant) == normalise(canonical):
                 return True  # strict-key class
+            # LIVE-RESOLVED class: the variant's alias row points at the
+            # canonical in entity_identifiers (the fold's own durable record,
+            # e.g. a legal rename PCBL Chemical -> Phillips Carbon Black).
+            aliased = con.execute(
+                "SELECT 1 FROM entity_identifiers WHERE identifier_type = 'alias'"
+                " AND identifier_value = ? AND entity_name = ?",
+                (variant, canonical),
+            ).fetchone()
+            if aliased is not None:
+                return True
             from helpers.maintenance.related_party_sync import (  # noqa: E402, PLC0415
                 _loose_key,
             )

@@ -3049,9 +3049,12 @@ class DatabaseIntegrityChecker:
             results[chk.name] = getattr(self, chk.method)()
 
         results["ended"] = datetime.now().isoformat()
-        results["elapsed_s"] = (
-            datetime.fromisoformat(results["ended"]) - datetime.fromisoformat(results["timestamp"])
-        ).total_seconds()
+        # Both stamps are datetime.now().isoformat() values written in this
+        # run (same naive-local encoding); epoch seconds compare cleanly
+        # whatever tz component ty infers for fromisoformat.
+        ended_dt = datetime.fromisoformat(str(results["ended"]))
+        started_dt = datetime.fromisoformat(str(results["timestamp"]))
+        results["elapsed_s"] = ended_dt.timestamp() - started_dt.timestamp()
 
         self.close()  # release the memoized connection
         return results

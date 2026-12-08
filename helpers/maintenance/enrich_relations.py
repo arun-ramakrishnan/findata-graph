@@ -633,7 +633,10 @@ def _guard_cache_age(
     reach this guard (it sits on the cache-load branch only).
     """
     try:
-        age_days = (datetime.now(UTC) - datetime.fromisoformat(fetched_at)).days
+        fetched_dt = datetime.fromisoformat(fetched_at)
+        if fetched_dt.tzinfo is None:
+            fetched_dt = fetched_dt.replace(tzinfo=UTC)
+        age_days = (datetime.now(UTC) - fetched_dt).days
     except ValueError:
         log.warning("cache fetched_at %r unparseable — treating as stale", fetched_at)
         age_days = _CACHE_REFUSE_DAYS + 1

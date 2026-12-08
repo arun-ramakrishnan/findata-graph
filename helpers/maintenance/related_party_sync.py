@@ -758,6 +758,17 @@ def _resolve_party(  # the shared disclosed-party resolution ladder  # noqa: C90
     if hit is None:
         display = _safe_display(raw)
         if display:
+            # Fold-ledger keys are DISPLAY-form name keys (legal tails
+            # stripped): the ledger records the variant as it read on the
+            # stub ("PCBL Chemical"), while a filing discloses the full legal
+            # form ("PCBL Chemical Limited") whose ``ck`` above keeps the
+            # tail — so the fold lookup misses and the ladder re-mints the
+            # very stub the fold deleted (2026-12-08 PCBL case). Consult the
+            # ledger by the display form before minting.
+            ledger_hit = fold.get(name_key(FOOTNOTE_RE.sub("", display)))
+            if ledger_hit is not None and ledger_hit in existing:
+                hit = ledger_hit
+        if display and hit is None:
             # Within-run mints are indexed by CENSUS KEY, not by display
             # string: the registry (census_map) folds case/punctuation
             # variants of every PRE-EXISTING entity, but a name minted

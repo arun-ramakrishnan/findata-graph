@@ -47,7 +47,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 from queue import Queue
-from typing import Literal, overload
+from typing import Any, Literal, overload
 
 REPO = Path(__file__).resolve().parents[2]
 if str(REPO) not in sys.path:
@@ -956,6 +956,48 @@ def is_instrument_series(symbol: str) -> bool:
     return bool(head) and bool(sep) and tail.upper() in INSTRUMENT_SERIES
 
 
+def _escape_like(text: str) -> str:
+    """Escape ``\\``, ``%`` and ``_`` for a ``LIKE … ESCAPE '\\'`` pattern."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def listed_carrier(cur: Any, ticker: str, isin: str = "") -> str | None:
+    """The entity that already IS this listing, else ``None`` (D19 follow-up).
+
+    ISIN is the decisive key and ``entity_identifiers`` already holds it for
+    every verified/note-backed company (6,017 distinct ISINs live 2026-12-08);
+    the ``exchange_listings`` master carries one on only 12,911 of 44,471
+    equity rows, hence the fallback. The fallback compares the ticker
+    **base**, because canonicals carry exchange-suffixed Yahoo tickers
+    (``PCBL.NS``, written by S1/ticker_hygiene) while a listing lane hands
+    over the bare trading symbol (``PCBL``) — the old verbatim compare read
+    those as different companies and minted a second stub (``PCBL Chemical``,
+    folded 2026-12-08, ``d14_stub_ticker_and_industry_convergence.md`` §7).
+    """
+    if isin:
+        try:
+            hit = cur.execute(
+                "select entity_name from entity_identifiers"
+                " where identifier_type = 'isin' and identifier_value = ?",
+                (isin,),
+            ).fetchone()
+        except sqlite3.Error:  # minimal fixtures / older stores lack the table
+            hit = None
+        if hit:
+            return hit[0]
+    tk = (ticker or "").strip().upper()
+    if not tk:
+        return None
+    base, _sep, _suffix = tk.partition(".")
+    hit = cur.execute(
+        "select name from entities where entity_type = 'company'"
+        " and ticker is not null and (upper(ticker) = ? or upper(ticker) = ?"
+        " or upper(ticker) like ? escape '\\')",
+        (tk, base, _escape_like(base) + ".%"),
+    ).fetchone()
+    return hit[0] if hit else None
+
+
 def seed_stubs(
     new_rows: list[Row], apply: bool, con: sqlite3.Connection | None = None
 ) -> list[tuple[str, str]]:
@@ -980,16 +1022,14 @@ def seed_stubs(
             # seed the exchange symbol as ticker — never NULL (NULL-ticker
             # stubs collided with the SSE junk-cleanup signature 2026-09-16)
             tk = r.get("ticker") or r["symbol"]
-            # D19 dedupe guard: an entity already holding this ticker is the
-            # same listed company (NSE/BSE name variants, note rows) — never
-            # seed a second stub for it (duplicate-ticker bug class, 2026-09-16).
-            if (
-                tk
-                and cur.execute(
-                    "select 1 from entities where ticker = ? and entity_type = 'company'",
-                    (tk,),
-                ).fetchone()
-            ):
+            # D19 dedupe guard: an entity that already IS this listing is the
+            # same listed company (NSE/BSE name variants, note rows, a rename
+            # under a different spelling) — never seed a second stub for it
+            # (duplicate-ticker bug class, 2026-09-16). ISIN decides when the
+            # row carries one; the ticker-base fallback catches bare trading
+            # symbols facing suffixed canonical tickers (D19 follow-up
+            # 2026-12-08 — see listed_carrier).
+            if tk and listed_carrier(cur, tk, r.get("isin") or ""):
                 continue
             cur.execute(
                 "insert or ignore into entities (name, ticker, normalized_name,"

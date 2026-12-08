@@ -2132,3 +2132,48 @@ class TestRolePromotion:
         assert self._mint(lane, rows) == {
             ("Sundaram Auto Components", "TVS Motor Company", "controlled_by_kmp", 0)
         }
+
+
+class TestResolvePartyFoldDisplayForm:
+    """The fold ledger is the durable 'this spelling folded into that one'
+    record (``entity_identity.fold_registry``). Its keys are display-form
+    name keys — legal tails stripped — while a filing discloses the full
+    legal form, so the census-key lookup misses and the ladder used to
+    re-mint the folded-away stub (PCBL Chemical, 2026-12-08)."""
+
+    def _resolve(self, raw, *, fold, existing):
+        return rps._resolve_party(
+            raw,
+            {},
+            fold,
+            {},
+            existing,
+            {},
+            max_new_entities=10,
+            new_entities_lk={},
+        )
+
+    def test_legal_tail_resolves_through_ledger(self):
+        hit = self._resolve(
+            "PCBL Chemical Limited",
+            fold={"pcbl chemical": "Phillips Carbon Black"},
+            existing={"Phillips Carbon Black", "Phillips Carbon Black Ltd"},
+        )
+        assert hit == "Phillips Carbon Black"
+
+    def test_ledger_target_must_exist_in_registry(self):
+        # Repo-global ledger, partially-built registry: never point an edge at
+        # a name this registry does not hold (the mint ladder takes over).
+        new_entities: dict = {}
+        hit = rps._resolve_party(
+            "PCBL Chemical Limited",
+            {},
+            {"pcbl chemical": "Phillips Carbon Black"},
+            {},
+            set(),
+            new_entities,
+            max_new_entities=10,
+            new_entities_lk={},
+        )
+        assert hit == "PCBL Chemical"
+        assert hit in new_entities[next(iter(new_entities))][0]

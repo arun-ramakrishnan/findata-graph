@@ -236,7 +236,9 @@ def notes_stale_since(
             if mt > max_mtime:
                 max_mtime = mt
     try:
-        return bool(max_mtime) and datetime.datetime.fromtimestamp(max_mtime) <= db_dt
+        # epoch compare: a naive db stamp is read as local time, an aware one
+        # converts, so both sides land on one timeline whatever the store wrote.
+        return bool(max_mtime) and max_mtime <= db_dt.timestamp()
     except OverflowError, OSError, ValueError:  # clock out-of-range etc.
         return False
 

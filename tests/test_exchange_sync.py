@@ -231,6 +231,75 @@ def test_seed_stubs_dedupe_and_skip_short():
     assert made2 == []  # insert-or-ignore dedupe
 
 
+def _stub_con() -> sqlite3.Connection:
+    con = sqlite3.connect(":memory:")
+    con.execute(
+        "create table entities (name text primary key, ticker text,"
+        " normalized_name text, entity_type text)"
+    )
+    return con
+
+
+def test_seed_stubs_ticker_base_matches_suffixed_canonical():
+    """D19 follow-up: canonicals hold `PCBL.NS`, listing lanes hand `PCBL`.
+
+    The verbatim compare let the stub through — 2026-12-08 fold evidence.
+    """
+    con = _stub_con()
+    con.execute(
+        "insert into entities values (?,?,?,?)",
+        ("Phillips Carbon Black", "PCBL.NS", "Phillips_Carbon_Black", "company"),
+    )
+    rows = [
+        {
+            "exchange": "BSE",
+            "symbol": "506590",
+            "ticker": "PCBL.BO",
+            "name": "PCBL Chemical Ltd",
+            "segment": "main",
+        }
+    ]
+    assert xs.seed_stubs(rows, apply=True, con=con) == []
+    assert con.execute("select count(*) from entities").fetchone() == (1,)
+
+
+def test_seed_stubs_isin_wins_when_ticker_differs():
+    con = _stub_con()
+    con.execute(
+        "create table entity_identifiers (entity_name text, identifier_type text,"
+        " identifier_value text)"
+    )
+    con.execute(
+        "insert into entity_identifiers values (?,?,?)",
+        ("Phillips Carbon Black", "isin", "INE602A01031"),
+    )
+    rows = [
+        {
+            "exchange": "BSE",
+            "symbol": "506590",
+            "name": "Some Renamed Chemicals Ltd",
+            "isin": "INE602A01031",
+            "segment": "main",
+        }
+    ]
+    assert xs.seed_stubs(rows, apply=True, con=con) == []
+
+
+def test_seed_stubs_missing_identifier_table_still_mints():
+    """Minimal fixtures carry no entity_identifiers — the ISIN leg is silent."""
+    con = _stub_con()
+    rows = [{"exchange": "LSE", "symbol": "AZN", "name": "AstraZeneca plc", "segment": "ftse100"}]
+    assert xs.seed_stubs(rows, apply=True, con=con) == [("AstraZeneca plc", "AZN")]
+
+
+def test_seed_stubs_ticker_base_like_metachars_are_literal():
+    """`A_B` must not LIKE-match `AB.NS` — the base is escaped."""
+    con = _stub_con()
+    con.execute("insert into entities values (?,?,?,?)", ("AB Ltd", "AB.NS", "AB_Ltd", "company"))
+    rows = [{"exchange": "X", "symbol": "A_B", "name": "A B Holdings", "segment": "main"}]
+    assert xs.seed_stubs(rows, apply=True, con=con) == [("A B Holdings", "A_B")]
+
+
 def test_seed_stubs_skips_duckdb_constraint_rejection():
     """The DuckDB research store raises duckdb.ConstraintException for the
     violations INSERT OR IGNORE does not cover — the skip-to-worklist
