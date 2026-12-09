@@ -3818,3 +3818,82 @@ class TestChatterDisplayNormalization:
             text, "The Chatter: Making It Work", new_block
         )
         assert not changed  # matched the migrated heading; nothing churned
+
+
+class TestBackfillLabelReversion:
+    """engineering_hunt_2026_12_09 S5b contract: a label written by ANY
+    id-keyed backfill (backfill_metric_labels.py, the 2026-10-29 LLM
+    carrier pass) does NOT survive the next apply_metrics on unchanged
+    input — stable_prefix_replace multiset-matches metric_label as a
+    CONTENT column, so the hand-labelled id goes stale and the
+    re-inserted row carries the writer's own (NULL) label. Measured live
+    2026-12-09: 0 of the 365 carrier-pass ids remain. Any future backfill
+    must either go through the writer's classifier or accept reversion."""
+
+    def _row(self, entity="Senco Gold", raw="Rs 1,700 crore"):
+        return di.Metric(
+            entity=entity,
+            value_raw=raw,
+            metric_label=None,
+            value_num=1700.0,
+            unit="crore",
+            period="FY26",
+            as_of_edition=None,
+            source_quote="revenue of Rs 1,700 crore",
+            source_ref="derive:metrics:Edition_X:12",
+        )
+
+    def test_backfilled_label_reverts_on_reapply(self, tmp_path):
+        conn = _connect(tmp_path)
+        m = self._row()
+        di.apply_metrics([m], conn=conn, dry_run=False)
+        row = conn.execute("SELECT id, metric_label FROM company_metrics").fetchone()
+        assert row["metric_label"] is None
+
+        # the backfill: id-keyed UPDATE, exactly what
+        # backfill_metric_labels.py / the LLM carrier pass did
+        conn.execute(
+            "UPDATE company_metrics SET metric_label = 'revenue' WHERE id = ?",
+            [row["id"]],
+        )
+        conn.commit()
+        assert (
+            conn.execute(
+                "SELECT metric_label FROM company_metrics WHERE id = ?", [row["id"]]
+            ).fetchone()[0]
+            == "revenue"
+        )
+
+        # unchanged re-derivation: same Metric, new apply pass
+        res = di.apply_metrics([m], conn=conn, dry_run=False)
+        assert (res.inserted, res.deleted) == (1, 1)  # label diff = delete + re-insert
+        after = conn.execute("SELECT id, metric_label FROM company_metrics").fetchone()
+        assert after["metric_label"] is None  # reverted, new id
+        assert after["id"] != row["id"]
+        conn.close()
+
+    def test_writer_matching_label_is_sticky(self, tmp_path):
+        # control: when the writer CAN reproduce the label, there is no
+        # churn — the id and the label both survive
+        conn = _connect(tmp_path)
+        m = self._row()
+        m.metric_label = "revenue"
+        di.apply_metrics([m], conn=conn, dry_run=False)
+        row = conn.execute("SELECT id, metric_label FROM company_metrics").fetchone()
+        assert row["metric_label"] == "revenue"
+        res = di.apply_metrics([m], conn=conn, dry_run=False)
+        assert (res.inserted, res.deleted) == (0, 0)
+        after = conn.execute("SELECT id, metric_label FROM company_metrics").fetchone()
+        assert (after["id"], after["metric_label"]) == (row["id"], "revenue")
+        conn.close()
+
+    def test_backfill_docstring_states_the_reversion(self):
+        # the docstring must carry the warning so the next operator of the
+        # script reads it before running a pass
+        import inspect
+
+        import helpers.maintenance.backfill_metric_labels as bfm
+
+        doc = inspect.getdoc(bfm)
+        assert "REVERSION WARNING" in doc
+        assert "stable_prefix_replace" in doc

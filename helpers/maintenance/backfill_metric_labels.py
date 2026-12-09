@@ -11,6 +11,22 @@ and the UPDATE carries `AND metric_label IS NULL` so the pass can never
 overwrite an existing label. A completed run exits 0 regardless of how
 many rows it labeled (exit codes signal execution failure, not data
 outcomes — the #380 doctrine).
+
+REVERSION WARNING (engineering_hunt_2026_12_09 S5b, measured 2026-12-09):
+labels written by ANY id-keyed backfill (this script or the 2026-10-29 LLM
+carrier pass, 365 rows) DO NOT SURVIVE re-derivation — `apply_metrics`
+(helpers/graph/derive_insights.py) rewrites each entity's rows through
+`stable_prefix_replace` (helpers/core/stable_write.py), which multiset-
+matches `metric_label` as a CONTENT column, deletes the stale ids and
+re-inserts rows whose label is whatever the write-time classifier
+produces (NULL for anything the loose matcher here would have caught).
+Census: 0 of the 365 LLM-pass ids remain; 354 reverted to NULL, 9 gone
+with no successor, 2 carried a label through. See
+doc/improvements/archive/pipeline/notes_thin_tail_quality.md:419-426 (D3).
+A backfill is therefore a TEMPORARY annotation at best; the durable
+routes are the write-time classifier or an operator decision that the
+NULL residue is by design (the archive rules the loose whole-quote
+matcher a mislabel trap — do not port it into the writer).
 """
 
 import argparse

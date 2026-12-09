@@ -40,8 +40,8 @@ slices:
     executed: "2026-12-05"
   - id: S9
     title: "Owed — typed DATE for parsed source columns, full-universe extension of the hyper and contract lanes"
-    status: proposed
-    executed: null
+    status: executed
+    executed: "2026-12-06"
   - id: S10
     title: "maint.py exit re-stamp — no maint-full exit leaves a centrality-less graph cache (a rebuild ran, no stamp followed, stamps missing)"
     status: executed
@@ -391,7 +391,7 @@ lands before maint-full (S5) so the sync lanes cannot wipe the dating again.
   - Tests: dating lane + loader 77 (10 new) · company_query 72 (fixture
     extended) · hyper-freshness 10 (4 new) · scale watch + integrity +
     hyper-freshness files 146.
-- **S9 (open; state updated 2026-12-05).** Done: the TIER2 tail
+- **S9 (EXECUTED 2026-12-06 in its own arc: `doc/improvements/archive/graph/graph_reality_s9_closeout.md`, completed.md #609; state updated 2026-12-09).** Typed DATE landed (live sources.duckdb: `rpt_transactions.broadcast_date_parsed` / `period_end_date_parsed` are DATE); full-universe feasibility measured and centralities + core-periphery defaulted to `FULL_SOURCES`; the Devyani/Sapphire effective date stays blocked (no NCLT order). Done: the TIER2 tail
   (run 8, 35 of 35) and the supply-pair convergence (same day, see the
   Execution record). Still open, both need their own arc:
   - **Typed DATE for the parsed source columns.**

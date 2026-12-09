@@ -17834,3 +17834,18 @@ Proposal `archive/graph/centrality_attribution_and_full_scale_hyper_communities.
 - Exposure was delist→relist only: BSE scrip 506590 already existed in `exchange_listings`, so it never entered the refresh's `all_new` set.
 
 Proposal `archive/graph/d14_stub_ticker_and_industry_convergence.md` (§7 follow-up; S2/S3 of the original D14 remain deferred).
+
+## 614. Engineering hunt 2026-12-09 — cosine-gate contention guard, perf budget recalibration, and the metric-label reversion record
+
+**Date:** filed + executed 2026-12-09 · **Area:** `Rust/bench/cosine_gate.py`, `tests/run_perf_benchmarks.py`, `helpers/research/company_query.py`, `helpers/maintenance/{backfill_metric_labels,enrich_from_yfinance}.py`, `tests/test_cosine_gate_contention.py`.
+
+- **S1**: the cosine gate now declares the scale shapes SKIPPED on a loaded box (stdout `SKIP:`, exit 0) instead of recording a ratio that belongs to the box; calibration showed CPU hogs and a 3 GiB allocation never push the ratio below ~0.73 while the recorded reds came at >= ~36% PSI, so the line stays conservative at 40.0 (`COSINE_GATE_PSI_LIMIT` overrides). Negative controls (equal-speed stub PASSes, sleeping stub FAILs, contended box skips without running the scale shapes) pin the contract; five standalone runs read 0.84-0.87x PASS.
+- **S2**: `graph_rebuild` re-profiled: no single addressable term (imports 0.38 s, edge CTAS 2.29 s, HNSW 0.62 s, vertices 0.54 s, warm-mark 0.48 s), five quiet samples median 4.83 s -> budget re-baselined 5.0 -> 10.0.
+- **S3**: six budgets recalibrated to measured x2 with dated comments -- shortest_path_bfs 12.0 -> 8.0, ladder_indexing 15.0 -> 1.0, ppr_edge_attribution 90.0 -> 10.0, graph_link_prediction 8.0 -> 6.0, integrity_check 20.0 -> 12.0, snapshot_check 9.0 -> 6.0; comment table synced.
+- **S4(a)**: `enrich_yfinance` emits `SKIP: ... BLOCKED(network)` when no fetch succeeds instead of a budget FAIL.
+- **S5**: the 2026-10-29 label pass is recorded as reverted (0 of 365 ids survive); the backfill docstring carries a REVERSION WARNING with contract tests, and `company_query` renders NULL labels as a `_unlabelled` coverage key.
+- **S6(a)**: shareholding coverage reads the symbol's own filing count beside the store total.
+- **S7**: re-measured read-only on the purged store (deferred -- the scope ruling is the operator's): L3 HySC sparse K=24 eigsh 7.50 s + KMeans 1.40 s at 0.22 GB, about 4x the banked 2.0 s at the same N; no lane default changed.
+- **S8**: no action (every leftover has an unfired trigger).
+
+Proposal `archive/testing/engineering_hunt_2026_12_09.md` (S7 deferred).

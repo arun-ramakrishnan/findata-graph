@@ -921,9 +921,21 @@ def section_company_metrics(src: Sources, name: str) -> dict:
         [name],
     )
     out: dict[str, list] = {}
+    unlabelled = 0
     for label, raw, period, edition, consolidated in rows:
+        if label is None:
+            # engineering_hunt_2026_12_09 S5c: a NULL metric_label is the
+            # designed write-time classifier residue (the loose matcher was
+            # ruled a mislabel trap) — count it instead of emitting a bare
+            # JSON `None` key that reads as a defect.
+            unlabelled += 1
+            continue
         out.setdefault(label, []).append(
             {"value": raw, "period": period, "as_of_edition": edition, "consolidated": consolidated}
+        )
+    if unlabelled:
+        out["_unlabelled"] = (
+            f"{unlabelled} derived value(s) carry no metric_label (write-time classifier residue; not shown)"
         )
     return out
 
@@ -1029,11 +1041,21 @@ def section_shareholding_recent(src: Sources, name: str, ticker: str | None) -> 
             for r in filings
         ]
     }
+    # engineering_hunt_2026_12_09 S6a: the whole-table count is NOT this
+    # symbol's coverage — "0 of 196 filings (symbol SBIN)" read as a defect
+    # when 196 is every filer in the store. Report the symbol's own count
+    # (the LIMIT 3 window it can see) beside the store total as context.
     total = src.fetch("sources", "shp_filings", "SELECT count(*) FROM {t}")[0][0]
+    symbol_total = (
+        src.fetch("sources", "shp_filings", "SELECT count(*) FROM {t} WHERE symbol = ?", [stem])[0][
+            0
+        ]
+        if stem
+        else 0
+    )
     out["coverage"] = (
-        f"{len(filings)} of {total} filings (symbol {stem or 'n/a'})"
-        if filings
-        else f"0 of {total} filings (symbol {stem or 'n/a'})"
+        f"{symbol_total} filing(s) for symbol {stem or 'n/a'} in store "
+        f"(latest {len(filings)} shown; store total {total})"
     )
     if filings and src.has("sources", "shp_holders"):
         fid = filings[0][0]

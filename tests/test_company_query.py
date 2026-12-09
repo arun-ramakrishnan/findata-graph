@@ -129,6 +129,7 @@ _DDL = {
         [
             ("Acme Bank", "market_capitalization", "1,000 Cr", "latest", None, None),
             ("Acme Bank", "pe_ratio", "10.1", "latest", None, None),
+            ("Acme Bank", None, "over 50% of global output", "latest", None, None),
         ],
     ),
     ("sqlite", "graph_analytics"): (
@@ -526,9 +527,38 @@ class TestSnapshot:
         assert rpt["periods"][1]["counterparties"] == 2
 
     def test_shareholding_coverage_line(self, src):
+        # engineering_hunt_2026_12_09 S6a: the symbol's own filing count is
+        # the coverage; the store total is context, not the denominator.
         shp = cq.snapshot_sections(src, "Acme Bank")["sections"]["shareholding_recent"]
-        assert shp["coverage"] == "1 of 1 filings (symbol ACME)"
+        assert (
+            shp["coverage"]
+            == "1 filing(s) for symbol ACME in store (latest 1 shown; store total 1)"
+        )
         assert shp["top_holders_latest"][0]["holder"] == "Acme Holdings"
+
+    def test_shareholding_coverage_symbol_without_filings(self, src):
+        # the SBIN shape: a known symbol with zero filings must not read as
+        # "0 of <every filer in the store>"
+        shp = cq.section_shareholding_recent(src, "No Filing Co", "NOFIL.NS")
+        assert shp["coverage"] == (
+            "0 filing(s) for symbol NOFIL in store (latest 0 shown; store total 1)"
+        )
+        assert shp["filings"] == []
+
+    def test_company_metrics_null_labels_become_coverage_line(self, src):
+        # engineering_hunt_2026_12_09 S5c: NULL metric_label is designed
+        # residue — counted under _unlabelled, never a bare None key.
+        cm = cq.snapshot_sections(src, "Acme Bank")["sections"]["company_metrics"]
+        assert "None" not in cm and None not in cm
+        assert cm["_unlabelled"] == (
+            "1 derived value(s) carry no metric_label (write-time classifier residue; not shown)"
+        )
+        assert set(cm["market_capitalization"][0]) == {
+            "value",
+            "period",
+            "as_of_edition",
+            "consolidated",
+        }
 
     def test_index_membership_latest_vintage_only(self, src):
         rows = cq.snapshot_sections(src, "Acme Bank")["sections"]["index_membership"]

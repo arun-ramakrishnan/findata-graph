@@ -632,6 +632,71 @@ class TestFetchTodoProgress:
         assert failures == [("Boom Co", "BOOM.NS", "b.md")]
 
 
+# ---------------------------------------------------------------------------
+# main() — perf-runner skip contract (engineering_hunt_2026_12_09 S4a):
+# a dry-run in which EVERY fetch failed is the network's wall, not the
+# code's — the leg must declare `SKIP: ... BLOCKED(network)` on stdout with
+# exit 0 (runner: _SKIP_RE searches stdout, rc must be 0) instead of
+# burning the budget verdict on three timeouts (24 of 24 batteries did).
+# ---------------------------------------------------------------------------
+class TestBlockedNetworkSkip:
+    @pytest.fixture()
+    def conn(self):
+        c = sqlite3.connect(":memory:")
+        c.row_factory = sqlite3.Row
+        c.execute(
+            "CREATE TABLE entities(name TEXT PRIMARY KEY, entity_type TEXT,"
+            " normalized_name TEXT, file_path TEXT, ticker TEXT)"
+        )
+        c.execute("INSERT INTO entities VALUES ('Dead Co','company','Dead_Co','d.md','DEAD.NS')")
+        c.commit()
+        return c
+
+    def _run(self, monkeypatch, conn, fetched, tmp_path):
+        """Run main() dry-run with fetch_todo stubbed to `fetched`."""
+        monkeypatch.setattr(enf, "connect", lambda *a, **k: conn)
+        monkeypatch.setattr(enf, "FETCH_SCRATCH", tmp_path / "s4a_scratch")
+        monkeypatch.setattr(
+            enf,
+            "fetch_todo",
+            lambda todo, workers, aliases: fetched(todo),
+        )
+        argv = ["--company", "Dead Co"]
+        return enf.main(argv)
+
+    def test_all_failed_fetches_skip_on_stdout(self, monkeypatch, conn, capsys, tmp_path):
+        def all_fail(todo):
+            return [], [(name, ticker, path) for name, ticker, path in todo], []
+
+        rc = self._run(monkeypatch, conn, all_fail, tmp_path)
+        out = capsys.readouterr().out
+        assert rc == 0
+        assert out.startswith("SKIP: enrich_yfinance BLOCKED(network)")
+        assert "0 of 1 fetches" in out
+        assert "DEAD.NS" in out
+
+    def test_partial_success_still_budget_bound(self, monkeypatch, conn, capsys, tmp_path):
+        def one_ok(todo):
+            infos = [(n, t, p, {"longName": n + " Limited"}) for n, t, p in todo[:1]]
+            fails = [(n, t, p) for n, t, p in todo[1:]]
+            return infos, fails, []
+
+        rc = self._run(monkeypatch, conn, one_ok, tmp_path)
+        out = capsys.readouterr().out
+        assert rc == 0
+        assert "SKIP:" not in out  # one success => the budget binds again
+
+    def test_apply_only_path_never_skips(self, monkeypatch, conn, capsys, tmp_path):
+        # --apply-only reads staged results; no fetch phase exists, so the
+        # skip must stay unreachable there even with zero staged files.
+        monkeypatch.setattr(enf, "connect", lambda *a, **k: conn)
+        monkeypatch.setattr(enf, "FETCH_SCRATCH", tmp_path / "s4a_scratch")
+        rc = enf.main(["--company", "Dead Co", "--apply-only"])
+        out = capsys.readouterr().out
+        assert rc == 0
+        assert "SKIP:" not in out
+
+
 def test_identity_margin_names_the_rule_that_fired():
     assert identity_margin("DCB Bank", {"longName": "DCB Bank Limited"}) == "exact"
     assert (

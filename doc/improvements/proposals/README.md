@@ -38,7 +38,13 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
-- *(none)*
+- `engineering_hunt_2026_12_09.md` (filed 2026-12-09) — candidate menu from
+  the 2026-12-09 engineering hunt: the cosine gate's cold-core false red
+  (S1), graph_rebuild re-profile (S2), budget recalibration (S3), the
+  enrich_yfinance leg that never completes a fetch (S4), the metric-label
+  pass that did not survive re-derivation (S5), company_query coverage
+  truth (S6); graph-algo and Rust leftovers recorded with their reopen
+  conditions (S7/S8). Nothing is scheduled until the operator picks.
 
 ## Archived proposals
 

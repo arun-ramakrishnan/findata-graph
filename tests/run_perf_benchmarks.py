@@ -203,7 +203,7 @@ _LOAD_RUN_CEIL = float(os.cpu_count() or 1)  # refusal bar: load1 vs cores ("unl
 #                                                exclusions in the lane);
 #                                                peeled leaves are O(1)
 #                                                closed-form each
-#   graph_link_prediction    6.1 s (fb) 8.0     fallback-lane sparse matmul
+#   graph_link_prediction    1.6-2.5 s   6.0     fallback-lane sparse matmul
 #                                                (sub-second) + boot/wire
 #                                                fetch; was 2.5-2.7 s onager
 #   derive_insights          7.2-9.6 s  12.0    serial scan/render wall
@@ -216,9 +216,10 @@ _LOAD_RUN_CEIL = float(os.cpu_count() or 1)  # refusal bar: load1 vs cores ("unl
 #                                                post-fix serial observed
 #                                                9.64 s max, so 12.0 ≈ 1.25×
 #                                                headroom, bfs-style)
-#   graph_rebuild            2.5-2.7 s   5.0     O(E) data-only rebuild
-#                                                (tightened from 8.0 — was
-#                                                a regression ceiling)
+#   ladder_indexing          0.24-0.28 s 1.0     O(N) ladder scan (x2 ≈ 0.5)
+#   graph_rebuild            4.7-5.2 s   10.0    O(E) data-only rebuild
+#                                                (re-baselined 2026-12-09:
+#                                                quiet median 4.83 s)
 #   snapshot_check           4.6 s       6.0     O(tables) verify; grew with
 #                                                S4's per-table zst
 #                                                roundtrip (58 tables)
@@ -226,8 +227,8 @@ _LOAD_RUN_CEIL = float(os.cpu_count() or 1)  # refusal bar: load1 vs cores ("unl
 #                                                graph build + 4 routes;
 #                                                per-route 0.5 s bars live
 #                                                inside bench_routes.py
-#   integrity_check          4.4-4.7 s   10.0    O(entities+relations)
-#                                                (operator-approved headroom);
+#   integrity_check          4.2-5.0 s   12.0    O(entities+relations)
+#                                                (2026-12-09 re-measured);
 #                                                S6 cutover 2026-11-21: the
 #                                                leg reads the canonical
 #                                                store over the quack wire —
@@ -235,7 +236,7 @@ _LOAD_RUN_CEIL = float(os.cpu_count() or 1)  # refusal bar: load1 vs cores ("unl
 #                                                quiet box, budget re-baselined
 #                                                to 20.0 (ceiling, rollback to
 #                                                sqlite would only get faster)
-#   shortest_path_bfs        ~1.2 s      12.0    inner per-route asserts are
+#   shortest_path_bfs        ~3.2 s      8.0     inner per-route asserts are
 #                                                the real gate (1/81 ms);
 #                                                +2 s operator boost 09-26;
 #                                                2026-11-19: _unreachable_dst
@@ -243,10 +244,16 @@ _LOAD_RUN_CEIL = float(os.cpu_count() or 1)  # refusal bar: load1 vs cores ("unl
 #                                                e_all_und scan (10.6 s of
 #                                                the wall was planner
 #                                                pathology)
-#   cosine_knn_ratios        2.4 s       15.0    inner RATIO bars are the
-#                                                real gate (>=1.3x numpy,
-#                                                >=5x pure); outer budget
-#                                                guards only the harness
+#   cosine_knn_ratios        ~11.3 s     25.0    inner RATIO bars are the
+#                                                real gate (live-note >=0.70x
+#                                                numpy); outer budget guards
+#                                                only the harness (2026-12-09
+#                                                S3 sync: this row said 2.4 s /
+#                                                15.0 since the S4 shape growth;
+#                                                registered budget has been 25.0
+#                                                since 2026-11-19, and 12-09 gate
+#                                                timing shows median wall 7.9 s,
+#                                                max 9.1 s — well inside)
 #
 # Super-linear decay (the thing these budgets catch) would show as a leg
 # blowing past its budget at constant corpus: 2-hop slots grow ~E x d,
@@ -258,7 +265,10 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     # measured; the 2.0s budget was calibrated on the notes-era db.
     # Optimization slice (batching the per-entity loop) is optional perf-arc
     # work — re-tighten if it lands.
-    ("integrity_check", ["helpers/misc/database_integrity_check.py"], 20.0),
+    # 12.0 since 2026-12-09 (engineering_hunt S3): three quiet samples read
+    # 4.15 / 4.18 / 5.03 s -- x2 of the ~4.2 s median is 8.4; 12.0 keeps
+    # headroom for the quack-wire variance while still catching a 3x move.
+    ("integrity_check", ["helpers/misc/database_integrity_check.py"], 12.0),
     ("verify_notes", ["helpers/validators/verify_notes.py"], 3.0),
     # --apply (2026-09-03): guard unification made the bare run a dry-run
     # report; the leg times the write path it has always timed (and the 2.0s
@@ -290,7 +300,10 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     # (2026-09-23, S4/S5) — standalone breach measured 6.99s in the run-1155
     # era perf reports (5.33-6.99s band). Re-baseline if the table count
     # jumps again.
-    ("snapshot_check", ["helpers/maintenance/snapshot_db.py", "--check"], 9.0),
+    # 6.0 since 2026-12-09 (engineering_hunt S3): three quiet samples read
+    # 2.92 / 3.20 / 3.28 s -- x2 of the ~3.2 s median is 6.4, so the entry
+    # stays 6.0 (the old 9.0 was already close; this records the sample).
+    ("snapshot_check", ["helpers/maintenance/snapshot_db.py", "--check"], 6.0),
     ("graph_pagerank", ["helpers/graph/algorithms.py", "pagerank", "--top", "10"], 3.0),
     # --compute (graph_centrality_persistent_cache): the centrality legs
     # bypass the v_centrality_* disk cache so these budgets keep
@@ -362,6 +375,10 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     # the vendored v0.5.0 extension + extension-first dispatch measured
     # 2.88s (loaded box, [via onager] in the CLI output). Budget stays 8.0
     # until the operator's quiet-box gate arc re-bases it toward 4.0.
+    # 2026-12-09 (engineering_hunt S3): five quiet samples read 1.57 / 1.83
+    # / 1.87 / 2.04 / 2.53 s -- x2 of the ~1.87 s median is ~3.7. 6.0 keeps
+    # headroom for the boot+wire path while catching a regression the 8.0
+    # entry would miss.
     (
         "graph_link_prediction",
         [
@@ -373,15 +390,25 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
             "jaccard",
             "--no-apply",
         ],
-        8.0,
+        6.0,
     ),
     # Back to ~3.0s since centrality_rebuild_contract (2026-09-22): the
     # rebuild is data-only again — the ten v_centrality_* tables are
     # dropped, not stamped (the stamp is the explicit stamp-centrality
     # lane; its BFS family costs minutes at the 56k-edge scale). The 8.0s
     # budget stays as a regression ceiling, not the expectation.
-    # 5.0 since 2026-09-23 (S5): measured 2.5-2.7s; the old 8.0 was a
-    # post-redistribution regression ceiling, tightened to a real signal.
+    # 10.0 since 2026-12-09 (engineering_hunt S2, re-baselined): five quiet
+    # samples read 4.68 / 4.74 / 4.82 / 4.83 / 5.15 s (median 4.83, PSI cpu
+    # some avg10 <= 4.3%) against the 5.0 line that the 2026-10-01 profile
+    # (2.28 s + 3.0 us*R, ~87% fixed statement overhead) set at half today's
+    # scale. A cProfile of one rebuild found no dominant addressable term:
+    # ~0.38 s imports (0.21 s scipy via algorithm_wrappers), 2.29 s edge
+    # CTAS (1.12 s walk substrate: e_dir ~0.25 + e_all_und ~0.9), 0.68 s
+    # edge tables, 0.62 s HNSW index build, 0.54 s vertices, 0.48 s
+    # warm-mark, 0.38 s embeddings, 0.37 s fingerprints. The budget is
+    # quiet-box x2 per the house rule; the advisory timing watch
+    # (helpers/validators/gate_timing_watch.py, 1.5x over baseline) is the
+    # drift signal, and graph_pending.md:50 retires the old 5 s line.
     # quack arc (2026-10-22): the rebuild is a SWAP build (os.replace of the
     # target inode) — refused while the store is served by the quack server
     # (assert_not_served) and destructive to the live cache. {scratch} = a
@@ -394,7 +421,7 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
             "--duckdb",
             "{scratch}/graph_rebuild.duckdb",
         ],
-        5.0,
+        10.0,
     ),
     # test_coverage_gap_sweep S4 (2026-11-01): legs for the late-October
     # feature wave's hot paths, budgets = measured baseline x2 on the
@@ -456,7 +483,12 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     # connect + best-of-3 harness cost, which hit 8.17s when scheduled
     # right after the minutes-scale --compute legs (page-cache/scheduler
     # pressure). Headroom for that adjacency, no semantics change.
-    ("shortest_path_bfs", ["tests/bench_shortest_path.py"], 12.0),
+    # 8.0 since 2026-12-09 (engineering_hunt S3): three quiet samples read
+    # 3.08 / 3.18 / 3.48 s (plus 3.13 / 3.15 s later, PSI avg10 <= 8.5%),
+    # so x2 of the ~3.2 s median is 6.4 -- 8.0 keeps the operator's 12.0-era
+    # intent (the inner 100ms/250ms per-case bars are the real gate) with a
+    # ceiling that still catches a 2x regression.
+    ("shortest_path_bfs", ["tests/bench_shortest_path.py"], 8.0),
     # 10.0s since 2026-11-28 (SQL write-path arc): quiet-box steady state
     # sat AT the 5.0 budget with no code change — 5.00 exactly on the
     # 2026-11-25 battery (37/39, its one budget fail), 5.30 on the
@@ -528,13 +560,22 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     # synthetic keys — qv 0.075 ms/call, fz 2.9 ms/call post-indexing vs
     # ~10.3/~69.6 ms pre-indexing. The leg asserts its own per-call ceilings
     # (5 ms / 40 ms); the outer budget only guards the harness.
-    ("ladder_indexing", ["tests/bench_ladder_indexing.py"], 15.0),
+    # 1.0 since 2026-12-09 (engineering_hunt S3): three quiet samples read
+    # 0.24 / 0.25 / 0.28 s -- the 15.0 entry could not see a regression
+    # until it passed 60x. x2 of ~0.25 s is 0.5; 1.0 leaves room for a cold
+    # interpreter start (the leg loads DuckDB + the ladder index) while a
+    # real regression still trips it.
+    ("ladder_indexing", ["tests/bench_ladder_indexing.py"], 1.0),
     # ppr_edge_attribution Q3 harness (graph_kernels_ppr_lane §7, live store):
     # leave-one-type-out over the 8 relational PPR types + economic
     # cross-projection. The leg asserts its own wall ceiling (60s); the
     # outer budget guards the harness itself (10 projection loads + 10
-    # batch solves on research.db — measured ~30-40s warm on a quiet box).
-    ("ppr_edge_attribution", ["tests/bench_ppr_edge_attribution.py"], 90.0),
+    # batch solves on research.db).
+    # 10.0 since 2026-12-09 (engineering_hunt S3): three quiet samples read
+    # 2.38 / 2.51 / 2.60 s (the leg itself printed "Q3 harness wall 1.96s");
+    # the old 90.0 could not see a regression until it passed 34x. x2 of
+    # ~2.5 s is 5.0; 10.0 keeps a second x2 for a loaded store.
+    ("ppr_edge_attribution", ["tests/bench_ppr_edge_attribution.py"], 10.0),
     # l1_kernels (rust_betweenness_kernel / rust_closeness_kernel) was retired
     # with its bench: commit 1701a9794 (2026-11-26) deleted
     # tests/bench_l1_kernels.py but left the leg registered here, so every
@@ -598,19 +639,25 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     # RATIOS, NOT absolute q/s. The production script-search shape (717 x 512)
     # asserts rust >= 1.3x numpy and >= 5x the pure loop. S4 adds the shapes
     # where Rust currently loses — live-note (19,356 x 512) and scale
-    # (250k/500k/1M x 384) — with an honest rust/numpy >= 0.14x floor. The
-    # gate prints one per-shape table and a score-based top-1 parity check
-    # (ids are not a stable contract where similarities tie within float32 ulps).
+    # (250k/1M x 384) — with a rust/numpy >= 0.70x floor (raised from 0.14x
+    # 2026-11-25, entry #572: the fused per-row kernel moved production
+    # 0.826 -> 0.442 ms and MIN_SCALE_VS_NUMPY 0.14 -> 0.70). The gate
+    # prints one per-shape table and a score-based top-1 parity check (ids
+    # are not a stable contract where similarities tie within float32 ulps).
     # Absolute numbers were deliberately avoided: they encode this CPU and
     # would punish a faster box, and this 4-core i5-6500 runs `powersave`
     # (3300-3488 MHz observed), so absolute budgets are flaky here.
-    # The floor is not "below the loss regime": it is set by the feasible-window
-    # rule (must beat half the widest healthy ratio, stay under the narrowest).
-    # The old 0.40x floor failed healthy builds 5/5 because Rayon-4 medians span
-    # 0.42-0.77x. Pinning Rayon to one worker narrows the band to 0.17-0.24x, so
-    # 0.14x passes a healthy build 3/3 and still fails a 2x/3x slowdown.
-    # SKIPs with exit 0 when the module is not built; qa's
-    # SCRIPT_KNN_STRICT=1 remains the hard pin for a vanished .so.
+    # Comment above corrected 2026-12-09 (engineering_hunt_2026_12_09 S3):
+    # the old text here described the RETIRED 0.14x floor and a Rayon-pinning
+    # scheme that no longer exists in the gate. The 12-08/12-09 false reds
+    # (0.61-0.65x) were NOT kernel regressions — the live-note shape runs
+    # through a caller->Rayon-worker hand-off whose runqueue wait grows with
+    # box load, and the gate's 5-round Rust-first protocol made Rust the
+    # ramp payer (mechanism + trial table: proposals/engineering_hunt_2026_12_09.md
+    # S1; gate SKIP now declares on stdout, exit 0).
+    # SKIPs with exit 0 when the module is not built (the SKIP line moved to
+    # STDOUT 2026-12-09 — the old stderr wording scored a missing build as a
+    # fast OK); qa's SCRIPT_KNN_STRICT=1 remains the hard pin for a vanished .so.
     # Budget 25.0s since 2026-11-19 (operator call): S4 grew the leg from
     # 2.4s to ~11.3s (production + live-note + 250k/1M scale shapes; the
     # redundant 500k middle point was dropped), and the house rule is

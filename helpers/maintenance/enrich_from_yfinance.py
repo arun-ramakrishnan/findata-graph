@@ -1002,6 +1002,22 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901
             ", ".join(f"{n}({t}) -> {y})" for n, t, y in mismatches),
         )
 
+    # engineering_hunt_2026_12_09 S4(a): when EVERY fetch failed the wall is
+    # the network's, not the code's — 24 of 24 perf batteries ended
+    # `fetched 0/3 ... (3 failed)` and the 5.0 s budget turned three
+    # timeouts into a recurring false red. Declare the perf-runner skip
+    # contract (exit 0 + a `SKIP:` line on STDOUT); the budget binds again
+    # as soon as one fetch succeeds.
+    if failures and not results and not args.apply_only:
+        print(
+            f"SKIP: enrich_yfinance BLOCKED(network) - 0 of {len(todo)} fetches "
+            f"succeeded in {time.perf_counter() - t0:.1f}s "
+            f"({', '.join(t for _n, t, _f in failures[:5])}"
+            f"{' ...' if len(failures) > 5 else ''}); re-measure when the network path works"
+        )
+        conn.close()
+        return 0
+
     if args.fetch_only:
         # Stage results to scratch JSON (one file per company, no store writes)
         staged = 0
