@@ -934,9 +934,14 @@ def section_company_metrics(src: Sources, name: str) -> dict:
             {"value": raw, "period": period, "as_of_edition": edition, "consolidated": consolidated}
         )
     if unlabelled:
-        out["_unlabelled"] = (
-            f"{unlabelled} derived value(s) carry no metric_label (write-time classifier residue; not shown)"
-        )
+        # the residue note is a str among list values — merge on return so
+        # `out` stays honestly typed as dict[str, list]
+        return {
+            **out,
+            "_unlabelled": (
+                f"{unlabelled} derived value(s) carry no metric_label (write-time classifier residue; not shown)"
+            ),
+        }
     return out
 
 

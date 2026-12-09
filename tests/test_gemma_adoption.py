@@ -9,6 +9,7 @@ Hermetic throughout — the sidecar is stubbed at _post_embedding except
 the explicitly live class, which skips when the server is down.
 """
 
+import hashlib
 import json
 import math
 import sqlite3
@@ -17,6 +18,7 @@ import duckdb
 import pytest
 
 from helpers.core import gemma_embedder
+from helpers.core import model_hash_memo as MH
 from helpers.core.embed_cache import EMBED_CACHE_TABLE, cached_embed_batch
 from helpers.maintenance import rebuild_script_search as rss
 
@@ -410,3 +412,55 @@ class TestEmbedQueryErrorCause:
             gemma_embedder.embed_query("find widgets", task="not-a-task")
         assert isinstance(exc.value.__cause__, KeyError), "the originating KeyError was dropped"
         assert "not-a-task" in str(exc.value), "the message must still name the bad task"
+
+
+# --------------------------------------------------------------------------- #
+# Hash memo wiring (new_areas_sweep_2026_12_10 S1)                             #
+# --------------------------------------------------------------------------- #
+class TestHashMemo:
+    """The persistent stat-signature memo (helpers/core/model_hash_memo.py)
+    on the gemma wiring: a hit skips even the first per-process hash, and a
+    changed pin still forces the full hash. Mirrors TestHashMemo in
+    tests/test_local_embedder.py."""
+
+    def _fake_model(self, tmp_path, monkeypatch):
+        fake = tmp_path / "fake.gguf"
+        fake.write_bytes(b"not a real gguf, just bytes")
+        pin = hashlib.sha256(fake.read_bytes()).hexdigest()
+        monkeypatch.setattr(gemma_embedder, "MODEL_PATH", fake)
+        monkeypatch.setattr(gemma_embedder, "MODEL_SHA256", pin)
+        monkeypatch.setattr(gemma_embedder, "_verified", False)
+        return fake, pin
+
+    def test_memo_hit_skips_the_hash(self, tmp_path, monkeypatch):
+        fake, pin = self._fake_model(tmp_path, monkeypatch)
+        MH.remember(fake, pin)
+        monkeypatch.setattr(
+            gemma_embedder.hashlib,
+            "sha256",
+            lambda *a, **k: (_ for _ in ()).throw(AssertionError("memo hit must not hash")),
+        )
+        assert gemma_embedder._hashes_ok() is True
+
+    def test_unmoved_second_call_hashes_once_then_skips(self, tmp_path, monkeypatch):
+        fake, _pin = self._fake_model(tmp_path, monkeypatch)
+        assert gemma_embedder._hashes_ok() is True  # full hash + remember
+        calls = []
+        real_sha = gemma_embedder.hashlib.sha256
+
+        def counting_sha(*a, **k):
+            calls.append(1)
+            return real_sha(*a, **k)
+
+        monkeypatch.setattr(gemma_embedder, "_verified", False)
+        monkeypatch.setattr(gemma_embedder.hashlib, "sha256", counting_sha)
+        assert gemma_embedder._hashes_ok() is True
+        assert calls == []  # memo hit: no second hash of an unmoved file
+
+    def test_memo_never_masks_a_mismatch(self, tmp_path, monkeypatch):
+        fake, pin = self._fake_model(tmp_path, monkeypatch)
+        MH.remember(fake, pin)
+        monkeypatch.setattr(gemma_embedder, "_verified", False)
+        monkeypatch.setattr(gemma_embedder, "MODEL_SHA256", "f" * 64)  # the pin itself changed
+        with pytest.raises(gemma_embedder.GemmaEmbedderError, match="sha256 mismatch"):
+            gemma_embedder._hashes_ok()

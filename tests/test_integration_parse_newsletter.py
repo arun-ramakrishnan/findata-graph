@@ -206,6 +206,13 @@ def synth_project(tmp_path, monkeypatch):
     monkeypatch.setattr(pn, "run_validation", lambda apply: True)
     # run_graph_analytics: always succeed
     monkeypatch.setattr(pn, "run_graph_analytics", lambda: True)
+    # S6a (new_areas_sweep 2026-12-11): apply() calls graph.query.rebuild()
+    # after the SQLite writes; these tests assert SQLite-side effects and
+    # don't need the graph cache rebuilt (under xdist the redirect makes it
+    # run FOR REAL, ~6 s per apply, 76-84% HNSW recreation). Skip it here;
+    # test_idempotent_exit_code opts back out so the rebuild wiring stays
+    # pinned by one test.
+    monkeypatch.setenv("GRAPH_REBUILD", "skip")
 
     return {
         "root": root,
@@ -511,7 +518,15 @@ class TestIdempotency:
             conn.close()
 
     def test_idempotent_exit_code(self, synth_project, monkeypatch):
-        """Both runs should complete without error (exit 0)."""
+        """Both runs should complete without error (exit 0).
+
+        Opt-out of the fixture-wide GRAPH_REBUILD=skip: this is the one
+        apply test that keeps the rebuild-on-apply wiring pinned for real
+        (two applies → two rebuild calls). Under xdist this costs the
+        shared-cache rebuild twice; everywhere else assert_not_served
+        makes it a no-op because the store is quack-served.
+        """
+        monkeypatch.delenv("GRAPH_REBUILD", raising=False)
         _run_apply(synth_project, monkeypatch)
         _run_apply(synth_project, monkeypatch)
 

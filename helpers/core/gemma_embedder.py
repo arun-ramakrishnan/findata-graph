@@ -55,6 +55,15 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+# Standalone entry point (python helpers/core/gemma_embedder.py): resolve the
+# repo root BEFORE the helpers.* imports below — they crash from any other cwd.
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from helpers.core import model_hash_memo  # noqa: E402
+from helpers.core.loopback_http import urlopen_loopback  # noqa: E402
+
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # --- Artifact pin -----------------------------------------------------------
@@ -154,6 +163,9 @@ def _hashes_ok() -> bool:
     global _verified
     if _verified:
         return True
+    if model_hash_memo.stat_matches(MODEL_PATH, MODEL_SHA256):  # S1: an
+        _verified = True  # unmoved artifact skips even the first per-process hash
+        return True
     h = hashlib.sha256()
     with open(MODEL_PATH, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
@@ -163,6 +175,7 @@ def _hashes_ok() -> bool:
             f"{MODEL_PATH} sha256 mismatch: expected {MODEL_SHA256}, got "
             f"{h.hexdigest()} — re-download via the command in the module docstring."
         )
+    model_hash_memo.remember(MODEL_PATH, MODEL_SHA256)  # S1
     _verified = True
     return True
 
@@ -178,7 +191,7 @@ def preflight(port: int | None = None) -> str:
     base = _base_url(port)
     try:
         # scheme+host are the module's own loopback constant, never caller-supplied
-        with urllib.request.urlopen(f"{base}/health", timeout=10) as r:  # noqa: S310
+        with urlopen_loopback(f"{base}/health", timeout=10) as r:  # loopback — never via proxy (S3)
             body = json.load(r)
         if body.get("status") != "ok":
             raise GemmaEmbedderUnavailable(f"embgemma server unhealthy: {body} — {_START_HINT}")
@@ -187,7 +200,7 @@ def preflight(port: int | None = None) -> str:
             f"embgemma server not reachable on {base}: {e} — {_START_HINT}"
         ) from e
     try:
-        with urllib.request.urlopen(f"{base}/v1/models", timeout=10) as r:  # noqa: S310
+        with urlopen_loopback(f"{base}/v1/models", timeout=10) as r:  # loopback (S3)
             body = json.load(r)
         models = body.get("data") or body.get("models") or []
         model_id = ""
@@ -227,7 +240,7 @@ def _post_embedding(text: str, port: int | None = None) -> list[float]:
     )
     try:
         # loopback constant URL, see _base_url
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_S) as r:  # noqa: S310
+        with urlopen_loopback(req, timeout=REQUEST_TIMEOUT_S) as r:  # loopback (S3)
             payload = json.load(r)
     except (urllib.error.URLError, OSError, json.JSONDecodeError) as e:
         raise GemmaEmbedderUnavailable(f"embgemma embed request failed: {e}") from e

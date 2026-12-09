@@ -38,16 +38,38 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
-- `engineering_hunt_2026_12_09.md` (filed 2026-12-09) — candidate menu from
-  the 2026-12-09 engineering hunt: the cosine gate's cold-core false red
-  (S1), graph_rebuild re-profile (S2), budget recalibration (S3), the
-  enrich_yfinance leg that never completes a fetch (S4), the metric-label
-  pass that did not survive re-derivation (S5), company_query coverage
-  truth (S6); graph-algo and Rust leftovers recorded with their reopen
-  conditions (S7/S8). Nothing is scheduled until the operator picks.
+- *(none live — the 2026-12-10 new-areas sweep executed in full and
+  moved to the archive on 2026-12-11; its deferred slices carry named
+  triggers in the archived copy)*
 
 ## Archived proposals
 
+- *(archived 2026-12-11)* — `new_areas_sweep_2026_12_10` (testing/,
+  filed 2026-12-10, executed 2026-12-11, completed.md #615 — the
+  new-areas sweep mined from the repo on 12-10, executed in full the
+  next day: front-door model-hash memo (S1, fan-out 4.7-6.2 → 2.66 s),
+  gates-leg tail-read (S2, 1.18 s), loopback no-proxy guards (S3,
+  misroute 3/10 → 0/30), master_query perf leg + tree-peak RSS column
+  (S4), the preregistered cgroup-shield trial + contended WARN band
+  ≤ 1.5× (S5; S10 supervision declined, setsid stays), the xdist
+  rebuild fix (S6, newsletter file 99.6 → 8.4 s, in-gate 168.2 →
+  11.4 s), the hyper growth record + per-family watcher baselines
+  (S8 + operator-go extension, live watcher quiet, Nifty-1000 WARN
+  gone), the three dated-RPT cross-sections (S11, vault note), typed
+  coalition roles (S12, eval-gate ACCEPT, frozen set v25), and the
+  convo_query memory census + streaming fix (S15, warm peak −22 %).
+  Deferred with named triggers: S7 impact map, S9 layout rung, S13
+  path explanation, S14 ratings dedup. Deferred slices carry their
+  triggers in the archived copy's §1/§3.)
+
+- *(archived 2026-12-09)* — `engineering_hunt_2026_12_09`
+  (testing/, filed + executed 2026-12-09, completed.md #614 — candidate
+  menu from the 2026-12-09 engineering hunt: the cosine gate's cold-core
+  false red (S1), graph_rebuild re-profile (S2), budget recalibration (S3),
+  the enrich_yfinance leg that never completes a fetch (S4), the metric-label
+  pass that did not survive re-derivation (S5), company_query coverage truth
+  (S6); graph-algo and Rust leftovers recorded with their reopen conditions
+  (S7/S8))
 - *(archived 2026-12-06)* —
   `centrality_attribution_and_full_scale_hyper_communities` (#612 — S1–S5:
   four attribution families out of every centrality projection, index

@@ -800,7 +800,10 @@ _GATE_META_RE = re.compile(
 _ELAPSED_RE = re.compile(r"\*\*Elapsed:\*\*\s+([\d.]+)s")
 _GATE_TABLE_SEP_RE = re.compile(r"^\|[\s\-|]+\|$")
 _GATE_TABLE_ROW_RE = re.compile(r"^\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|$")
-_PERF_TABLE_ROW_RE = re.compile(r"^\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|$")
+_PERF_TABLE_ROW_RE = re.compile(
+    r"^\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*"  # label|time|budget|status
+    r"(?:\|\s*([^|]+?)\s*)?\|$"  # optional trailing Peak RSS (MiB) cell (S4 2026-12-11)
+)
 
 
 _PERF_HEADER_RE = re.compile(r"^#\s+make\s+(\S+)\s+—\s+benchmark\s+report\s*$")
@@ -1067,6 +1070,49 @@ def gate_pass_rates(blocks: Sequence[RunBlock]) -> list[float | None]:
     return out
 
 
+# Tail-read + memo state for the latest-run integrity parse (S2,
+# new_areas_sweep_2026_12_10): the report is append-only and the latest run
+# is all the front door ever grades — read backwards in windows from EOF
+# instead of slurping 70 MB, and memoize per (path, size, mtime_ns) so the
+# reports leg's summary and hits passes share one parse per call.
+_INTEGRITY_TAIL_CHUNK = 1 << 20  # reverse-scan window (bytes)
+_INTEGRITY_CACHE: dict[tuple[str, int, int], tuple[CheckRow, ...]] = {}
+
+
+def _latest_run_bytes(path: Path) -> bytes | None:
+    """Bytes from the last top-level ``# `` run header to EOF, read
+    backwards in ~1 MB windows (S2). None when the file has no ``#``
+    header at all — the caller falls back to the full read, keeping the
+    headerless-leading-chunk semantics of the chunk parser. Window-edge
+    straddles are covered by carrying the covered region's first two bytes
+    into the next-earlier scan (``\n# `` is 3 bytes, so 2 carried bytes
+    reconstruct any split)."""
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return None
+    carry = b""
+    with open(path, "rb") as f:
+        pos = size
+        while pos > 0:
+            window = min(_INTEGRITY_TAIL_CHUNK, pos)
+            pos -= window
+            f.seek(pos)
+            buf = f.read(window) + carry
+            idx = buf.rfind(b"\n# ")
+            if idx != -1:
+                start = pos + idx + 1  # keep the newline out of the chunk
+                f.seek(start)
+                return f.read(size - start)
+            carry = buf[:2]
+        # byte-0 header: no preceding newline exists anywhere
+        f.seek(0)
+        if f.read(2) == b"# ":
+            f.seek(0)
+            return f.read(size)
+    return None
+
+
 def parse_integrity_report(path: Path) -> list[CheckRow]:
     """Parse a database integrity report into CheckRow list.
 
@@ -1075,8 +1121,38 @@ def parse_integrity_report(path: Path) -> list[CheckRow]:
     Severity from heading parens (not _CHECKS).
     Section headers: `## LABEL (SEVERITY ...)` — severity is the first
     word in parens (ERROR, WARNING, advisory, gate-failing).
+
+    S2 (new_areas_sweep_2026_12_10): the latest run is tail-read backwards
+    instead of slurping the whole append-only file (70 MB live), and rows
+    are memoized per (path, size, mtime_ns) so the reports leg's summary
+    and hits passes share one parse. A miss (new or changed file) parses
+    fully; entries can never go stale because the key rides the stat.
     """
-    return _parse_integrity_chunk(Path(path).read_text(encoding="utf-8").splitlines())
+    p = Path(path)
+    try:
+        st = p.stat()
+    except OSError:
+        st = None  # let the full read below raise today's error
+    key = None
+    if st is not None:
+        try:
+            key = (str(p.resolve()), st.st_size, st.st_mtime_ns)
+        except OSError:
+            key = None
+        if key is not None:
+            cached = _INTEGRITY_CACHE.get(key)
+            if cached is not None:
+                return list(cached)
+    chunk = _latest_run_bytes(p)
+    if chunk is not None:
+        rows = _parse_integrity_chunk(chunk.decode("utf-8", errors="replace").splitlines())
+    else:
+        rows = _parse_integrity_chunk(p.read_text(encoding="utf-8").splitlines())
+    if key is not None:
+        if len(_INTEGRITY_CACHE) > 8:
+            _INTEGRITY_CACHE.clear()
+        _INTEGRITY_CACHE[key] = tuple(rows)
+    return rows
 
 
 @dataclass(frozen=True)

@@ -1,5 +1,5 @@
 {
-  "version": 24,
+  "version": 25,
   "_note": "ontology_governance S2 frozen question set v2 — DOC-DRIVEN roster derived 2026-09-17 from the live store via ontology_eval_gate.answer_question; coverage map and derivation procedure in doc/procedures/ontology-gate.md. After each ACCEPTED ontology-affecting change, rebaseline explicitly via ontology_eval_gate.py --rebaseline 'completed.md #NNN (change)'. Answers are sorted row-sets; subtree and concept_mappings_for are active-only. | v3 pins added at nic2008_seed_table S2 (subtree x2: nic2008 section J + division 62; the +1 industry->nic2008 crosswalk pin lands with S3 promote); expected computed via answer_question from the gated candidate per doc/procedures/ontology-gate.md roster-extension flow. | xwalk pins re-synced to all active labels post sitting 20260919 (85 labels, incl. narrowMatch stacks). v4 (merger_demerger_hyperedges S4, 2026-10-21): + shape hyperedge_labels; hyper-merger-families / hyper-demerger-families pin the (currently empty) n-ary M&A families — a first landed fact REQUIRES --expect-improve on those ids. | v6 (graph_relational_depth R3, 2026-10-25): + shapes ultimate_parent_of / insight_counterparts pinning the four R3 insight tables (ultimate_parent / hidden_connections / supply_chokepoints / competitive_overlap) — an absent table answers [] (pre-R3 store); the lanes' first apply was the declared improvement. | v7 (company_metrics_grain_and_bank, 2026-11-11): + shape metric_value pinning the certified grain view company_metrics_ruled (ruling A1 — both scopes kept, keyed by consolidated; latest filing within scope wins). An absent view answers [] (pre-grain store); the lane's first apply was the declared improvement. A restatement of a pinned quarter blocks the gate by design — re-pin explicitly, never silently. v8 (rpt_attribution_filer_resolution_and_group_family, 2026-11-11): uparent-hdfc-amc-international re-pinned to the post-fix root (HDFC AMC, was HDFC Bank); uparent-reliance-industries added as the Reliance re-root guard (the inverted 'Holding Company' edge that rooted 238 companies under 'Reliance Lithium Werks B.V' is gone — self-root now); uparent-adani-ports-sez added as a probe-only guard (self-root before AND after — never declare it to the gate). | v9 (rpt_attribution S6 curated family lane, 2026-11-12): + hyper-family-tata pins the family:<name> lane — git-tracked seeds (helpers/misc/family_seeds.json) widened into group by derive_hyperedges, members validated against entities so a seed typo is dropped and printed, never minted; growing a family is an operator curation edit to that file. A store without the lane answers [] — the lane's first apply was the declared improvement. v10 (2026-11-12): hyper-family-tata re-pinned to the 233-member mode-1 core-only seed union (curated + declared-by-2-filers; seeds v2) after the Titan dedup fold and the ruled Hinduja Automotive fact (Ashok Leyland roots at Hinduja Automotive). Gate ACCEPT with --expect-change edge-rallis-india-same-group,hyper-family-tata. v11 (2026-11-12, polarity slice + replay-mint fork guard): uparent-hdfc-amc-international re-pinned to HDFC Bank (depth 2 — the earlier HDFC AMC stop was the duplicate-entity artifact; three HDFC AMC* entities exist), edge-rallis-india-same-group re-pinned to the 25-name post-polarity list (the step-down flatten moves generic-holdco rows into same_group). Gate ACCEPT with --expect-change edge-rallis-india-same-group,uparent-hdfc-amc-international. v12 (2026-11-12 canonical-name folds, proposal archive/graph/canonical_name_resolution.md): edge-rallis-india-same-group re-pinned to the 22 canonical spellings (variant duplicates THE TATA POWER COMPANY / Tata Power Company / The Indian Hotels Company folded away; Titan/Titan company and Tata AIG Co/Company duplicates remain visible debt in unlisted clusters); hyper-family-tata 233 -> 230 (duplicate membership spellings collapsed). v13 (2026-11-12, name_token_family_seed_lane S3 first apply): +6 hyper-family pins (godrej/icici/raymond/jsw/welspun/aarti) matching family_seeds.json v5; expected = sorted seed members.\nS4 (group_membership_compaction): +3 vigil hyperedge_members pins hyper-group-tcs/hyper-group-reliance/hyper-group-mam (v14 -> v15, 2026-11-12).\nv16 (2026-11-12, group_discovery_scale_lane S3): +16 family pins from v6 seeds.\nv17 (2026-11-12, group_discovery_scale_lane S3 second apply): +9 family pins (Mahindra/Bharti/Vedanta/Reliance/SP Group/Torrent/Max/Jubilant/Leela) + refreshed expected for hyper-family-aditya-birla & hyper-family-jsw (v7 extensions).\nv18 (2026-11-12, v7 second apply): refreshed hyper-family-jsw + hyper-family-tata expectations, added hyper-family-aditya-birla (extended family).\nv19 (2026-11-13): +25 hyper-mnc-* pins for the MNC arm lane (mnc:<parent> labels; expected = sorted member lists from mnc_seeds.json v1); refreshed hyper-family-tata expected 230 -> 238 (family_seeds.json v8 expansion).\nv20 (2026-11-13): removed hyper-family-hindunilvr / hyper-family-colpal (relabeled to mnc:Unilever plc / mnc:Colgate-Palmolive).\nv21 (2026-11-13): removed hyper-mnc-cie-automotive; refreshed hyper-family-mahindra expected (CIE Automotive India added). | v23 (expanded_edge_followon S3, 2026-12-06): + shape hyperedge_roles (role-reading SHAPE — a pure role fold moves no member set, so hyperedge_members reports UNCHANGED); hyper-roles-group pins the 640-value group vocabulary pre-fold.",
   "questions": [
     {
@@ -8386,6 +8386,7 @@
         "Hyundai Motor Company",
         "Hyundai Motor India",
         "Indag Rubber",
+        "India Motor Parts and Accessories",
         "India Nippon Electricals",
         "Innoviz Technologies",
         "Inovance Technology",
@@ -8397,6 +8398,7 @@
         "KPIT Technologies",
         "Kinetic Engineering",
         "Kokusan Denki",
+        "Kross",
         "Landmark Cars",
         "Lucas Indian Service",
         "Lumax Auto Technologies",
@@ -8410,6 +8412,7 @@
         "Ola Electric Mobility",
         "Piaggio Group",
         "Plastic Omnium",
+        "Popular Vehicles and Services",
         "Precision Camshafts",
         "Pritika Auto Industries",
         "Racl Geartech",
@@ -8427,6 +8430,7 @@
         "Stanley Electric",
         "Studds Accessories",
         "Subros",
+        "Sundaram-Clayton",
         "Sundram Fasteners",
         "Suprajit Engineering",
         "TSF Investments",
@@ -15838,10 +15842,23 @@
         "\"wos\"",
         "\"wosds\""
       ]
+    },
+    {
+      "id": "hyper-roles-promoter-coalition",
+      "shape": "hyperedge_roles",
+      "params": {
+        "edge_type": "promoter_coalition"
+      },
+      "expected": [
+        "associate",
+        "group_peer",
+        "kmp_controller",
+        "promoter"
+      ]
     }
   ],
   "rebaselined": {
-    "at": "2026-12-06T05:20:22+00:00",
-    "ref": "expanded_edge_followon S1/S2 apply (6,841 promoter_coalition + 144 event_deal; gate ACCEPT 239 unchanged/1 improved)"
+    "at": "2026-12-11T05:00:04+00:00",
+    "ref": "new_areas_sweep_2026_12_10 S12: typed promoter_coalition roles (role=strongest gathering relation, precedence promoted_by>controlled_by_kmp>associate_of>same_group; raw relations kept in properties.relations)"
   }
 }

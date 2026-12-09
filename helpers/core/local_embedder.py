@@ -17,11 +17,14 @@ carry an instruction prefix, documents must NOT. An index row embedded with
 scores. Keeping both functions (and the prefix constant) here means the rule
 lives in exactly one place and the prefix asymmetry is unit-tested.
 
-Model artifact: ``models/bge-small-en-v1.5-q8_0.gguf`` (~35MB, gitignored,
-sha256-pinned below). Fetch once with:
+Model artifact: ``models/granite-embedding-97M-multilingual-r2-Q8_0.gguf``
+(~115MB, gitignored, sha256-pinned below). Fetch once with:
 
-    mkdir -p models && curl -L -o models/bge-small-en-v1.5-q8_0.gguf \\
-        "https://huggingface.co/CompendiumLabs/bge-small-en-v1.5-gguf/resolve/main/bge-small-en-v1.5-q8_0.gguf"
+    mkdir -p models && curl -L -o models/granite-embedding-97M-multilingual-r2-Q8_0.gguf \\
+        "<MODEL_URL>"
+
+(the bge-small artifact/URL/hash live on below as the documented rollback
+constants — the swap note at the artifact pin records why)
 
 No network at index or query time, ever — the only fetch is the manual
 download above; ``available()`` verifies the file hash before use.
@@ -54,6 +57,15 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+
+# Standalone entry point (python helpers/core/local_embedder.py): resolve the
+# repo root BEFORE the helpers.* imports below — they crash from any other cwd.
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from helpers.core import model_hash_memo  # noqa: E402
+from helpers.core.loopback_http import urlopen_loopback  # noqa: E402
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -130,7 +142,7 @@ def _sidecar_healthy() -> bool:
     """Loopback /health probe. Sub-ms when up, immediate refused when down;
     the 0.5s timeout only bounds a hung server (auto then fails safe)."""
     try:
-        with urllib.request.urlopen(  # noqa: S310 — loopback, host from env
+        with urlopen_loopback(  # loopback, host from env — never via proxy (S3)
             f"http://{_SIDECAR_HOST}:{_SIDECAR_PORT}/health", timeout=0.5
         ) as r:
             return json.load(r).get("status") == "ok"
@@ -147,7 +159,7 @@ def _sidecar_vec(text: str) -> list[float]:
         body,
         {"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=120) as r:  # noqa: S310  # loopback, host from env
+    with urlopen_loopback(req, timeout=120) as r:  # loopback, host from env — never via proxy (S3)
         vec = json.load(r)["data"][0]["embedding"]
     if len(vec) != DIM:
         raise RuntimeError(
@@ -169,7 +181,7 @@ def _sidecar_vecs(texts: list[str]) -> list[list[float]]:
         body,
         {"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=120) as r:  # noqa: S310  # loopback, host from env
+    with urlopen_loopback(req, timeout=120) as r:  # loopback, host from env — never via proxy (S3)
         rows = json.load(r)["data"]
     if len(rows) != len(texts):
         raise RuntimeError(
@@ -200,8 +212,10 @@ def _sidecar_ready_for(mode: str) -> bool:
     return healthy
 
 
-# Load-once cache. _verified guards the (one-off, ~0.1s) sha256 check so
-# repeated available() calls don't re-hash the 35MB file per process.
+# Load-once cache. _verified guards the (one-off, ~0.8s) sha256 check so
+# repeated available() calls don't re-hash the 115MB file per process; the
+# stat-signature memo (model_hash_memo, S1) also skips the FIRST process
+# hash while the artifact is unchanged since its last verification.
 _MODEL = None
 _verified = False
 
@@ -237,6 +251,9 @@ def _hashes_ok() -> bool:
     global _verified
     if _verified:
         return True
+    if model_hash_memo.stat_matches(MODEL_PATH, MODEL_SHA256):  # S1: an
+        _verified = True  # unmoved artifact skips even the first per-process hash
+        return True
     h = hashlib.sha256()
     with open(MODEL_PATH, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
@@ -246,6 +263,7 @@ def _hashes_ok() -> bool:
             f"{MODEL_PATH} sha256 mismatch: expected {MODEL_SHA256}, got "
             f"{h.hexdigest()} — re-download via the command in the module docstring."
         )
+    model_hash_memo.remember(MODEL_PATH, MODEL_SHA256)  # S1
     _verified = True
     return True
 

@@ -16,6 +16,14 @@ dyadic graph is untouched: no ``graph_edges`` row is written, created, or
 removed here. Member names must already exist in ``entities`` — this lane
 does not mint companies; an unresolved name is reported, not written.
 
+Member roles (new_areas_sweep S12, 2026-12-11): the incidence role
+carries the gathering relation with documented precedence
+(``promoted_by`` → ``promoter``, ``controlled_by_kmp`` →
+``kmp_controller``, ``associate_of`` → ``associate``, ``same_group`` →
+``group_peer`` — ``COALITION_ROLE_PRECEDENCE`` in
+``hyperedge_types``); every relation that gathered a member stays in
+its ``properties.relations`` list, so no information is lost.
+
 Provenance: source_ref ``derive:coalition_hyperedges`` maps to the
 ``derive_coalition_hyperedges`` agent. Dry-run is the default;
 ``--apply`` writes inside one transaction.
@@ -36,7 +44,10 @@ if str(_REPO_ROOT) not in sys.path:
 
 from helpers.core.db import DEFAULT_DB_PATH, connect  # noqa: E402
 from helpers.core.entity_identity import fold_registry, name_key  # noqa: E402
-from helpers.graph.hyperedge_types import PROMOTER_COALITION_TYPE  # noqa: E402
+from helpers.graph.hyperedge_types import (  # noqa: E402
+    COALITION_ROLE_PRECEDENCE,
+    PROMOTER_COALITION_TYPE,
+)
 from helpers.graph.incidence_batch import (  # noqa: E402
     bulk_replace_hyper_incidences,
     delete_hyper_edges,
@@ -48,8 +59,8 @@ SOURCE_REF = "derive:coalition_hyperedges"
 AGENT_ID = "derive_coalition_hyperedges"
 AGENT_NAME = "derive_coalition_hyperedges (expanded_edge_followon S1)"
 AGENT_SCRIPT = "helpers/graph/derive_coalition_hyperedges.py"
-AGENT_VERSION = "baseline"
-AGENT_AS_OF = "2026-12-06"
+AGENT_VERSION = "typed-roles"
+AGENT_AS_OF = "2026-12-11"
 SOURCE_TIER = "derive"
 
 ROLE_TYPES = ("promoted_by", "controlled_by_kmp", "associate_of", "same_group")
@@ -72,7 +83,9 @@ def collect(conn) -> dict:
 
     Returns ``{"facts": [...], "skipped": [...], "unresolved": [...]}``.
     ``facts`` entries carry ``edge_type``, ``label``, ``members``
-    (``(name, role)`` pairs, role always ``member``) and ``properties``.
+    (``(name, role)`` pairs, role typed by ``COALITION_ROLE_PRECEDENCE``)
+    and ``properties`` (each member keeps every gathering relation in
+    ``relations`` — the incidence role is only the strongest one).
     """
     known = {name for (name,) in conn.execute("SELECT name FROM entities")}
     try:
@@ -87,16 +100,22 @@ def collect(conn) -> dict:
         "SELECT source, target, edge_type FROM graph_edges WHERE edge_type IN "
         "('promoted_by','controlled_by_kmp','associate_of','same_group')"
     ).fetchall()
-    cand: dict[str, set[str]] = defaultdict(set)
-    for src, tgt, _et in rows:
-        cand[src].add(tgt)
-        cand[tgt].add(src)
+    cand: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    for src, tgt, et in rows:
+        cand[src][tgt].add(et)
+        cand[tgt][src].add(et)
 
     facts: list[dict] = []
     skipped: list[dict] = []
     unresolved: list[dict] = []
     for company, neighbours in cand.items():
-        members = sorted({canon(m) for m in neighbours} - {canon(company)})
+        anchor = canon(company)
+        gathered: dict[str, set[str]] = defaultdict(set)
+        for m, ets in neighbours.items():
+            cm = canon(m)
+            if cm != anchor:
+                gathered[cm].update(ets)
+        members = sorted(gathered)
         if len(members) < 2:
             skipped.append({"company": company, "reason": "fewer than 2 members"})
             continue
@@ -104,9 +123,25 @@ def collect(conn) -> dict:
         if missing:
             unresolved.append({"company": company, "names": missing})
             continue
+        typed: list[tuple[str, str, list[str]]] = []
+        for m in members:
+            rels = sorted(gathered[m])
+            role = next((r for d, r in COALITION_ROLE_PRECEDENCE if d in gathered[m]), None)
+            if role is None:
+                # Defensive: every member arrives through one of the four
+                # dyad types, so this is unreachable today — skip loudly
+                # rather than mint a fact with a role the vocabulary
+                # (and the integrity gate) does not know.
+                skipped.append(
+                    {"company": company, "member": m, "reason": "no known gathering relation"}
+                )
+                break
+            typed.append((m, role, rels))
+        if len(typed) != len(members):
+            continue
         props = {
             "n_members": len(members),
-            "members": [{"name": m, "role": "member"} for m in members],
+            "members": [{"name": m, "role": role, "relations": rels} for m, role, rels in typed],
             "anchor": canon(company),
             "dyad_types": sorted({et for s, t, et in rows if s == company or t == company}),
         }
@@ -114,7 +149,7 @@ def collect(conn) -> dict:
             {
                 "edge_type": COALITION_TYPE,
                 "label": _coalition_label(members, canon(company)),
-                "members": [(m, "member") for m in members],
+                "members": [(m, role) for m, role, _rels in typed],
                 "properties": props,
             }
         )

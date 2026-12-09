@@ -360,7 +360,7 @@ def _matrix_cache_key(con: ConvoConnections, dims: int) -> tuple | None:
 
 
 def _fetch_scan_tables(con: ConvoConnections):
-    """Meta + embeddings Arrow tables, row-aligned by scan order.
+    """Meta Arrow table + streamed embedding matrix, row-aligned by scan order.
 
     Two queries, not one: a wide select that mixes the FIXED_SIZE_LIST
     vector column with VARCHAR metadata is dramatically slower to
@@ -368,6 +368,15 @@ def _fetch_scan_tables(con: ConvoConnections):
     864 ms combined vs 161 ms embeddings-only + 18 ms meta-only). The
     row ORDER is identical (no ORDER BY, same scan order), which is what
     lets the row masks line up with the matrix.
+
+    The embeddings stream through ``fetch_record_batch`` into a
+    preallocated float32 array (new_areas_sweep S15, 2026-12-11): the old
+    whole-table ``to_arrow_table`` left DuckDB's full scan result cached
+    in the connection (~846 MiB RSS for a 419 MiB column on the 277k
+    store) AND forced ``combine_chunks`` to make a second full matrix
+    copy — a ~1.4 GiB build peak for a 406 MiB matrix. Streaming caps
+    the transient at one batch and the connection never holds the whole
+    result.
     """
     try:
         cols = _convo_columns(con)
@@ -385,49 +394,85 @@ def _fetch_scan_tables(con: ConvoConnections):
         meta = con.ddb.sql(
             f"SELECT {', '.join(want)} FROM convo_search WHERE embedding IS NOT NULL"  # noqa: S608  # want is a closed list of known column names
         ).to_arrow_table()
-        emb_tbl = con.ddb.sql(
-            "SELECT embedding FROM convo_search WHERE embedding IS NOT NULL"
-        ).to_arrow_table()
+        n_rows = con.ddb.sql(
+            "SELECT COUNT(*) FROM convo_search WHERE embedding IS NOT NULL"
+        ).fetchall()[0][0]
+        if n_rows == 0:
+            return None
+        mat = _stream_embeddings(con, n_rows)
     except Exception:  # noqa: BLE001  # any read shape we cannot plan -> SQL leg
         return None
-    if emb_tbl.num_rows == 0 or meta.num_rows != emb_tbl.num_rows:
+    if mat is None:
+        return None
+    if meta.num_rows != n_rows:
         # A row-count disagreement means the two scans saw different
         # snapshots (concurrent write) — the masks would silently misalign.
         return None
-    return meta, emb_tbl
+    return meta, mat
 
 
-def _matrix_entry(tbl, emb_tbl, n_rows: int, dims: int, key) -> dict | None:
-    """Validate the Arrow shape and build the cacheable matrix entry.
+def _stream_embeddings(con: ConvoConnections, n_rows: int):
+    """Stream the embedding column into a preallocated (n_rows, width)
+    float32 matrix; None when the shape is not a dense fixed-size list.
 
-    Degrades to None (SQL leg) on any shape we cannot treat as a dense
-    matrix: variable-length lists, ragged rows, or a stored width that
-    disagrees with convo_meta's embed_dims.
+    Each record batch is converted and copied into the destination
+    immediately, so neither the whole Arrow table nor a contiguous
+    ``combine_chunks`` copy ever coexists with the destination (S15).
     """
+    import numpy as np
     import pyarrow as pa
 
-    emb = emb_tbl.column("embedding").combine_chunks()
-    if not pa.types.is_fixed_size_list(emb.type):
-        # variable-length list: an all-NULL tail or ragged rows would make the
-        # reshape a lie — take the SQL leg instead of guessing.
+    try:
+        reader = con.ddb.sql(
+            "SELECT embedding FROM convo_search WHERE embedding IS NOT NULL"
+        ).fetch_record_batch(8192)
+        mat: np.ndarray | None = None
+        filled = 0
+        for batch in reader:
+            col = batch.column(0)
+            if not pa.types.is_fixed_size_list(col.type):
+                # variable-length list: an all-NULL tail or ragged rows would
+                # make the reshape a lie — take the SQL leg instead of guessing.
+                return None
+            width = int(col.type.list_size)
+            if mat is None:
+                mat = np.empty((n_rows, width), dtype=np.float32)
+            arr = col.flatten().to_numpy(zero_copy_only=False)
+            if arr.size != len(col) * width:
+                return None  # ragged rows: the reshape would be a lie
+            mat[filled : filled + len(col)] = arr.reshape(-1, width)
+            filled += len(col)
+    except Exception:  # noqa: BLE001  # any read shape we cannot plan -> SQL leg
         return None
-    width = int(emb.type.list_size)
-    if width != int(dims):
+    if mat is None or filled != n_rows:
+        return None
+    return mat
+
+
+def _matrix_entry(tbl, mat, n_rows: int, dims: int, key) -> dict | None:
+    """Validate the streamed matrix and build the cacheable entry.
+
+    Degrades to None (SQL leg) on any shape we cannot treat as a dense
+    matrix: a stored width that disagrees with convo_meta's embed_dims.
+    (The fixed-size-list and row-count guards live in ``_stream_embeddings``
+    since the S15 streaming rewrite.)
+    """
+    import numpy as np
+    import pyarrow.compute as pc
+
+    if mat.shape != (n_rows, int(dims)):
         # The stored vectors and convo_meta disagree; the old SQL leg raised a
         # DuckDB cast error here. Degrade to the lexical leg instead of dying.
         if key is not None:
             log.warning(
                 "convo_search embedding width %s != embed_dims %s — cosine leg disabled",
-                width,
+                mat.shape[1] if mat.ndim == 2 else "?",
                 dims,
             )
         return None
-    import numpy as np
-    import pyarrow.compute as pc
-
-    mat = emb.flatten().to_numpy(zero_copy_only=False).reshape(n_rows, width)
-    mat = np.asarray(mat, dtype=np.float32)
-    norms = np.linalg.norm(mat, axis=1)
+    # einsum fuses the multiply+reduce; linalg.norm materializes a full
+    # x*x temporary (+406 MiB on the 277k store, S15 2026-12-11).
+    norms = np.sqrt(np.einsum("ij,ij->i", mat, mat))
     return {
         "table": tbl,
         "mat": mat,
@@ -450,9 +495,10 @@ def _load_matrix(con: ConvoConnections, dims: int, *, cache_only: bool = False) 
     """Whole-store embedding matrix + row keys, Arrow -> numpy (cached).
 
     Returns None when numpy/pyarrow is unavailable or the store cannot be
-    read this way; the caller then takes the SQL leg. The returned dict
-    keeps the Arrow table alive because `mat` is a zero-copy view into
-    its buffers.
+    read this way; the caller then takes the SQL leg. Since the S15
+    streaming rewrite the matrix owns its buffer outright — no Arrow
+    table is kept alive underneath it, and the build never holds two
+    full copies at once.
     """
     try:
         import numpy  # noqa: F401  # availability guard: the helpers below import unguarded
@@ -473,8 +519,8 @@ def _load_matrix(con: ConvoConnections, dims: int, *, cache_only: bool = False) 
     fetched = _fetch_scan_tables(con)
     if fetched is None:
         return None
-    tbl, emb_tbl = fetched
-    entry = _matrix_entry(tbl, emb_tbl, emb_tbl.num_rows, dims, key)
+    tbl, mat = fetched
+    entry = _matrix_entry(tbl, mat, mat.shape[0], dims, key)
     if entry is None:
         return None
     if key is not None:

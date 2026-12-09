@@ -483,9 +483,12 @@ def test_dyadic_fire_does_not_mask_hyper_watch(
 
 def test_live_hyper_thresholds_match_doctrine() -> None:
     """Shipped hyper constants must equal the recorded anchors, not drift."""
-    assert graph_scale_watch.H_INCIDENCE_WARN == 100_000
+    assert graph_scale_watch.H_INCIDENCE_WARN == 120_000  # 12-11 re-anchor: verified bench point
     assert graph_scale_watch.H_INCIDENCE_FIRE == 250_000
-    assert graph_scale_watch.MAX_HYPEREDGE_WARN == 1_000
+    assert graph_scale_watch.MAX_HYPEREDGE_WARN == 1_000  # unknown-family floor only
+    assert graph_scale_watch.FAMILY_MAX_SLACK == 1.25
+    assert graph_scale_watch.FAMILY_MAX_COST_FLOOR == 64
+    assert graph_scale_watch.FAMILY_MAX_BASELINE["index"] == 1_006
     assert graph_scale_watch.CLIQUE_TAX_WARN == 3_400_000
 
 
@@ -529,13 +532,59 @@ def test_hyper_giant_outside_lane_scope_does_not_warn(
 def test_hyper_giant_inside_lane_scope_still_warns(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(graph_scale_watch, "MAX_HYPEREDGE_WARN", 5)
-    db = _mk_hyper_family_db(tmp_path, {"sector": (50,), "country": (2,)})
+    """A lane family grown past its own baseline (×1.25 slack, ≥64 floor)
+    still warns — the per-family threshold decides, not the flat 1,000."""
+    monkeypatch.setattr(graph_scale_watch, "FAMILY_MAX_BASELINE", {"sector": 60})
+    db = _mk_hyper_family_db(tmp_path, {"sector": (80,), "country": (2,)})
     rc = graph_scale_watch.main(["--check", "--db", str(db)])
     out = capsys.readouterr().out
     assert rc == 0, "report-only — never a gate failure"
+    assert "max hyperedge over family baseline" in out
+    assert "sector 80 >= threshold 75" in out
+    assert "(max hyperedge=80 all families, 80 in lane scope" in out
+
+
+def test_family_baseline_at_expected_size_is_quiet(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """index at its 1,006 baseline (the Nifty 1000 edge) must NOT warn —
+    the permanent false positive the per-family baseline exists to end."""
+    db = _mk_hyper_family_db(tmp_path, {"index": (1_006,), "sector": (3,)})
+    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "WARN" not in out
+    assert "1,006 in lane scope" in out
+
+
+def test_family_threshold_decisions(capsys: pytest.CaptureFixture[str]) -> None:
+    """Direct threshold reads: slack multiplication, the 64-member cost
+    floor, and the unknown-family fallback to the flat MAX_HYPEREDGE_WARN."""
+    # grown index: 1,006 baseline × 1.25 → 1,257
+    rc = graph_scale_watch._hyper_line(200_000, 1_300, 1, 1_300, 1, {"index": 1_300})
+    assert "index 1,300 >= threshold 1,257" in capsys.readouterr().out
+    assert rc == 0
+    # cost floor: event baseline 4 → threshold max(5, 64) = 64
+    graph_scale_watch._hyper_line(1_000, 63, 1, 63, 1, {"event": 63})
+    assert "WARN" not in capsys.readouterr().out
+    graph_scale_watch._hyper_line(1_000, 64, 1, 64, 1, {"event": 64})
+    assert "event 64 >= threshold 64" in capsys.readouterr().out
+    # family the baseline does not know → flat MAX_HYPEREDGE_WARN floor
+    graph_scale_watch._hyper_line(1_000, 900, 1, 900, 1, {"brand_new": 900})
+    assert "WARN" not in capsys.readouterr().out
+    graph_scale_watch._hyper_line(1_000, 1_200, 1, 1_200, 1, {"brand_new": 1_200})
+    assert "brand_new 1,200 >= threshold 1,000" in capsys.readouterr().out
+
+
+def test_family_max_none_keeps_flat_path(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Compat: without per-family maxima (join failed / no h_edge) the flat
+    in-scope check stays exactly as it was."""
+    monkeypatch.setattr(graph_scale_watch, "MAX_HYPEREDGE_WARN", 5)
+    graph_scale_watch._hyper_line(1_000, 50, 1, 50, 1, None)
+    out = capsys.readouterr().out
     assert "max hyperedge 50 >= 5 in lane scope" in out
-    assert "all families 50)" in out
 
 
 def test_lane_scope_matches_hyper_lane_defaults() -> None:

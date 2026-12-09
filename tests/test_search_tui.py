@@ -1959,3 +1959,95 @@ def test_db_screen_pilot_tree_run_switch(tmp_path: Path, monkeypatch: pytest.Mon
     assert store == "sources"
     assert wide_ok  # widen then narrow returns to 3
     assert not still_open
+
+
+# --------------------------------------------------------------------------- #
+# Integrity tail-read + memo (new_areas_sweep_2026_12_10 S2)                   #
+# --------------------------------------------------------------------------- #
+_RUN1_BODY = "## CHECK_A (WARNING)\nsummary line\nrows=0 -> errors=0\n"
+_RUN2_BODY = "## CHECK_B (ERROR)\nbad line\nrows=3 -> errors=3\n"
+
+
+def _write_multi_run(tmp_path: Path, runs: list[str]) -> Path:
+    text = "stale leading chunk\n\n"
+    for i, body in enumerate(runs):
+        text += f"# run {i}\n**Generated:** 2026-12-1{i}T0{i}:00:00\n" + body
+    p = tmp_path / "database_integrity_report.md"
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
+class TestIntegrityTailRead:
+    """S2: the latest-run parse tail-reads backwards and memoizes per stat.
+    Parse-equality with the chunk parser's latest-run contract is what is
+    pinned here; the straddle/carry mechanics are exercised by shrinking
+    the reverse-scan window."""
+
+    def test_latest_run_only(self, tmp_path: Path) -> None:
+        import helpers.misc.search_tui as st
+
+        p = _write_multi_run(tmp_path, [_RUN1_BODY, _RUN2_BODY])
+        rows = st.parse_integrity_report(p)
+        assert [r.name for r in rows] == ["CHECK_B"]
+        assert rows[0].severity == "ERROR"
+
+    def test_fallback_full_read_matches(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import helpers.misc.search_tui as st
+
+        p = _write_multi_run(tmp_path, [_RUN1_BODY, _RUN2_BODY])
+        monkeypatch.setattr(st, "_latest_run_bytes", lambda path: None)
+        rows = st.parse_integrity_report(p)
+        # no tail chunk -> full read; the chunk parser keeps latest anyway
+        assert [r.name for r in rows] == ["CHECK_B"]
+
+    def test_headerless_file_falls_back(self, tmp_path: Path) -> None:
+        p = tmp_path / "database_integrity_report.md"
+        p.write_text("## ORPHAN (WARNING)\nnothing\n", encoding="utf-8")
+        rows = parse_integrity_report(p)
+        assert [r.name for r in rows] == ["ORPHAN"]
+
+    def test_single_run_at_byte_zero(self, tmp_path: Path) -> None:
+        p = tmp_path / "r.md"
+        p.write_text(
+            "# only run\n**Generated:** 2026-12-10T01:00:00\n## C (WARNING)\n", encoding="utf-8"
+        )
+        rows = parse_integrity_report(p)
+        assert [r.name for r in rows] == ["C"]
+
+    def test_window_straddle_still_finds_last_header(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import helpers.misc.search_tui as st
+
+        monkeypatch.setattr(st, "_INTEGRITY_TAIL_CHUNK", 16)
+        p = _write_multi_run(tmp_path, [_RUN1_BODY, _RUN2_BODY])
+        rows = st.parse_integrity_report(p)
+        assert [r.name for r in rows] == ["CHECK_B"]
+        assert rows[0].severity == "ERROR"
+
+    def test_memo_hits_and_invalidates_on_stat_change(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import os
+
+        import helpers.misc.search_tui as st
+
+        calls = []
+        real = st._latest_run_bytes
+
+        def counting(path):
+            calls.append(1)
+            return real(path)
+
+        monkeypatch.setattr(st, "_latest_run_bytes", counting)
+        p = _write_multi_run(tmp_path, [_RUN1_BODY])
+        st.parse_integrity_report(p)
+        st.parse_integrity_report(p)
+        st.parse_integrity_report(p)
+        assert len(calls) == 1  # unchanged stat: one tail read, rest from memo
+        stat = p.stat()
+        os.utime(p, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+        st.parse_integrity_report(p)
+        assert len(calls) == 2  # mtime bumped -> re-parse

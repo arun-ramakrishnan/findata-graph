@@ -853,6 +853,19 @@ commit, referenced by nothing). Entry numbers point at
   default-path connects, controller mtime stamping) + orphan sweep (PID
   liveness + mtime floor) + ladder-gated open; live lane 165 s cold vs
   187–308 s greens, ~40 MiB steady vs ~164 MB per-worker — completed.md #317
+- [`new_areas_sweep_2026_12_10.md`](testing/new_areas_sweep_2026_12_10.md) —
+  the 2026-12-10 new-areas sweep executed in full 2026-12-11: front-door
+  model-hash memo (fan-out 2.66 s median), gates-leg tail-read (1.18 s),
+  loopback no-proxy guards (misroute 0/30), master_query perf leg +
+  tree-peak RSS column, preregistered cgroup-shield trial (52.7 % of the
+  contention tax closed → WARN band ≤ 1.5× landed, S10 declined), the
+  xdist rebuild fix (`GRAPH_REBUILD=skip` + skip-HNSW-when-clean;
+  newsletter file 99.6 → 8.4 s under -n 2 — the direct successor to the
+  `xdist_shared_graph_cache` redirect that exposed it), hyper growth
+  record + per-family watcher baselines (live watcher quiet), typed
+  coalition roles (eval-gate ACCEPT, frozen set v25), dated-RPT
+  cross-sections (vault note), and the convo_query streaming-ingest
+  memory fix (warm peak −22 %) — completed.md #615
 - [`production_db_copy_audit.md`](testing/production_db_copy_audit.md) —
   estate-wide production-DB copy census; the keep_all amplifiers (30 × 307 MiB
   backups/run) replaced by a shared full_template + reflink clones (−61%

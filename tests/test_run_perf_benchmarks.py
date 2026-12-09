@@ -32,6 +32,7 @@ from helpers.misc.search_tui import parse_perf_report
         ("OVER_BUDGET", False, "✗ FAIL(budget)"),
         ("FAIL(rc)", False, "✗ FAIL(rc)"),
         ("CONTENDED", False, "✗ FAIL(contended)"),
+        ("CONTENDED", True, "⚠ WARN(contended)"),
         ("SKIPPED", False, "⏸ SKIPPED"),
         ("OVER_BUDGET [psi avg10 18.3%]", False, "✗ FAIL(budget, psi avg10 18.3%)"),
         ("FAIL(rc) [lane qa]", False, "✗ FAIL(rc, lane qa)"),
@@ -121,25 +122,29 @@ def _leg(monkeypatch: pytest.MonkeyPatch, pre, post, run_one_ret) -> list[tuple]
 
 def test_leg_loop_tags_pre_leg_pressure(monkeypatch: pytest.MonkeyPatch) -> None:
     """Pressure seen BEFORE the leg counts even if it cleared by leg end."""
-    results = _leg(monkeypatch, "psi avg10 20.0%", None, (9.9, "OVER_BUDGET", False, "", False))
+    results = _leg(
+        monkeypatch, "psi avg10 20.0%", None, (9.9, "OVER_BUDGET", False, "", False, 88.0)
+    )
     assert results[0][2] == "OVER_BUDGET [psi avg10 20.0%]"
     assert results[0][3] is False
     assert results[0][6] is False
 
 
 def test_leg_loop_tags_post_leg_pressure(monkeypatch: pytest.MonkeyPatch) -> None:
-    results = _leg(monkeypatch, None, "lane qa", (9.9, "FAIL(rc)", False, "boom", False))
+    results = _leg(monkeypatch, None, "lane qa", (9.9, "FAIL(rc)", False, "boom", False, 88.0))
     assert results[0][2] == "FAIL(rc) [lane qa]"
 
 
 def test_leg_loop_quiet_failure_stays_untagged(monkeypatch: pytest.MonkeyPatch) -> None:
     """A clean-box failure gets no load tag — attribution must not excuse."""
-    results = _leg(monkeypatch, None, None, (9.9, "OVER_BUDGET", False, "", False))
+    results = _leg(monkeypatch, None, None, (9.9, "OVER_BUDGET", False, "", False, 88.0))
     assert results[0][2] == "OVER_BUDGET"
 
 
 def test_leg_loop_passing_leg_untagged(monkeypatch: pytest.MonkeyPatch) -> None:
-    results = _leg(monkeypatch, "psi avg10 20.0%", "psi avg10 20.0%", (0.9, "OK", True, "", False))
+    results = _leg(
+        monkeypatch, "psi avg10 20.0%", "psi avg10 20.0%", (0.9, "OK", True, "", False, 88.0)
+    )
     assert results[0][2] == "OK"
     assert results[0][3] is True
 
@@ -148,7 +153,7 @@ def test_leg_loop_skip_is_never_load_tagged(monkeypatch: pytest.MonkeyPatch) -> 
     """A skipped leg did no work — a load fragment must not try to excuse
     it, and the skip flag must survive the leg loop."""
     results = _leg(
-        monkeypatch, "psi avg10 20.0%", "lane qa", (0.2, "SKIPPED", False, "SKIP: gone", True)
+        monkeypatch, "psi avg10 20.0%", "lane qa", (0.2, "SKIPPED", False, "SKIP: gone", True, 88.0)
     )
     assert results[0][2] == "SKIPPED"
     assert results[0][3] is False
@@ -172,7 +177,11 @@ def _run_one_with(monkeypatch: pytest.MonkeyPatch, proc: _FakeProc, budget: floa
     from tests import run_perf_benchmarks as rpb
 
     monkeypatch.setattr(rpb, "_CURRENT_LOG_DIR", None)
-    monkeypatch.setattr(rpb.subprocess, "Popen", lambda *a, **k: proc)
+    monkeypatch.setattr(
+        rpb,
+        "_spawn_and_collect",
+        lambda argv, extra_env=None: (proc._out, proc._err, proc.returncode, 88.0),
+    )
     return rpb.run_one("fake_leg", ["x"], budget)
 
 
@@ -181,7 +190,7 @@ def test_run_one_detects_stdout_skip_declaration(
 ) -> None:
     """exit 0 + a ``SKIP:`` line on stdout ⇒ SKIPPED: not passed, and the
     tail leads with the leg's own skip line so the report section says why."""
-    dt, status, ok, tail, skipped = _run_one_with(
+    dt, status, ok, tail, skipped, rss = _run_one_with(
         monkeypatch,
         _FakeProc("prep\nSKIP: no live research store — leg skipped (exit 0)\n".encode(), b"", 0),
     )
@@ -193,11 +202,14 @@ def test_run_one_detects_stdout_skip_declaration(
 
 
 def test_run_one_plain_ok_stays_ok(monkeypatch: pytest.MonkeyPatch) -> None:
-    dt, status, ok, tail, skipped = _run_one_with(monkeypatch, _FakeProc(b"all good\n", b"", 0))
+    dt, status, ok, tail, skipped, rss = _run_one_with(
+        monkeypatch, _FakeProc(b"all good\n", b"", 0)
+    )
     assert status == "OK"
     assert ok is True
     assert skipped is False
     assert tail == ""
+    assert rss == 88.0  # seam-injected ru_maxrss rides through
 
 
 def test_run_one_failure_with_skip_text_is_not_a_skip(
@@ -205,7 +217,7 @@ def test_run_one_failure_with_skip_text_is_not_a_skip(
 ) -> None:
     """A nonzero rc is a failure even when the output mentions SKIP — the
     declaration needs exit 0."""
-    dt, status, ok, _tail, skipped = _run_one_with(
+    dt, status, ok, _tail, skipped, rss = _run_one_with(
         monkeypatch, _FakeProc(b"SKIP: tried\n", b"boom", 1)
     )
     assert status == "FAIL(rc)"
@@ -218,7 +230,7 @@ def test_run_one_over_budget_skip_is_still_a_skip(
 ) -> None:
     """A skip above budget stays SKIPPED (it did no work) — but it must
     never read as OK against its budget."""
-    _dt, status, ok, _tail, skipped = _run_one_with(
+    _dt, status, ok, _tail, skipped, _rss = _run_one_with(
         monkeypatch, _FakeProc(b"SKIP: nothing to do\n", b"", 0), budget=0.001
     )
     assert status == "SKIPPED"
@@ -234,19 +246,21 @@ def test_run_one_retries_once_on_store_lock_conflict(
     and its outcome is the leg's outcome."""
     from tests import run_perf_benchmarks as rpb
 
-    procs = iter(
+    collects = iter(
         [
-            _FakeProc(b"", b"IO Error: Conflicting lock is held in python3.14 (PID 1)", 1),
-            _FakeProc(b"wrote 3 tags\n", b"", 0),
+            (b"", b"IO Error: Conflicting lock is held in python3.14 (PID 1)", 1, 90.0),
+            (b"wrote 3 tags\n", b"", 0, 90.0),
         ]
     )
-    seen: list[_FakeProc] = []
+    seen: list[tuple] = []
     monkeypatch.setattr(rpb, "_CURRENT_LOG_DIR", None)
     monkeypatch.setattr(rpb.time, "sleep", lambda _s: None)
     monkeypatch.setattr(
-        rpb.subprocess, "Popen", lambda *a, **k: seen.append(next(procs)) or seen[-1]
+        rpb,
+        "_spawn_and_collect",
+        lambda argv, extra_env=None: seen.append(next(collects)) or seen[-1],
     )
-    dt, status, ok, tail, skipped = rpb.run_one("sync_tags", ["x"], 30.0)
+    dt, status, ok, tail, skipped, _rss = rpb.run_one("sync_tags", ["x"], 30.0)
     assert len(seen) == 2
     assert status == "OK"
     assert ok is True
@@ -263,11 +277,11 @@ def test_run_one_lock_conflict_still_failing_stays_failed(
     from tests import run_perf_benchmarks as rpb
 
     err = b"IO Error: Conflicting lock is held in python3.14 (PID 1)"
-    procs = iter([_FakeProc(b"", err, 1), _FakeProc(b"", err, 1)])
+    collects = iter([(b"", err, 1, 90.0), (b"", err, 1, 90.0)])
     monkeypatch.setattr(rpb, "_CURRENT_LOG_DIR", None)
     monkeypatch.setattr(rpb.time, "sleep", lambda _s: None)
-    monkeypatch.setattr(rpb.subprocess, "Popen", lambda *a, **k: next(procs))
-    dt, status, ok, tail, skipped = rpb.run_one("sync_tags", ["x"], 30.0)
+    monkeypatch.setattr(rpb, "_spawn_and_collect", lambda argv, extra_env=None: next(collects))
+    dt, status, ok, tail, skipped, _rss = rpb.run_one("sync_tags", ["x"], 30.0)
     assert status == "FAIL(rc)"
     assert ok is False
     assert skipped is False
@@ -412,8 +426,8 @@ def test_write_report_load_tag_round_trips(tmp_path: Path, monkeypatch: pytest.M
     monkeypatch.setattr(rpb, "REPORT", report)
     rpb.write_report(
         [
-            ("bench_ok", 1.2, "OK", True, 2.0, "", False),
-            ("bench_slow", 9.9, "OVER_BUDGET [psi avg10 18.3%]", False, 2.0, "", False),
+            ("bench_ok", 1.2, "OK", True, 2.0, "", False, 88.0),
+            ("bench_slow", 9.9, "OVER_BUDGET [psi avg10 18.3%]", False, 2.0, "", False, 88.0),
         ],
         "2026-10-24 10:00:00",
         12.0,
@@ -441,7 +455,7 @@ def test_write_report_failure_sections_round_trip(
     monkeypatch.setattr(rpb, "REPORT", report)
     rpb.write_report(
         [
-            ("bench_ok", 1.2, "OK", True, 2.0, "", False),
+            ("bench_ok", 1.2, "OK", True, 2.0, "", False, 88.0),
             (
                 "bench_int",
                 5.2,
@@ -450,6 +464,7 @@ def test_write_report_failure_sections_round_trip(
                 10.0,
                 "exit 1: validation_rate 91.05",
                 False,
+                88.0,
             ),
         ],
         "2026-10-26 10:00:00",
@@ -482,8 +497,17 @@ def test_write_report_skip_never_passes_and_never_fails(
     monkeypatch.setattr(rpb, "REPORT", report)
     rpb.write_report(
         [
-            ("bench_ok", 1.2, "OK", True, 2.0, "", False),
-            ("bench_skip", 0.19, "SKIPPED", False, 240.0, "SKIP: no live research store", True),
+            ("bench_ok", 1.2, "OK", True, 2.0, "", False, 88.0),
+            (
+                "bench_skip",
+                0.19,
+                "SKIPPED",
+                False,
+                240.0,
+                "SKIP: no live research store",
+                True,
+                88.0,
+            ),
         ],
         "2026-11-24 21:30:00",
         12.0,
@@ -513,8 +537,8 @@ def test_write_report_skip_plus_failure_still_exits_one(
     monkeypatch.setattr(rpb, "REPORT", report)
     rpb.write_report(
         [
-            ("bench_skip", 0.2, "SKIPPED", False, 90.0, "SKIP: gone", True),
-            ("bench_bad", 9.9, "OVER_BUDGET", False, 3.0, "", False),
+            ("bench_skip", 0.2, "SKIPPED", False, 90.0, "SKIP: gone", True, 88.0),
+            ("bench_bad", 9.9, "OVER_BUDGET", False, 3.0, "", False, 88.0),
         ],
         "2026-11-24 21:30:00",
         12.0,
@@ -539,8 +563,8 @@ def test_perf_json_marks_a_skip_warn_not_pass(
     monkeypatch.setattr(rpb.gate_retain, "prune_old_runs", lambda *a, **k: None)
     meta = rpb._retain_run_artifacts(
         [
-            ("bench_ok", 1.2, "OK", True, 2.0, "", False),
-            ("bench_skip", 0.2, "SKIPPED", False, 240.0, "SKIP: gone", True),
+            ("bench_ok", 1.2, "OK", True, 2.0, "", False, 88.0),
+            ("bench_skip", 0.2, "SKIPPED", False, 240.0, "SKIP: gone", True, 88.0),
         ],
         "2026-11-24 21:30:00",
         12.0,
@@ -550,6 +574,142 @@ def test_perf_json_marks_a_skip_warn_not_pass(
     assert '"status": "warn"' in payload
     assert '"raw_status": "SKIPPED"' in payload
     assert '"status": "pass"' in payload
+
+
+# ── S5 WARN band (operator ruling 2026-12-11, preregistered trial §2.9) ──
+
+
+def test_warn_cell_has_neither_ok_nor_fail_and_keeps_contention_marker() -> None:
+    """The WARN-band cell stays out of failure surfaces (``FAIL``) and pass
+    counts (``OK``) while keeping ``WARN`` + ``contended`` — the row reads
+    as contention noise, visibly."""
+    from tests import run_perf_benchmarks as rpb
+
+    cell = rpb._md_status("CONTENDED", True)
+    assert "WARN" in cell
+    assert "contended" in cell
+    assert "FAIL" not in cell
+    assert "OK" not in cell.upper()
+
+
+def test_write_report_warn_band_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The S5 WARN band renders ⚠ WARN(contended) in the table, counts on its
+    own footer slot, adds no FAILED section, and keeps Exit 1 when real
+    failures coexist. Gross contended rows (≥ _CONTENDED_WARN_MULT) and
+    quiet-box breaches stay FAIL with their sections."""
+    from tests import run_perf_benchmarks as rpb
+
+    from helpers.misc.gate_query import _leg_err_head
+
+    report = tmp_path / "perf_report.md"
+    monkeypatch.setattr(rpb, "REPORT", report)
+    rpb.write_report(
+        [
+            ("bench_ok", 1.2, "OK", True, 2.0, "", False, 88.0),
+            ("bench_noisy", 2.9, "CONTENDED", True, 2.0, "", False, 88.0),
+            ("bench_gross", 4.4, "CONTENDED", False, 2.0, "timeout tail", False, 88.0),
+            ("bench_quiet", 9.0, "OVER_BUDGET", False, 3.0, "", False, 88.0),
+        ],
+        "2026-12-11 10:00:00",
+        12.0,
+    )
+    text = report.read_text()
+    lines = text.splitlines()
+    assert "| bench_noisy | 2.90 | 2.0s | ⚠ WARN(contended) | 88.0 |" in text
+    assert "| bench_gross | 4.40 | 2.0s | ✗ FAIL(contended) | 88.0 |" in text
+    assert "| **1/4 passed, 1 warn** | | | | |" in text
+    assert "**Exit:** 1" in text
+    # the WARN row never rides the FAILED section gate_query greps
+    assert _leg_err_head(lines, "bench_noisy") is None
+    head = _leg_err_head(lines, "bench_gross")
+    assert head is not None and "status: CONTENDED" in head and "timeout tail" in head
+    (block,) = parse_perf_report(report)
+    assert len(block.steps) == 4
+    assert block.steps[1].status == "⚠ WARN(contended)"
+
+
+def test_perf_json_marks_the_s5_warn_band_warn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """WARN-band rows ride ``warn`` in perf.json (the adapter's non-pass
+    slot, native literal) with raw_status CONTENDED; gross contended rows
+    ride ``fail``."""
+    from tests import run_perf_benchmarks as rpb
+
+    log_dir = tmp_path / "artifacts"
+    log_dir.mkdir()
+    monkeypatch.setattr(rpb, "_CURRENT_LOG_DIR", log_dir)
+    monkeypatch.setattr(rpb, "_RUN_ID", "t")
+    monkeypatch.setattr(rpb.gate_retain, "prune_old_runs", lambda *a, **k: None)
+    meta = rpb._retain_run_artifacts(
+        [
+            ("bench_noisy", 2.9, "CONTENDED", True, 2.0, "", False, 88.0),
+            ("bench_gross", 4.4, "CONTENDED", False, 2.0, "", False, 88.0),
+            ("bench_ok", 1.2, "OK", True, 2.0, "", False, 88.0),
+        ],
+        "2026-12-11 10:00:00",
+        12.0,
+    )
+    assert meta is not None
+    payload = (log_dir / "perf.json").read_text()
+    assert '"status": "warn"' in payload
+    assert '"status": "fail"' in payload
+    assert '"status": "pass"' in payload
+    assert '"raw_status": "CONTENDED"' in payload
+
+
+def test_contended_rows_warn_below_the_band_and_fail_above_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """_run_all_benchmarks' S5 band: a contention-tagged row is WARN (ok
+    True) under _CONTENDED_WARN_MULT × budget and FAIL above it — under
+    budget is trivially in the band."""
+    from tests import run_perf_benchmarks as rpb
+
+    monkeypatch.setattr(
+        rpb, "_contention_reason", lambda midrun=False: "load1 9.9 > 4 cores (box saturated)"
+    )
+    monkeypatch.setattr(rpb, "_load_pressure_reason", lambda: None)
+    monkeypatch.setattr(
+        rpb,
+        "BENCHMARKS",
+        [("a", ["x"], 2.0), ("b", ["x"], 2.0), ("c", ["x"], 2.0)],
+    )
+    dts = {"a": 1.0, "b": 2.9, "c": 3.3}  # 0.5×, 1.45× (WARN band), 1.65× (gross)
+
+    def fake_run_one(label, args, budget, clone_db=None):
+        return (dts[label], "OK", True, "", False, 88.0)
+
+    monkeypatch.setattr(rpb, "run_one", fake_run_one)
+    results, contended_from, _why = rpb._run_all_benchmarks(repeats=1)
+    assert contended_from == "a"
+    assert [r[2] for r in results] == ["CONTENDED"] * 3
+    assert [r[3] for r in results] == [True, True, False]
+
+
+def test_console_footer_counts_warn_rows_separately(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """WARN-band rows count on their own footer slot — never as passes
+    (counting pinned synthetically here; a live contended run exits 3 via
+    the run-level trust path regardless of row verdicts)."""
+    from tests import run_perf_benchmarks as rpb
+
+    _main_with_rows(
+        tmp_path,
+        monkeypatch,
+        [
+            ("good", 1.0, "OK", True, 2.0, "", False, 88.0),
+            ("noisy", 2.9, "CONTENDED", True, 2.0, "", False, 88.0),
+        ],
+    )
+    rc = rpb.main([])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "1/2 passed, 1 warn" in out
+    assert "2/2" not in out
 
 
 # ── refusal policy (2026-10-31 operator directive): load1 vs cores, ─────
@@ -630,7 +790,7 @@ def test_force_runs_through_start_refusal(
         rpb,
         "_run_all_benchmarks",
         lambda force=False, clone_db=None, repeats=3: (
-            [("b", 1.0, "OK", True, 2.0, "", False)],
+            [("b", 1.0, "OK", True, 2.0, "", False, 88.0)],
             None,
             None,
         ),
@@ -693,8 +853,8 @@ def test_console_footer_counts_legs_not_budgets(
         tmp_path,
         monkeypatch,
         [
-            ("good", 1.0, "OK", True, 2.0, "", False),
-            ("slow", 9.0, "OVER_BUDGET", False, 3.0, "", False),
+            ("good", 1.0, "OK", True, 2.0, "", False, 88.0),
+            ("slow", 9.0, "OVER_BUDGET", False, 3.0, "", False, 88.0),
         ],
     )
     rc = rpb.main([])
@@ -715,8 +875,8 @@ def test_console_footer_counts_skips_separately_and_exits_zero(
         tmp_path,
         monkeypatch,
         [
-            ("good", 1.0, "OK", True, 2.0, "", False),
-            ("skipped", 0.2, "SKIPPED", False, 240.0, "SKIP: gone", True),
+            ("good", 1.0, "OK", True, 2.0, "", False, 88.0),
+            ("skipped", 0.2, "SKIPPED", False, 240.0, "SKIP: gone", True, 88.0),
         ],
     )
     rc = rpb.main([])
@@ -814,26 +974,26 @@ class TestMedianRepeats:
     ) -> None:
         # rep1 = cold-clone spike (2.5s), reps 2-3 warm (1.5s) -> median 1.5 OK.
         rets = [
-            (2.5, "OVER_BUDGET", False, "cold", False),
-            (1.5, "OK", True, "warm", False),
-            (1.5, "OK", True, "warm", False),
+            (2.5, "OVER_BUDGET", False, "cold", False, 90.0),
+            (1.5, "OK", True, "warm", False, 90.0),
+            (1.5, "OK", True, "warm", False, 90.0),
         ]
-        (dt, status, ok, tail, skipped), calls = self._run(monkeypatch, rets, repeats=3)
+        (dt, status, ok, tail, skipped, rss), calls = self._run(monkeypatch, rets, repeats=3)
         assert calls == ["leg", "leg#rep2", "leg#rep3"]
         assert (dt, status, ok, skipped) == (1.5, "OK", True, False)
         assert tail == "warm"
 
     def test_skip_rep_returns_immediately(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        rets = [(0.2, "SKIPPED", False, "SKIP: gone", True)]
-        (dt, status, ok, tail, skipped), calls = self._run(monkeypatch, rets, repeats=3)
+        rets = [(0.2, "SKIPPED", False, "SKIP: gone", True, 90.0)]
+        (dt, status, ok, tail, skipped, rss), calls = self._run(monkeypatch, rets, repeats=3)
         assert calls == ["leg"], "a skip must dominate: no further reps"
         assert skipped is True
 
     def test_all_reps_fail_rc_returns_the_last_failure(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        rets = [(1.0, "FAIL", False, "boom", False)]
-        (dt, status, ok, tail, _skipped), calls = self._run(monkeypatch, rets, repeats=3)
+        rets = [(1.0, "FAIL", False, "boom", False, 90.0)]
+        (dt, status, ok, tail, _skipped, rss), calls = self._run(monkeypatch, rets, repeats=3)
         assert len(calls) == 3
         assert status == "FAIL" and ok is False and tail == "boom"
 
@@ -843,11 +1003,11 @@ class TestMedianRepeats:
         # OVER_BUDGET is rc-clean: its wall belongs in the median set, and the
         # recomputed status comes from the median, not from any one rep.
         rets = [
-            (2.5, "OVER_BUDGET", False, "slow", False),
-            (1.5, "OK", True, "warm", False),
-            (1.5, "OK", True, "warm", False),
+            (2.5, "OVER_BUDGET", False, "slow", False, 90.0),
+            (1.5, "OK", True, "warm", False, 90.0),
+            (1.5, "OK", True, "warm", False, 90.0),
         ]
-        (dt, status, ok, _tail, _skipped), _calls = self._run(monkeypatch, rets, repeats=3)
+        (dt, status, ok, _tail, _skipped, rss), _calls = self._run(monkeypatch, rets, repeats=3)
         assert (dt, status, ok) == (1.5, "OK", True)
 
     def test_leg_loop_wires_repeats_for_small_budgets_only(
@@ -860,7 +1020,7 @@ class TestMedianRepeats:
 
         def fake_run_one(label, args, budget, clone_db=None):
             seen.append(1)
-            return (1.0, "OK", True, "", False)
+            return (1.0, "OK", True, "", False, 90.0)
 
         big = ("big", ["x"], rpb._MEDIAN_BUDGET_MAX)  # at the cap: not medianed
         small = ("small", ["x"], rpb._MEDIAN_BUDGET_MAX - 0.1)
@@ -877,15 +1037,167 @@ def test_run_one_writes_the_step_log(tmp_path: Path, monkeypatch: pytest.MonkeyP
     """The S0 extraction regressed once: _main_locked assigned the module
     global without `global`, so run_one saw None and no leg log was ever
     written — the artifact dir stayed empty and retention bailed. This pin
-    exercises the real run_one against a stubbed subprocess."""
+    exercises the real run_one against a stubbed collector."""
     from tests import run_perf_benchmarks as rpb
 
     log_dir = tmp_path / "artifacts" / "run"
     log_dir.mkdir(parents=True)
     monkeypatch.setattr(rpb, "_CURRENT_LOG_DIR", log_dir)
-    monkeypatch.setattr(rpb.subprocess, "Popen", lambda *a, **k: _FakeProc(b"", b"", 0))
-    dt, status, ok, tail, skipped = rpb.run_one("fake_leg", ["x"], 2.0)
+    monkeypatch.setattr(rpb, "_spawn_and_collect", lambda argv, extra_env=None: (b"", b"", 0, 42.0))
+    dt, status, ok, tail, skipped, _rss = rpb.run_one("fake_leg", ["x"], 2.0)
     assert (status, ok, skipped) == ("OK", True, False)
     log = log_dir / "perf.fake_leg.log"
     assert log.exists(), "run_one must persist the leg log when the run dir is set"
     assert "fake_leg" in log.read_text(encoding="utf-8")
+
+
+def test_write_report_rss_column_round_trips(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S4: the Peak RSS (MiB) column rides every row, appended AFTER the
+    Status cell so gate_query's cells-1,3 reader and search_tui's
+    cells-1-4 reader keep their column positions."""
+    from tests import run_perf_benchmarks as rpb
+
+    report = tmp_path / "perf_report.md"
+    monkeypatch.setattr(rpb, "REPORT", report)
+    rpb.write_report(
+        [("bench_ok", 1.2, "OK", True, 2.0, "", False, 690.0)],
+        "2026-12-11 10:00:00",
+        1.2,
+    )
+    rows = report.read_text(encoding="utf-8").splitlines()
+    assert "Peak RSS (MiB)" in "\n".join(rows)
+    row = next(r for r in rows if r.startswith("| bench_ok |"))
+    assert row.endswith("| 690.0 |")
+
+
+def test_run_one_surfaces_rss_from_the_seam(monkeypatch: pytest.MonkeyPatch) -> None:
+    """S4: run_one passes the collector's tree peak through to the result
+    (the Peak RSS column's source)."""
+    from tests import run_perf_benchmarks as rpb
+
+    monkeypatch.setattr(rpb, "_CURRENT_LOG_DIR", None)
+    monkeypatch.setattr(
+        rpb, "_spawn_and_collect", lambda argv, extra_env=None: (b"all good\n", b"", 0, 690.0)
+    )
+    _dt, _status, _ok, _tail, _skipped, rss = rpb.run_one("fake_leg", ["x"], 60.0)
+    assert rss == 690.0
+
+
+def test_spawn_and_collect_reports_the_tallest_tree_member() -> None:
+    """S4: the seam's RSS is a TREE peak — a max over the reaped tree, not
+    a sum, and not the direct child's own figure.
+
+    The direct child allocates nothing; two grandchildren it spawns and
+    reaps ONE AFTER THE OTHER each hold a 256 MiB arena. wait4's rusage
+    merges reaped descendants, so an arena must surface even though the
+    child never holds it — and only one does: a sum would carry both.
+
+    Regime-independent by construction: the kernel floors a forked child's
+    ru_maxrss at THIS process's own peak RSS, and the arena is scaled off
+    that floor — max(256, _rss_floor_mib() + 128) — so the no-allocation
+    tree always reads below it and the baseline guard fails loudly rather
+    than passing vacuously, on a slim runner (18 MiB at import) or a fat
+    xdist worker (~1.5 GiB in the 2026-12-11 qa gate) alike.
+
+    This is the mechanism the Peak RSS column relies on AND its blind spot
+    (2026-12-11): a tall member masks every smaller one — master_query's
+    tree peak is its convo_query leg (902-905 MiB) on every embed route, so
+    the parent's in-process misroute (+335 MiB) is invisible in the column.
+    """
+    from tests import run_perf_benchmarks as rpb
+
+    # Arena scales off this process's own peak (2026-12-11): a fixed 256 MiB
+    # went vacuity-fail in the qa gate when an xdist worker's own floor sat
+    # near 1.5 GiB — the kernel floor, not the seam, would have failed it.
+    arena = max(256, int(rpb._rss_floor_mib()) + 128)
+    plain = [sys.executable, "-c", "import time; time.sleep(0.05)"]
+    # touch one byte per page so the whole arena becomes resident
+    fat = [
+        sys.executable,
+        "-c",
+        f"import time; b = bytearray({arena} << 20); b[::4096] = b'x' * len(b[::4096]); "
+        "time.sleep(0.05)",
+    ]
+
+    def tree(grandchildren: int, grand: list[str]) -> float:
+        spawn = [
+            "import subprocess, sys",
+            *["subprocess.run(%r, check=True)" % (grand,)] * grandchildren,
+        ]
+        out, err, rc, rss = rpb._spawn_and_collect([sys.executable, "-c", "\n".join(spawn)])
+        assert rc == 0, err
+        assert not out
+        return rss
+
+    base = tree(1, plain)
+    assert base < arena, base  # else the bound below is vacuous
+    rss = tree(2, fat)
+    assert arena <= rss < 1.5 * arena, rss  # one arena surfaces; two never add
+
+
+def test_spawn_and_collect_forwards_extra_env_to_the_child() -> None:
+    """S4 route pin: extra_env merges over os.environ for the child — the
+    GRANITE_EMBEDDER=sidecar pin rides this into the master_query leg."""
+    from tests import run_perf_benchmarks as rpb
+
+    argv = [
+        sys.executable,
+        "-c",
+        "import os; print(os.environ.get('GRANITE_EMBEDDER', '<unset>'))",
+    ]
+    out, _err, rc, _rss = rpb._spawn_and_collect(argv)
+    assert rc == 0 and out.strip() == b"<unset>"
+    out, _err, rc, _rss = rpb._spawn_and_collect(argv, extra_env={"GRANITE_EMBEDDER": "sidecar"})
+    assert rc == 0 and out.strip() == b"sidecar"
+
+
+def test_run_one_pins_the_master_query_embed_route(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The pin is looked up BY LABEL: master_query gets GRANITE_EMBEDDER=
+    sidecar on both spawn attempts; every other leg inherits the ambient
+    environment (extra_env None)."""
+    from tests import run_perf_benchmarks as rpb
+
+    captured: list = []
+    monkeypatch.setattr(rpb, "_CURRENT_LOG_DIR", None)
+    monkeypatch.setattr(rpb.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(
+        rpb,
+        "_spawn_and_collect",
+        lambda argv, extra_env=None: captured.append(extra_env) or (b"", b"", 0, 12.0),
+    )
+    _dt, status, ok, _tail, skipped, _rss = rpb.run_one("master_query", ["x"], 30.0)
+    assert status == "OK" and ok is True and skipped is False
+    assert captured == [{"GRANITE_EMBEDDER": "sidecar"}]
+    rpb.run_one("other_leg", ["x"], 30.0)
+    assert captured[-1] is None
+
+
+def test_rss_floor_note_flags_only_a_fat_runner() -> None:
+    """S4: the RSS column is floored at the runner's own peak RSS, so a fat
+    runner must say so; the measured runner (18 MiB at import) stays silent."""
+    from tests import run_perf_benchmarks as rpb
+
+    assert rpb._rss_floor_note(18.0) is None
+    assert rpb._rss_floor_note(rpb._RSS_FLOOR_WARN_MIB) is None  # at the bar: silent
+    note = rpb._rss_floor_note(141.4)
+    assert note is not None and "141 MiB floors the RSS column" in note
+
+
+@pytest.mark.skipif(not Path("/proc/self/status").exists(), reason="reads Linux /proc")
+def test_rss_floor_is_this_process_high_water_mark() -> None:
+    """S4: a forked child's ru_maxrss cannot read below this process's own
+    peak RSS — the floor _rss_floor_mib reports — proven against the kernel.
+
+    (2026-12-11 probe: a 315 MiB parent reports a bare 12 MiB child as
+    314.9 MiB, even after the parent frees the memory. A slim runner keeps
+    the column the legs' own.)"""
+    from tests import run_perf_benchmarks as rpb
+
+    floor = rpb._rss_floor_mib()
+    assert 5.0 < floor < 1_000_000.0, floor  # /proc present: a sane MiB figure
+    _out, _err, _rc, rss = rpb._spawn_and_collect([sys.executable, "-c", "pass"])
+    assert rss >= floor - 0.5, (rss, floor)  # 0.5 MiB: rounding between the two reads

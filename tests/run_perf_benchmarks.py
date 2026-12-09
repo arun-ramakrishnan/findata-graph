@@ -25,6 +25,16 @@ Failure rows carry attribution in the report's Status cell —
 readable as load, not regression (the run-1787 lesson). The ``FAIL``
 substring is invariant: gate_query's failure surfaces key on it.
 
+One reclassification, operator-ruled 2026-12-11 (S5, preregistered
+shield trial): contention-tagged rows whose elapsed stays under
+``_CONTENDED_WARN_MULT`` × budget render ``⚠ WARN(contended)`` —
+visible, counted separately, never in a FAILED section — instead of
+``✗ FAIL(contended)``; gross breaches (≥ the multiplier) keep the FAIL
+and quiet-box breaches always FAIL. The run-level exit stays ``3`` and
+the CONTENDED **Status:** note stays: the run is untrusted, its
+timings parked either way — WARN softens the per-row verdict, not the
+run's trustworthiness.
+
 A leg may also declare a SKIP instead of a result: exit 0 with a line
 starting ``SKIP:`` on stdout (the documented contract for optional
 modules — extension-gated and live-store legs). 2026-11-24 lesson:
@@ -719,7 +729,37 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
         2.0,
     ),
     ("context_pack", ["helpers/graph/context_pack.py", "INFY.NS"], 2.6),
+    # new_areas_sweep_2026_12_10 S4 (2026-12-11): the search front door,
+    # full seven-leg fan-out over a live query, post-S1/S2/S3 (the 425MB
+    # model-hash tax and the 70MB integrity slurp are out of the number).
+    # Wall, this shared desktop box: unstalled runs 2.6-4.7s across three
+    # batches; per-batch route-forced medians 3.3-3.6s sidecar, 3.5-4.4s
+    # default auto, 4.1-4.6s forced in-process. Stalls under desktop load
+    # (CPU PSI some avg10 37-41%) reached 5.0-9.1s — those are the rows
+    # the contention guard attributes. 5.0 is an OPERATOR-CALL budget
+    # pending a quiet-box baseline (house rule quiet x2; the proposal's
+    # 4.0 assumed a ~2.5s floor): every auto and sidecar median clears it,
+    # and a median past it still catches a 2x move (sub-10s legs take the
+    # median of 3).
+    # Tree peak reads 900-908 MiB on all 28 runs: the convo_query leg's
+    # whole-matrix exact-KNN load, independent of the embed route (it
+    # masks the parent's in-process misroute — see _spawn_and_collect).
+    # GRANITE_EMBEDDER=sidecar pinned for this leg via _LEG_ENV below: the
+    # leg measures ONE embed route; an auto-route flip (in-process fallback
+    # when the granite sidecar is down, +0.8-1.3 s) was 12-11's noise source.
+    ("master_query", ["helpers/misc/master_query.py", "embed cache", "--flat"], 5.0),
 ]
+
+
+# Per-leg child-env pins (S4 route pin, landed 2026-12-11 on the operator's
+# call): master_query's embed consumers degrade auto → in-process llama when
+# the granite sidecar is down mid-gate — a silent +0.8-1.3 s route flip
+# inside one measurement. Pinning GRANITE_EMBEDDER=sidecar makes the leg
+# measure ONE route; a down sidecar now fails the leg loudly instead of
+# quietly changing what was measured.
+_LEG_ENV: dict[str, dict[str, str]] = {
+    "master_query": {"GRANITE_EMBEDDER": "sidecar"},
+}
 
 
 def _psi_some(window: str = "avg10") -> float | None:
@@ -865,30 +905,95 @@ def _load_pressure_reason() -> str | None:
     return None
 
 
+def _spawn_and_collect(
+    argv: list[str], extra_env: dict[str, str] | None = None
+) -> tuple[bytes, bytes, int, float]:
+    """Run argv to completion; return (stdout, stderr, rc, peak RSS MiB).
+
+    extra_env, when given, is merged over os.environ for the child (the
+    per-leg route pins in _LEG_ENV ride this).
+
+    stdout/stderr go to unlinked temp FILES, not pipes — no pipe-buffer
+    deadlock by construction (the communicate() rationale, now structural).
+    The reap goes through os.wait4 so the leg's peak RSS rides the kernel's
+    own accounting: ru_maxrss is KiB on Linux and is the LARGEST of the
+    child and every descendant it reaped — a tree peak, never a sum. That
+    breadth is also the column's blind spot: a tall sibling masks a smaller
+    process's growth. Measured 2026-12-11 (S4, new_areas_sweep_2026_12_10):
+    master_query's tree peak is the convo_query leg at 902-905 MiB whatever
+    the embed route, so the parent's in-process misroute (422-432 MiB on
+    the sidecar route vs 762-868 MiB in-process) never moves the column.
+
+    The reading is also FLOORED at this process's own peak RSS: the kernel
+    folds the pre-exec mm's high-water mark into a forked child's
+    ru_maxrss (measured 2026-12-11 — a 315 MiB parent reports a bare
+    12 MiB child as 314.9 MiB, even after the parent frees the memory).
+    The runner is 18 MiB at import and every leg is heavier, so the column
+    is the legs' own here; _rss_floor_note flags a fat runner.
+    """
+    from tempfile import TemporaryFile
+
+    with TemporaryFile() as out_f, TemporaryFile() as err_f:
+        proc = subprocess.Popen(  # noqa: S603  # list-form call; shell=False (default); args are constants/controlled paths
+            argv,
+            stdout=out_f,
+            stderr=err_f,
+            stdin=subprocess.DEVNULL,
+            cwd=REPO_ROOT,
+            env=(os.environ | extra_env) if extra_env else None,
+        )
+        _pid, wait_status, ru = os.wait4(proc.pid, 0)
+        proc.returncode = os.waitstatus_to_exitcode(wait_status)
+        out_f.seek(0)
+        err_f.seek(0)
+        return out_f.read(), err_f.read(), proc.returncode, ru.ru_maxrss / 1024.0
+
+
+_RSS_FLOOR_WARN_MIB = 64.0  # runner measured 18 MiB at import (2026-12-11)
+
+
+def _rss_floor_mib() -> float:
+    """This process's peak RSS so far (MiB) — the floor under every leg's
+    RSS column (see _spawn_and_collect). 0.0 where /proc is absent."""
+    try:
+        for ln in Path("/proc/self/status").read_text().splitlines():
+            if ln.startswith("VmHWM:"):
+                return int(ln.split()[1]) / 1024.0
+    except OSError, ValueError, IndexError:  # PEP 758 (py314)
+        pass
+    return 0.0
+
+
+def _rss_floor_note(floor_mib: float) -> str | None:
+    """Warning line when the runner's own peak would mask the legs' RSS."""
+    if floor_mib > _RSS_FLOOR_WARN_MIB:
+        return (
+            f"runner peak RSS {floor_mib:.0f} MiB floors the RSS column — "
+            "a leg cannot read below it; run the runner as its own process"
+        )
+    return None
+
+
 def run_one(
     label: str, args: list[str], budget: float, clone_db: Path | None = None
-) -> tuple[float, str, bool, str, bool]:
-    """Run a single benchmark, return (elapsed_seconds, status, passed, stderr_tail, skipped).
+) -> tuple[float, str, bool, str, bool, float]:
+    """Run a single benchmark, return (elapsed_seconds, status, passed, stderr_tail, skipped, peak_rss_mib).
 
     The tail (last ~2 KB of stderr) rides the result so failures surface in
     the report's ``## <label> (FAILED)`` sections — gate_query's err_head —
     without the old failure-time subprocess re-run (which doubled the cost
     of every red leg and printed to a console nobody archives). For a
     skipped leg the tail leads with the leg's own ``SKIP:`` line (stdout).
+
+    peak_rss_mib is the leg's TREE peak — the largest process in the
+    child's reaped tree (see _spawn_and_collect). A balloon guard for the
+    leg as a whole: not a per-process breakdown, and for a fan-out leg it
+    cannot attribute the peak to a member.
     """
     argv = [sys.executable, *_expand_clone(_expand_scratch(args), clone_db)]
+    extra_env = _LEG_ENV.get(label)
     t0 = time.perf_counter()
-    # communicate() (not a stdout loop) because a leg that writes more than
-    # a pipe buffer to stderr while we block on stdout would deadlock; the
-    # in-memory profile is identical to the old capture_output=True.
-    proc = subprocess.Popen(  # noqa: S603  # list-form call; shell=False (default); args are constants/controlled paths
-        argv,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        stdin=subprocess.DEVNULL,
-        cwd=REPO_ROOT,
-    )
-    out_raw, err_raw = proc.communicate()
+    out_raw, err_raw, rc, rss_mib = _spawn_and_collect(argv, extra_env=extra_env)
     dt = time.perf_counter() - t0
     stdout_text = out_raw.decode(errors="replace")
     stderr_text = err_raw.decode(errors="replace")
@@ -897,18 +1002,11 @@ def run_one(
     # conflict is retryable — the holder releases; a real failure is not.
     # One retry after a short wait, re-measured from zero (the first
     # attempt's timing is meaningless once it never got the store).
-    if proc.returncode != 0 and "Conflicting lock is held" in stderr_text:
+    if rc != 0 and "Conflicting lock is held" in stderr_text:
         print(f"  {label}: store lock conflict — retrying once after 15s", file=sys.stderr)
         time.sleep(15)
         t0 = time.perf_counter()
-        proc = subprocess.Popen(  # noqa: S603  # as above
-            argv,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            stdin=subprocess.DEVNULL,
-            cwd=REPO_ROOT,
-        )
-        out_raw, err_raw = proc.communicate()
+        out_raw, err_raw, rc, rss_mib = _spawn_and_collect(argv, extra_env=extra_env)
         dt = time.perf_counter() - t0
         stdout_text = out_raw.decode(errors="replace")
         stderr_text = err_raw.decode(errors="replace")
@@ -918,7 +1016,6 @@ def run_one(
             f"{label}: {' '.join(argv)}",
             stdout_text + stderr_text,
         )
-    rc = proc.returncode
     # A skip is a DECLARATION (exit 0 + a `SKIP:` line on stdout), not an
     # absence of failure: before 2026-11-24 such a leg scored as a fast OK
     # (l1_kernels "passed" at 0.19s against a 240s budget, six runs, while
@@ -937,10 +1034,15 @@ def run_one(
     tail = stderr_text.strip()[-_TAIL_CAP:]
     if skipped:
         tail = "\n".join(part for part in (skip_line.group(0), tail) if part)
-    return dt, status, ok, tail, skipped
+    return dt, status, ok, tail, skipped, rss_mib
 
 
 _MEDIAN_BUDGET_MAX = 10.0
+# S5 operator ruling (2026-12-11): contention-tagged rows breaching by less
+# than this multiple render WARN(contended), not FAIL — the preregistered
+# shield trial's marginal class (guard fired, breach 1.06×) is ambient noise;
+# a quiet-box breach or a ≥1.5× one is a real signal and stays FAIL.
+_CONTENDED_WARN_MULT = 1.5
 
 
 def _run_leg_median(
@@ -950,7 +1052,7 @@ def _run_leg_median(
     *,
     clone_db: Path | None = None,
     repeats: int = 3,
-) -> tuple[float, str, bool, str, bool]:
+) -> tuple[float, str, bool, str, bool, float]:
     """Run one leg ``repeats`` times and judge the MEDIAN wall (S3).
 
     Sub-10s legs are dominated by first-touch costs (cold clone WAL replay,
@@ -962,12 +1064,12 @@ def _run_leg_median(
     Per-rep logs land as ``perf.<label>#repK.log`` (rep 1 keeps the bare
     name), so the runs stay individually inspectable.
     """
-    goods: list[tuple[float, str, bool, str, bool]] = []
-    last: tuple[float, str, bool, str, bool] | None = None
+    goods: list[tuple[float, str, bool, str, bool, float]] = []
+    last: tuple[float, str, bool, str, bool, float] | None = None
     for i in range(repeats):
         rep_label = label if i == 0 else f"{label}#rep{i + 1}"
         last = run_one(rep_label, args, budget, clone_db=clone_db)
-        dt, status, ok, tail, skipped = last
+        dt, status, ok, tail, skipped, _rss = last
         if skipped:
             return last
         if ok or status == "OVER_BUDGET":  # rc-clean: timing belongs in the median set
@@ -980,12 +1082,12 @@ def _run_leg_median(
     rep = min(goods, key=lambda g: abs(g[0] - mid))
     ok = mid < budget
     status = "OK" if ok else "OVER_BUDGET"
-    return mid, status, ok, rep[3], False
+    return mid, status, ok, rep[3], False, rep[5]
 
 
 def _run_all_benchmarks(
     force: bool = False, clone_db: Path | None = None, repeats: int = 3
-) -> tuple[list[tuple[str, float, str, bool, float, str, bool]], str | None, str | None]:
+) -> tuple[list[tuple[str, float, str, bool, float, str, bool, float]], str | None, str | None]:
     """Run every BENCHMARKS leg; returns (results, contended_from, contend_why).
 
     Extracted from main() (C901): the mid-run contention probe + the
@@ -997,7 +1099,7 @@ def _run_all_benchmarks(
     ``repeats`` (S3, ``--repeats``) re-runs sub-10s-budget legs and judges
     the median wall (1 = single run).
     """
-    results: list[tuple[str, float, str, bool, float, str, bool]] = []
+    results: list[tuple[str, float, str, bool, float, str, bool, float]] = []
     contended_from: str | None = None
     contend_why: str | None = None
     for label, args, budget in BENCHMARKS:
@@ -1015,14 +1117,19 @@ def _run_all_benchmarks(
         # spike that started and ended inside the leg's window (avg60 lags).
         pre_load = _load_pressure_reason()
         if repeats > 1 and budget < _MEDIAN_BUDGET_MAX:
-            dt, status, ok, tail, skipped = _run_leg_median(
+            dt, status, ok, tail, skipped, rss = _run_leg_median(
                 label, args, budget, clone_db=clone_db, repeats=repeats
             )
         else:
-            dt, status, ok, tail, skipped = run_one(label, args, budget, clone_db=clone_db)
+            dt, status, ok, tail, skipped, rss = run_one(label, args, budget, clone_db=clone_db)
         if contended_from is not None:
             status = "CONTENDED"
-            ok = False
+            # S5 WARN band (operator ruling 2026-12-11): a contention-tagged
+            # row that breaches by less than _CONTENDED_WARN_MULT is the
+            # ambient-noise class (shield trial: same run 3.17 s bare vs
+            # 0.92 s shielded) — WARN, not FAIL. ok stays the verdict carrier;
+            # the md/json renderers derive WARN from status == "CONTENDED" + ok.
+            ok = dt < budget * _CONTENDED_WARN_MULT
             skipped = False  # contention attribution wins: the row reads untrusted, not skipped
         elif not ok and not skipped:
             post_load = _load_pressure_reason()
@@ -1032,7 +1139,7 @@ def _run_all_benchmarks(
                 # the box was busy while it did (run 1787 lesson — a loaded
                 # box painted 15 legs red and read as a regression wall).
                 status = f"{status} [{load_frag}]"
-        results.append((label, dt, status, ok, budget, tail, skipped))
+        results.append((label, dt, status, ok, budget, tail, skipped, rss))
         print(f" {dt:6.2f}s  [{status}]")
         if not ok and tail:
             print(f"    stderr: {tail[:200]}", file=sys.stderr)
@@ -1155,24 +1262,39 @@ def _main_locked(
     results, contended_from, contend_why = _run_all_benchmarks(
         force=ns.force, clone_db=clone_db, repeats=ns.repeats
     )
+    floor_note = _rss_floor_note(_rss_floor_mib())
+    if floor_note:
+        print(f"  ⚠ {floor_note}", file=sys.stderr)
 
     # ── table ──
     lines: list[str] = []
     lines.append("")
-    lines.append("Benchmark                              Time (s)   Budget   Status")
+    lines.append("Benchmark                              Time (s)   Budget   Status    RSS(MiB)")
     lines.append("-" * 70)
     all_ok = True
-    for label, dt, status, ok, budget, _tail, leg_skipped in results:
-        flag = "✓" if ok else "✗"
-        lines.append(f"  {label:.<36s} {dt:7.2f}  {budget:7.1f}s   {flag} {status}")
+    for label, dt, status, ok, budget, _tail, leg_skipped, rss in results:
+        if status == "CONTENDED" and ok:  # S5 WARN band
+            flag = "⚠"
+        else:
+            flag = "✓" if ok else "✗"
+        lines.append(f"  {label:.<36s} {dt:7.2f}  {budget:7.1f}s   {flag} {status}  {rss:7.1f}")
         if not ok and not leg_skipped:
             all_ok = False
     lines.append("-" * 70)
 
-    passed = sum(1 for _l, _dt, _s, ok, _b, _t, _sk in results if ok)
-    skipped = sum(1 for _l, _dt, _s, _ok, _b, _t, leg_skipped in results if leg_skipped)
+    # WARN-band rows (CONTENDED + ok) count on their own line — never as
+    # passes (the TUI/footer pass counts key on ok-free pass semantics).
+    warned = sum(
+        1 for _l, _dt, status, ok, _b, _t, _sk, _rss in results if status == "CONTENDED" and ok
+    )
+    passed = sum(
+        1 for _l, _dt, status, ok, _b, _t, _sk, _rss in results if ok and status != "CONTENDED"
+    )
+    skipped = sum(1 for _l, _dt, _s, _ok, _b, _t, leg_skipped, _leg_rss in results if leg_skipped)
     total = len(results)
     footer = f"  {passed}/{total} passed"
+    if warned:
+        footer += f", {warned} warn"
     if skipped:
         footer += f", {skipped} skipped"
     lines.append(footer)
@@ -1199,7 +1321,7 @@ def _main_locked(
 
 
 def _retain_run_artifacts(
-    results: list[tuple[str, float, str, bool, float, str, bool]],
+    results: list[tuple[str, float, str, bool, float, str, bool, float]],
     started: str,
     elapsed: float,
 ) -> str | None:
@@ -1226,11 +1348,19 @@ def _retain_run_artifacts(
                 "budget_s": budget,
                 # gate_query's perf-json.v1 adapter accepts
                 # pass/fail/warn/info and COERCES anything else to pass —
-                # so a skip must ride "warn", never a bare "skip".
-                "status": ("warn" if skipped else "pass" if ok else "fail"),
+                # so a skip must ride "warn", never a bare "skip"; the S5
+                # WARN band (CONTENDED + ok) rides "warn" for the same reason.
+                "status": (
+                    "warn"
+                    if skipped or (status == "CONTENDED" and ok)
+                    else "pass"
+                    if ok
+                    else "fail"
+                ),
                 "raw_status": status,
+                "rss_mib": round(rss, 1),
             }
-            for label, dt, status, ok, budget, _tail, skipped in results
+            for label, dt, status, ok, budget, _tail, skipped, rss in results
         ],
     }
     try:
@@ -1254,20 +1384,28 @@ def _md_status(status: str, ok: bool) -> str:
     renders ``⏸ SKIPPED`` — deliberately no ``OK`` (the TUI pass-count
     keys on it) and no ``FAIL`` (failure surfaces must stay truthful);
     gate_query's md parser maps any Status containing ``SKIP`` to info.
+    A WARN-band contended row renders ``⚠ WARN(contended)`` — likewise
+    neither ``OK`` nor ``FAIL`` (operator ruling 2026-12-11); perf.json
+    carries ``"status": "warn"`` for it, a literal the gate_query
+    perf-json.v1 adapter accepts natively.
     """
     if status == "SKIPPED":
         return "⏸ SKIPPED"
+    if status == "CONTENDED":
+        # S5 operator ruling 2026-12-11: ok=True here means the WARN band
+        # fired (< _CONTENDED_WARN_MULT × budget) — visible, non-failing;
+        # the cell carries neither ``FAIL`` nor ``✓ OK`` so failure surfaces
+        # and pass counts stay truthful on both sides.
+        return "⚠ WARN(contended)" if ok else "✗ FAIL(contended)"
     if ok:
         return "✓ OK"
-    if status == "CONTENDED":
-        return "✗ FAIL(contended)"
     kind = "rc" if status.startswith("FAIL(rc)") else "budget"
     m = re.search(r"\[(.+)\]$", status)
     return f"✗ FAIL({kind}, {m.group(1)})" if m else f"✗ FAIL({kind})"
 
 
 def write_report(
-    results: list[tuple[str, float, str, bool, float, str, bool]],
+    results: list[tuple[str, float, str, bool, float, str, bool, float]],
     started: str,
     elapsed: float,
     status_note: str | None = None,
@@ -1290,11 +1428,16 @@ def write_report(
     """
     ended = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    # Explicit unpacks, NOT `*_, ok, _` star patterns: on the 7-tuple those
+    # Explicit unpacks, NOT `*_, ok, _` star patterns: on the 8-tuple those
     # bind ok to `budget` (a truthy float) — the exact run-4694-class bug
     # the footer pin below guards.
-    passed = sum(1 for _l, _dt, _s, ok, _b, _t, _sk in results if ok)
-    skipped = sum(1 for _l, _dt, _s, _ok, _b, _t, leg_skipped in results if leg_skipped)
+    warned = sum(
+        1 for _l, _dt, status, ok, _b, _t, _sk, _rss in results if status == "CONTENDED" and ok
+    )
+    passed = sum(
+        1 for _l, _dt, status, ok, _b, _t, _sk, _rss in results if ok and status != "CONTENDED"
+    )
+    skipped = sum(1 for _l, _dt, _s, _ok, _b, _t, leg_skipped, _leg_rss in results if leg_skipped)
     total = len(results)
     artifacts_str = f"  ·  **Artifacts:** {artifact_dir}" if artifact_dir else ""
     md_lines: list[str] = []
@@ -1307,18 +1450,22 @@ def write_report(
     if status_note:
         md_lines.append("")
         md_lines.append(f"**Status:** {status_note}")
-    md_lines.append(f"**Exit:** {0 if passed + skipped == total else 1}")
+    md_lines.append(f"**Exit:** {0 if passed + warned + skipped == total else 1}")
     md_lines.append("")
-    md_lines.append("| Benchmark | Time (s) | Budget | Status |")
-    md_lines.append("|---|---|---|---|")
-    for label, dt, status, ok, budget, _tail, _leg_skipped in results:
+    md_lines.append("| Benchmark | Time (s) | Budget | Status | Peak RSS (MiB) |")
+    md_lines.append("|---|---|---|---|---|")
+    for label, dt, status, ok, budget, _tail, _leg_skipped, rss in results:
         flag = _md_status(status, ok)
-        md_lines.append(f"| {label} | {dt:.2f} | {budget:.1f}s | {flag} |")
-    footer = f"| **{passed}/{total} passed** | | | |"
-    if skipped:
-        footer = f"| **{passed}/{total} passed, {skipped} skipped** | | | |"
+        md_lines.append(f"| {label} | {dt:.2f} | {budget:.1f}s | {flag} | {rss:.1f} |")
+    footer = f"| **{passed}/{total} passed** | | | | |"
+    if warned:
+        footer = f"| **{passed}/{total} passed, {warned} warn** | | | | |"
+    if warned and skipped:
+        footer = f"| **{passed}/{total} passed, {warned} warn, {skipped} skipped** | | | | |"
+    elif skipped:
+        footer = f"| **{passed}/{total} passed, {skipped} skipped** | | | | |"
     md_lines.append(footer)
-    for label, _dt, status, ok, _budget, tail, leg_skipped in results:
+    for label, _dt, status, ok, _budget, tail, leg_skipped, _rss in results:
         if ok or leg_skipped:  # a skip gets its own (SKIPPED) section below — never a FAILED one
             continue
         md_lines.append("")
@@ -1326,7 +1473,7 @@ def write_report(
         md_lines.append("")
         md_lines.append(f"status: {status}")
         md_lines.append(tail if tail else "(no stderr output)")
-    for label, _dt, status, _ok, _budget, tail, leg_skipped in results:
+    for label, _dt, status, _ok, _budget, tail, leg_skipped, _rss in results:
         if not leg_skipped:
             continue
         md_lines.append("")

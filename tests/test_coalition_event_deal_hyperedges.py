@@ -50,6 +50,8 @@ from helpers.graph.derive_event_deal_hyperedges import (
     collect as collect_deal,
 )
 from helpers.graph.hyperedge_types import (
+    COALITION_ROLE_PRECEDENCE,
+    COALITION_ROLES,
     EVENT_DEAL_TYPE,
     HYPEREDGE_TYPES,
     PROMOTER_COALITION_TYPE,
@@ -155,6 +157,67 @@ def test_registry_carries_the_two_families():
     assert EVENT_DEAL_TYPE == "event_deal"
 
 
+def test_coalition_role_precedence_vocabulary():
+    """S12: the closed role vocabulary + strongest-control-first order."""
+    assert COALITION_ROLES == frozenset({"promoter", "kmp_controller", "associate", "group_peer"})
+    assert [d for d, _ in COALITION_ROLE_PRECEDENCE] == [
+        "promoted_by",
+        "controlled_by_kmp",
+        "associate_of",
+        "same_group",
+    ]
+
+
+def test_coalition_role_precedence_multi_relation_member(db):
+    """A member gathered by several dyads takes the strongest role and
+    keeps every gathering relation in properties.relations."""
+    con = connect(db)
+    try:
+        _dyads(
+            con,
+            [
+                ("Anchor Co", "Alpha Ltd", "same_group", "r:1"),
+                ("Anchor Co", "Alpha Ltd", "promoted_by", "r:2"),
+                ("Anchor Co", "Beta Ltd", "same_group", "r:3"),
+                ("Anchor Co", "Beta Ltd", "associate_of", "r:4"),
+            ],
+        )
+        out = collect_coalition(con)
+    finally:
+        con.close()
+    assert len(out["facts"]) == 1
+    fact = out["facts"][0]
+    roles = dict(fact["members"])
+    assert roles == {"Alpha Ltd": "promoter", "Beta Ltd": "associate"}
+    rels = {m["name"]: sorted(m["relations"]) for m in fact["properties"]["members"]}
+    assert rels["Alpha Ltd"] == ["promoted_by", "same_group"]
+    assert rels["Beta Ltd"] == ["associate_of", "same_group"]
+
+
+def test_coalition_role_mix_is_typed_not_all_member(db):
+    """S12 census assertion: over a graph with all four dyad types the
+    derived role mix spans the vocabulary — never 100 % member."""
+    con = connect(db)
+    try:
+        _dyads(
+            con,
+            [
+                ("Anchor Co", "Alpha Ltd", "promoted_by", "r:1"),
+                ("Anchor Co", "Beta Ltd", "controlled_by_kmp", "r:2"),
+                ("Anchor Co", "Gamma Ltd", "associate_of", "r:3"),
+                ("Anchor Co", "Delta Ltd", "same_group", "r:4"),
+                ("Epsilon Ltd", "Alpha Ltd", "promoted_by", "r:5"),
+                ("Epsilon Ltd", "Gamma Ltd", "promoted_by", "r:6"),
+            ],
+        )
+        out = collect_coalition(con)
+    finally:
+        con.close()
+    seen = {role for fact in out["facts"] for _, role in fact["members"]}
+    assert seen == {"promoter", "kmp_controller", "associate", "group_peer"}
+    assert "member" not in seen
+
+
 # --------------------------------------------------------------------------- #
 # S1 — the coalition lane                                                      #
 # --------------------------------------------------------------------------- #
@@ -186,8 +249,19 @@ def test_coalition_collect_builds_anchor_sets(db):
         "Delta Ltd",
         "Gamma Ltd",
     ]
-    assert all(role == "member" for _, role in fact["members"])
+    # S12 typed roles: the incidence role carries the gathering relation
+    # (precedence), the raw relations stay in properties.
+    roles = dict(fact["members"])
+    assert roles == {
+        "Alpha Ltd": "promoter",
+        "Beta Ltd": "kmp_controller",
+        "Gamma Ltd": "associate",
+        "Delta Ltd": "group_peer",
+    }
     assert fact["properties"]["n_members"] == 4
+    rels = {m["name"]: m["relations"] for m in fact["properties"]["members"]}
+    assert rels["Alpha Ltd"] == ["promoted_by"]
+    assert rels["Delta Ltd"] == ["same_group"]
 
 
 def test_coalition_labels_are_unique_per_anchor_member_set(db):

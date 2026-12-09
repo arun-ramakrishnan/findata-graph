@@ -1680,7 +1680,13 @@ def _patch_dirty_tables(tmp_duckdb_path: Path, db_path: Path) -> bool:
         if "note_embeddings" in dirty:
             con.execute("DROP TABLE IF EXISTS v_note_embeddings")
             _materialise_note_embeddings(con)
-        _create_hnsw_indexes(con)
+        # S6b: HNSW recreation is the measured bulk of a noop patch
+        # (~4.6-5.4 s DROP+CREATE over unchanged tables). Skip it when no
+        # vector input changed AND both indexes are still present;
+        # anything unexpected falls back to the idempotent recreation.
+        vector_dirty = "embeddings" in dirty or "note_embeddings" in dirty or vertices_dirty
+        if vector_dirty or not _hnsw_indexes_present(con):
+            _create_hnsw_indexes(con)
         if vertices_dirty or any_edge_dirty:
             _drop_centrality_stamps(con)
         _mark_warm(con, db_path)
@@ -1905,7 +1911,18 @@ def rebuild(
     compute).     Re-stamp explicitly with :func:`stamp_centrality_cache`
     / ``make stamp-centrality``, or pass ``stamp_centrality=True`` for
     the old one-shot behaviour.
+
+    Test fixtures may set ``GRAPH_REBUILD=skip`` (new_areas_sweep S6a,
+    2026-12-11) to make this a no-op that still clears the in-process
+    query cache — newsletter apply-tests assert SQLite-side effects and
+    don't need the shared xdist cache rebuilt on every apply.
     """
+    if os.environ.get("GRAPH_REBUILD", "").strip().lower() == "skip":
+        print("GRAPH_REBUILD=skip: graph cache rebuild skipped", file=sys.stderr)
+        # Still drop stale cached results so the next query re-reads
+        # whatever the apply changed.
+        clear_graph_cache()
+        return
     _announce_destructive_op(
         "rebuild materialised tables",
         duckdb_path if duckdb_path else _resolve_duckdb_path(Path(db_path)),
@@ -2609,6 +2626,25 @@ def _create_hnsw_indexes(con: duckdb.DuckDBPyConnection) -> None:
             con.execute(f"CREATE INDEX {idx} ON {table} USING HNSW ({col})")
         except Exception as exc:  # noqa: BLE001
             print(f"WARNING: HNSW index on {table} skipped: {exc}", file=sys.stderr)
+
+
+def _hnsw_indexes_present(con: duckdb.DuckDBPyConnection) -> bool:
+    """True when both vector tables still carry their HNSW index.
+
+    S6b freshness witness: HNSW indexes are persisted and listed by
+    ``duckdb_indexes()`` (listing needs no vss load), so catalog presence
+    is the check; a missing index falls back to the idempotent recreation
+    in :func:`_create_hnsw_indexes`.
+    """
+    try:
+        rows = con.execute(
+            "SELECT index_name FROM duckdb_indexes() "
+            "WHERE schema_name = 'main' "
+            "AND index_name IN ('idx_v_embeddings_emb', 'idx_v_note_embeddings_emb')"
+        ).fetchall()
+    except Exception:  # noqa: BLE001  # introspection failed: rebuild defensively
+        return False
+    return {r[0] for r in rows} >= {"idx_v_embeddings_emb", "idx_v_note_embeddings_emb"}
 
 
 # centrality_rebuild_contract: the ten stamped tables. A data-only

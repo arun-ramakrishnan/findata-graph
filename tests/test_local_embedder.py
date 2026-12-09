@@ -392,3 +392,58 @@ class TestThreadSafety:
         assert list(out.values())[0] == LE.embed_query("aquaculture feed company")
         assert os.fstat(1).st_ino == before, "stdout fd clobbered by concurrent load"
         print("stdout alive after concurrent first touch")
+
+
+# --------------------------------------------------------------------------- #
+# Hash memo wiring (new_areas_sweep_2026_12_10 S1)                             #
+# --------------------------------------------------------------------------- #
+class TestHashMemo:
+    """The persistent stat-signature memo skips the first per-process hash
+    while the artifact is unmoved. Memo mechanics live in
+    tests/test_model_hash_memo.py; this pins the local_embedder wiring."""
+
+    def _fake_model(self, tmp_path, monkeypatch):
+        fake = tmp_path / "fake.gguf"
+        fake.write_bytes(b"not a real gguf, just bytes")
+        pin = hashlib.sha256(fake.read_bytes()).hexdigest()
+        monkeypatch.setattr(LE, "MODEL_PATH", fake)
+        monkeypatch.setattr(LE, "MODEL_SHA256", pin)
+        monkeypatch.setattr(LE, "_verified", False)
+        return fake, pin
+
+    def test_memo_hit_skips_the_hash(self, tmp_path, monkeypatch):
+        from helpers.core import model_hash_memo as MH
+
+        fake, pin = self._fake_model(tmp_path, monkeypatch)
+        MH.remember(fake, pin)
+        monkeypatch.setattr(
+            LE.hashlib,
+            "sha256",
+            lambda *a, **k: (_ for _ in ()).throw(AssertionError("memo hit must not hash")),
+        )
+        assert LE._hashes_ok() is True
+
+    def test_unmoved_second_call_hashes_once_then_skips(self, tmp_path, monkeypatch):
+        fake, _pin = self._fake_model(tmp_path, monkeypatch)
+        assert LE._hashes_ok() is True  # full hash + remember
+        calls = []
+        real_sha = LE.hashlib.sha256
+
+        def counting_sha(*a, **k):
+            calls.append(1)
+            return real_sha(*a, **k)
+
+        monkeypatch.setattr(LE, "_verified", False)
+        monkeypatch.setattr(LE.hashlib, "sha256", counting_sha)
+        assert LE._hashes_ok() is True
+        assert calls == []  # memo hit: no second hash of an unmoved file
+
+    def test_memo_never_masks_a_mismatch(self, tmp_path, monkeypatch):
+        from helpers.core import model_hash_memo as MH
+
+        fake, pin = self._fake_model(tmp_path, monkeypatch)
+        MH.remember(fake, pin)
+        monkeypatch.setattr(LE, "_verified", False)
+        monkeypatch.setattr(LE, "MODEL_SHA256", "f" * 64)  # the pin itself changed
+        with pytest.raises(RuntimeError, match="sha256 mismatch"):
+            LE._hashes_ok()

@@ -100,6 +100,23 @@ MERGER_HYPEREDGE_TYPES: frozenset[str] = frozenset({"merger", "demerger"})
 #: The n-ary family owned by ``derive_coalition_hyperedges`` (S1).
 PROMOTER_COALITION_TYPE = "promoter_coalition"
 
+#: Role precedence for the coalition family (new_areas_sweep S12,
+#: 2026-12-11): a member can be gathered by several of the four control
+#: dyads; the incidence role is the strongest control relation FIRST in
+#: this order, and every relation that gathered the member stays in its
+#: ``properties.relations`` list (raw values kept — the expanded_edge
+#: S3 discipline). The closed vocabulary also gates the integrity check
+#: (``check_hyperedge_types``), same as the merger roles.
+COALITION_ROLE_PRECEDENCE: tuple[tuple[str, str], ...] = (
+    ("promoted_by", "promoter"),
+    ("controlled_by_kmp", "kmp_controller"),
+    ("associate_of", "associate"),
+    ("same_group", "group_peer"),
+)
+
+#: The closed coalition role vocabulary (precedence values only).
+COALITION_ROLES: frozenset[str] = frozenset(role for _, role in COALITION_ROLE_PRECEDENCE)
+
 #: The n-ary family owned by ``derive_event_deal_hyperedges`` (S2).
 EVENT_DEAL_TYPE = "event_deal"
 

@@ -344,3 +344,85 @@ class TestSingleScanParity:
         finally:
             dcon.close()
         assert belongs != has
+
+
+# --------------------------------------------------------------------------- #
+# S6a/S6b — rebuild skip knob + HNSW recreation skip (new_areas_sweep)
+# --------------------------------------------------------------------------- #
+class TestRebuildSkipKnob:
+    """GRAPH_REBUILD=skip turns rebuild() into a no-op that still clears
+    the in-process query cache — newsletter apply-tests assert SQLite-side
+    effects, not cache contents (S6a, 2026-12-11)."""
+
+    def test_skip_env_makes_rebuild_a_noop(self, unit_db, monkeypatch):
+        con = q.connect(unit_db)
+        con.close()
+        _bump_generation(unit_db)  # stale the cache: a real rebuild would patch it
+        cleared: list[int] = []
+        monkeypatch.setattr(q, "clear_graph_cache", lambda: cleared.append(1))
+        monkeypatch.setenv("GRAPH_REBUILD", "skip")
+        q.rebuild(unit_db)
+        assert cleared == [1]  # the in-process cache is still invalidated
+        # the cache file was not touched (a real rebuild would stamp 101)
+        assert _meta(unit_db, "generation") == "100"
+
+    def test_other_values_do_not_skip(self, unit_db, build_spy, monkeypatch):
+        monkeypatch.setenv("GRAPH_REBUILD", "0")  # only the literal 'skip' skips
+        con = q.connect(unit_db)
+        con.close()
+        _reset_spy(build_spy)
+        _bump_generation(unit_db)
+        q.rebuild(unit_db)
+        assert _meta(unit_db, "generation") == "101"
+
+
+class TestHnswIndexSkip:
+    """The patch lane skips HNSW recreation when no vector input changed
+    AND the indexes are still in the catalog; anything else recreates
+    (idempotent) — S6b, 2026-12-11."""
+
+    def test_noop_patch_skips_hnsw_recreation(self, unit_db, monkeypatch):
+        con = q.connect(unit_db)
+        con.close()
+        calls: list[str] = []
+        monkeypatch.setattr(q, "_create_hnsw_indexes", lambda _con: calls.append("hnsw"))
+        monkeypatch.setattr(q, "_hnsw_indexes_present", lambda _con: True)
+        _bump_generation(unit_db)
+        q.rebuild(unit_db)
+        assert calls == []
+
+    def test_missing_indexes_fall_back_to_recreation(self, unit_db, monkeypatch):
+        con = q.connect(unit_db)
+        con.close()
+        calls: list[str] = []
+        monkeypatch.setattr(q, "_create_hnsw_indexes", lambda _con: calls.append("hnsw"))
+        monkeypatch.setattr(q, "_hnsw_indexes_present", lambda _con: False)
+        _bump_generation(unit_db)
+        q.rebuild(unit_db)
+        assert calls == ["hnsw"]
+
+    def test_dirty_vectors_force_recreation(self, unit_db, monkeypatch):
+        con = q.connect(unit_db)
+        con.close()
+        calls: list[str] = []
+        monkeypatch.setattr(q, "_create_hnsw_indexes", lambda _con: calls.append("hnsw"))
+        monkeypatch.setattr(q, "_hnsw_indexes_present", lambda _con: True)
+        s = sqlite3.connect(str(unit_db))
+        s.execute(
+            "INSERT INTO entities (name, entity_type, file_path, sector_classification) "
+            "VALUES ('Axis Bank', 'company', 'findata/Companies/Banking/Axis_Bank.md', 'Banking')"
+        )
+        s.commit()
+        s.close()
+        _bump_generation(unit_db)
+        q.rebuild(unit_db)
+        assert calls == ["hnsw"]  # vertices dirty → v_embeddings rebuilt → recreate
+
+    def test_presence_helper_on_a_fresh_store_has_no_indexes(self, unit_db):
+        con = q.connect(unit_db)
+        con.close()
+        dcon = duckdb.connect(str(unit_db.with_suffix(".duckdb")), read_only=True)
+        try:
+            assert q._hnsw_indexes_present(dcon) is False
+        finally:
+            dcon.close()

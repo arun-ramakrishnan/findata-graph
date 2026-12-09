@@ -841,7 +841,7 @@ def collect_event_facets(conn) -> dict:  # noqa: C901  # facet collector: one br
     if has_store and "properties" in cols:
         import json  # noqa: PLC0415
 
-        for eid, etype, date, period, prec, mag, props_raw in conn.execute(
+        for eid, etype, evt_date, period, prec, mag, props_raw in conn.execute(
             "SELECT id, event_type, event_date, period, date_precision, magnitude, "
             "properties FROM events WHERE properties LIKE '%\"participants\"%'"
         ):
@@ -872,8 +872,8 @@ def collect_event_facets(conn) -> dict:  # noqa: C901  # facet collector: one br
             }
             if props:
                 facets["props"].setdefault(label, props)
-            if date:
-                facets["valid_from"].setdefault(label, date)
+            if evt_date:
+                facets["valid_from"].setdefault(label, evt_date)
     return facets
 
 

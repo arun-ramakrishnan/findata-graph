@@ -26,6 +26,15 @@ import argparse
 import json
 import sys
 import urllib.request
+from pathlib import Path
+
+# Standalone entry point (python helpers/misc/llamacpp_health.py): resolve the
+# repo root BEFORE the helpers.* import below — it crashes from any other cwd.
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from helpers.core.loopback_http import urlopen_loopback  # noqa: E402
 
 GEMMA_MODEL_SUBSTR = "gemma"  # same identity rule as gemma_embedder
 OCR_MODEL_SUBSTR = "navidc-ocr"
@@ -35,7 +44,7 @@ GRANITE_SERVER_DIMS = 384
 
 
 def _get(url: str, timeout: float = 5) -> dict:
-    with urllib.request.urlopen(url, timeout=timeout) as r:  # noqa: S310
+    with urlopen_loopback(url, timeout=timeout) as r:  # loopback — never via proxy (S3)
         return json.load(r)
 
 
@@ -43,7 +52,7 @@ def _post(url: str, body: dict, timeout: float = 60) -> dict:
     req = urllib.request.Request(  # noqa: S310
         url, json.dumps(body).encode(), {"Content-Type": "application/json"}
     )
-    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310
+    with urlopen_loopback(req, timeout=timeout) as r:  # loopback — never via proxy (S3)
         return json.load(r)
 
 

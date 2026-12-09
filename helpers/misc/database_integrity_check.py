@@ -831,13 +831,18 @@ class DatabaseIntegrityChecker:
         the ontology roster check.  Two ERROR-level conditions here:
           - unknown family (a row whose edge_type is outside the registry
             — the live store may not invent families the code does not know)
-          - bad role (a merger/demerger incidence whose role is outside
-            the family vocabulary, or missing)
+          - bad role (a merger/demerger/coalition incidence whose role is
+            outside the family vocabulary, or missing)
 
         Tolerates a DB with no hyper_edges / hyper_incidences table yet
         (fresh / pre-incidence restore), returning zeros.
         """
-        from helpers.graph.hyperedge_types import HYPEREDGE_TYPES, MERGER_ROLE_BY_TYPE
+        from helpers.graph.hyperedge_types import (
+            COALITION_ROLES,
+            HYPEREDGE_TYPES,
+            MERGER_ROLE_BY_TYPE,
+            PROMOTER_COALITION_TYPE,
+        )
 
         conn = self.get_connection()
         cur = conn.cursor()
@@ -850,7 +855,11 @@ class DatabaseIntegrityChecker:
         ).fetchone()[0]
         bad_role = 0
         if db_engine.table_exists(cur, "hyper_incidences", kind="table"):
-            for etype, roles in MERGER_ROLE_BY_TYPE.items():
+            role_vocab: dict[str, tuple[str, ...]] = {
+                **MERGER_ROLE_BY_TYPE,
+                PROMOTER_COALITION_TYPE: tuple(sorted(COALITION_ROLES)),
+            }
+            for etype, roles in role_vocab.items():
                 role_list = ",".join(f"'{r}'" for r in roles)
                 bad_role += cur.execute(
                     "SELECT COUNT(*) FROM hyper_incidences hi "  # noqa: S608  — etype/roles are code constants
