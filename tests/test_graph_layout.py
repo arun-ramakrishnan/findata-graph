@@ -19,8 +19,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from helpers.graph.layout import (  # noqa: E402
-    _MAX_NODES,
     LAYOUT_RUST,
+    _MAX_NODES_NUMPY,
+    _MAX_NODES_RUST,
     compute_positions_fa2,
     edge_set_hash,
     load_or_compute_positions,
@@ -69,9 +70,31 @@ class TestComputePositionsFa2:
         assert compute_positions_fa2([], []) == {}
 
     def test_node_ceiling_refusal(self):
-        many = [f"n{i}" for i in range(_MAX_NODES + 1)]
+        many = [f"n{i}" for i in range(_MAX_NODES_NUMPY + 1)]
         with pytest.raises(ValueError, match="ceiling"):
             compute_positions_fa2(many, [], iterations=1)
+
+    def test_ceilings_are_engine_aware(self):
+        """S5 (scale_ladder_2026_12_11): the Rust kernel lane carries a
+        measured 150k ceiling (131 s at 534k, RSS 1.37 GiB) — 3× the
+        numpy lane's 50k (its 178 s @ 34.6k basis). A node count BETWEEN
+        the ceilings refuses on numpy but is accepted by the rust lane."""
+        between = [
+            f"n{i}" for i in range(_MAX_NODES_NUMPY + 1)
+        ]  # length 50,001: past numpy, under rust
+        with pytest.raises(ValueError, match="ceiling"):
+            compute_positions_fa2(between, [], iterations=1)
+        with pytest.raises(
+            ValueError, match=f"ceiling {_MAX_NODES_NUMPY} for engine fa2-anchored-numpy"
+        ):
+            compute_positions_fa2(between, [], iterations=1, engine=layout.ENGINE)
+        rust_accepted = compute_positions_fa2(between, [], iterations=1, engine=layout.ENGINE_RUST)
+        assert set(rust_accepted) == set(between)
+        above_rust = [f"n{i}" for i in range(_MAX_NODES_RUST + 1)]
+        with pytest.raises(
+            ValueError, match=f"ceiling {_MAX_NODES_RUST} for engine fa2-anchored-rust"
+        ):
+            compute_positions_fa2(above_rust, [], iterations=1, engine=layout.ENGINE_RUST)
 
     def test_anchored_subset_deterministic_and_distinct(self):
         """Above anchor_samples the seeded anchor subset kicks in — the

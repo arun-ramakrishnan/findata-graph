@@ -412,6 +412,18 @@ commit, referenced by nothing). Entry numbers point at
   (`semantics="hyper"`, 14/14 live parity, HGX shelved), R4
   vault_scaling ladder rewrite (capability+p95 walls drive, counts are
   guardrails) — completed.md #441
+- [`scale_ladder_2026_12_11.md`](graph/scale_ladder_2026_12_11.md) —
+  Proactive k1..k16 wall census (k4 = the T1 definition): rebuild
+  two-lane walls (noop linear 1.2→4.4 s; +1-entity full-closure
+  10→42 s), 16-leg battery exponents + first-fail-k, BFS/layout/
+  lookup/watcher probe waves; landed S1 ladder watch column
+  (perf-runner footer), S2 stable `v_node` ids (`v_id_registry`;
+  +1-entity applies 10→4.4 s / 14→6.5 s / 42→8.5 s, RSS −68 % at 16×),
+  S3 HNSW-skip closed by S2's construction, S4 PPR lane budget
+  5.0→16.0 s from per-call measurements (exponent ≈1.32, spsolve
+  fill-in), S5 engine-aware layout ceilings (50k numpy / 150k rust),
+  S6 no-CSR-promotion posture (exhaustion budget live-scale), S7
+  heavy-leg postures — completed.md #617
 - [`onager_vendored_source_build.md`](graph/onager_vendored_source_build.md) —
   onager reinstatement after the duckdb 2.0 removal: vendored source
   build of upstream v0.5.0 (the 2.0.0 port; submodule == v2.0.0 tag)

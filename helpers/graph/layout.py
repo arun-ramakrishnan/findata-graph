@@ -66,11 +66,17 @@ ENGINE_PARAMS: dict[str, Any] = {
     "anchor_samples": 1024,
 }
 
-# Anchored cost is O(n * anchor_samples) per iteration: 50k nodes ≈ 3 min
-# for the full 600-iteration solve. Refuse loudly above that instead of
-# stalling a refresh (the old O(n^2) engine capped at 8,000 — the anchored
-# engine moved the ceiling 6.25x out at comparable wall time).
-_MAX_NODES = 50_000
+# Anchored cost is O(n * anchor_samples) per iteration. Ceilings are
+# ENGINE-AWARE (scale_ladder_2026_12_11 S5, measured): the numpy lane
+# keeps its true cost basis — 178 s for a 600-iteration solve at 34.6k
+# nodes, so 50k ≈ 4-5 min; the Rust kernel lane measured 16.3 s at 67.9k
+# and 131 s at 534k (peak RSS 1.37 GiB), so 150k covers the 4× T1
+# (134k-vertex) graph with headroom while keeping worst-case wall under
+# ~3 minutes. Refuse loudly above the ceiling instead of stalling a
+# refresh (the old O(n^2) engine capped at 8,000 — the anchored engine
+# moved the ceiling 6.25x out at comparable wall time).
+_MAX_NODES_NUMPY = 50_000
+_MAX_NODES_RUST = 150_000
 _CHUNK = 256
 
 
@@ -186,15 +192,17 @@ def compute_positions_fa2(  # noqa: C901  (fallback chain: cached → components
     overlap term; the distance sqrt runs only on the overlap-masked
     subset (overlap > 0 requires d < s_i + s_j, rare at cloud scale).
 
-    Raises ValueError above ``_MAX_NODES`` (refresh hook logs and skips;
-    the endpoint surfaces 503 and the client renders its own
+    Raises ValueError above the engine's ceiling (``_MAX_NODES_RUST`` for
+    the kernel lane, ``_MAX_NODES_NUMPY`` otherwise; refresh hook logs
+    and skips; the endpoint surfaces 503 and the client renders its own
     components/concentric fallback).
     """
     n = len(nodes)
     if n == 0:
         return {}
-    if n > _MAX_NODES:
-        raise ValueError(f"graph layout refuses {n} nodes (ceiling {_MAX_NODES})")
+    ceiling = _MAX_NODES_RUST if engine == ENGINE_RUST else _MAX_NODES_NUMPY
+    if n > ceiling:
+        raise ValueError(f"graph layout refuses {n} nodes (ceiling {ceiling} for engine {engine})")
 
     index = {name: i for i, name in enumerate(nodes)}
     k = scaling_ratio

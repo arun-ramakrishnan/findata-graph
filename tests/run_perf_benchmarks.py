@@ -792,6 +792,46 @@ def _rss_breach(label: str, rss: float) -> bool:
     return budget is not None and rss > budget
 
 
+# Ladder watch (scale_ladder_2026_12_11 S1): per graph leg, the scale
+# multiple k at which it FIRST crossed its live budget on the synthetic
+# k1..k16 ladder (k1 = live clone, k4 = the T1 definition, k16 = 4× T1).
+# WATCH data, not budgets — budgets stay live-scale on purpose (they
+# police live regressions; the ladder polices growth), so this line
+# renders in the report footer and moves no verdict. Regenerate on any
+# ladder re-run (proposal §2.3/§2.4 are the source tables); legs absent
+# from the dict (context_pack, near-duplicates, route_graph_stats) never
+# failed on the ladder or are not ladder-shaped.
+LADDER_FIRST_FAIL_K: dict[str, str] = {
+    "graph_pagerank": "k4",
+    "graph_eigenvector": "k2",
+    "graph_link_prediction": "k4",
+    "graph_mst": "k4",
+    "graph_matching": "k2",
+    "hyper_trails": "k2",
+    "ladder_indexing": "k1",  # at-budget boundary row, exp −0.08 (noise class)
+    # §2.3's k4 rows are SQL-fallback artifacts (no CSR substrate at leg
+    # time); §2.4's gate-faithful exhaustion case first fails at k2 and
+    # §3-S6 records THAT in the watch column.
+    "shortest_path_bfs": "k2",
+    "ppr_edge_attribution": "k2",
+    "graph_l1_centrality": "k1",
+    "graph_l1_betweenness": "k2",
+    "graph_louvain": "k2",
+    "hyper_derive": "k4",
+}
+
+
+def _ladder_watch_line(labels: list[str]) -> str | None:
+    """Render the S1 watch footer for the run's legs that have a ladder
+    first-fail-k; None when none do (non-graph run)."""
+    pairs = [
+        f"{label}={LADDER_FIRST_FAIL_K[label]}" for label in labels if label in LADDER_FIRST_FAIL_K
+    ]
+    if not pairs:
+        return None
+    return "ladder watch (first-fail-k, scale_ladder_2026_12_11): " + " ".join(pairs)
+
+
 # Per-leg child-env pins (S4 route pin, landed 2026-12-11 on the operator's
 # call): master_query's embed consumers degrade auto → in-process llama when
 # the granite sidecar is down mid-gate — a silent +0.8-1.3 s route flip
@@ -1344,6 +1384,12 @@ def _main_locked(
         footer += f", {rss_warned} rss-warn"
     lines.append(footer)
 
+    # S1 ladder watch: growth posture of the graph legs in THIS run
+    # (first-fail-k from the scale ladder) — report text, no verdict.
+    watch = _ladder_watch_line([r[0] for r in results])
+    if watch:
+        lines.append(f"  {watch}")
+
     table = "\n".join(lines)
     print(table)
 
@@ -1524,6 +1570,13 @@ def write_report(
     if rss_warned:
         summary += f", {rss_warned} rss-warn"
     md_lines.append(f"| **{summary}** | | | | |")
+    # S1 ladder watch — same content as the console footer line, rendered
+    # as prose BELOW the table (the TUI/gate_query parsers read table
+    # cells 1-4; a paragraph outside the table is parser-inert).
+    watch = _ladder_watch_line([r[0] for r in results])
+    if watch:
+        md_lines.append("")
+        md_lines.append(f"*{watch}*")
     for label, _dt, status, ok, _budget, tail, leg_skipped, _rss in results:
         if ok or leg_skipped:  # a skip gets its own (SKIPPED) section below — never a FAILED one
             continue

@@ -629,7 +629,11 @@ def test_layout_ceiling_ok_below_fraction(
 
 
 def test_layout_ceiling_constant_matches_layout() -> None:
+    """The watcher anchors on the NUMPY lane's ceiling (scale_ladder S5:
+    layout ceilings are now engine-aware — rust resolves 150k in code —
+    but the watch line stays the conservative live-scale anchor, so its
+    80% WARN keeps firing before the numpy-era wall, engine-agnostic)."""
     from helpers.graph import layout
 
-    assert graph_scale_watch.LAYOUT_MAX_NODES == layout._MAX_NODES
+    assert graph_scale_watch.LAYOUT_MAX_NODES == layout._MAX_NODES_NUMPY
     assert graph_scale_watch.LAYOUT_WARN_FRACTION == 0.8

@@ -42,7 +42,10 @@ them. A fourth line reports ``v_node`` against the whole-graph layout
 ceiling, WARN at 80%.
 
 Posture refresh (2026-12-11, S8 of new_areas_sweep_2026_12_10): live is
-4,149 hyperedges / 117,399 incidences — the incidence WARN above is
+10,571 hyperedges / 117,399 incidences (the 12-05 census pair 4,149 /
+106,639 aged out under the 2026-12-08 promoter_coalition re-derive — 6,841
+coalition edges landed with the doubling, commit 1fcb2be03) — the
+incidence WARN above is
 PERMANENT at current data (the 2026-12-08 doubling, driver recorded in
 graph_scaling.md: promoter_coalition 50,135 + event_deal 1,367, commit
 1fcb2be03). Re-anchored bench posture: star lane at 120,043 incidences /
@@ -160,13 +163,20 @@ CLIQUE_TAX_WARN = 3_400_000
 #: used to claim the scope was the union of the lanes' DEFAULT_SOURCES
 #: with opt-in giants "carrying their own guards" — the #610 S4
 #: widening made FULL_SOURCES the code truth and that story stale; the
-#: Nifty 1000 index edge has tripped the max-hyperedge WARN every run
-#: since (see MAX_HYPEREDGE_WARN for the proposed per-family baseline).
+#: Nifty 1000 index edge used to trip the max-hyperedge WARN every run
+#: until the per-family baselines LANDED 2026-12-11
+#: (FAMILY_MAX_BASELINE × FAMILY_MAX_SLACK, floor FAMILY_MAX_COST_FLOOR
+#: — see those constants; the flat MAX_HYPEREDGE_WARN remains the
+#: unknown-family fallback).
 LANE_SCOPE_FAMILIES = FULL_SOURCES
 
-#: Whole-graph layout ceiling (helpers/graph/layout.py::_MAX_NODES — the
-#: ForceAtlas2 solve REFUSES above it, a request-level 503 on
-#: /api/graph/cloud). Nothing watched the approach; live is 64% of it.
+#: Whole-graph layout ceiling anchor (helpers/graph/layout.py::
+#: _MAX_NODES_NUMPY — the numpy ForceAtlas2 lane REFUSES above it, a
+#: request-level 503 on /api/graph/cloud; the Rust kernel lane resolves
+#: a higher 150k ceiling in code, scale_ladder S5). The watch stays on
+#: the conservative numpy anchor: its 80% WARN fires before the
+#: numpy-era wall regardless of which engine a refresh resolves.
+#: Nothing watched the approach; live is 64% of it.
 LAYOUT_MAX_NODES = 50_000
 LAYOUT_WARN_FRACTION = 0.8
 

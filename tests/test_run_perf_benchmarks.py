@@ -628,6 +628,62 @@ def test_write_report_warn_band_round_trip(tmp_path: Path, monkeypatch: pytest.M
     assert block.steps[1].status == "⚠ WARN(contended)"
 
 
+def test_ladder_watch_line_lists_only_known_legs() -> None:
+    """S1 watch footer: ladder legs render label=k pairs; legs absent from
+    the dict (embed-driven flats, non-ladder legs) are omitted; a run with
+    no ladder legs renders no line at all."""
+    from tests.run_perf_benchmarks import _ladder_watch_line
+
+    line = _ladder_watch_line(["graph_matching", "context_pack", "graph_louvain"])
+    assert line is not None
+    assert "graph_matching=k2" in line
+    assert "graph_louvain=k2" in line
+    assert "context_pack" not in line
+    assert line.startswith("ladder watch (first-fail-k, scale_ladder_2026_12_11):")
+    assert _ladder_watch_line(["context_pack", "near_duplicates_default"]) is None
+
+
+def test_ladder_first_fail_k_pins_the_rescoped_rows() -> None:
+    """The dict carries the ladder's measured verdicts — including the two
+    deliberate overrides: shortest_path rides §2.4's gate-faithful k2 (the
+    §2.3 k4 rows are SQL-fallback artifacts), and ladder_indexing is its
+    at-budget noise row. Budgets themselves stay live-scale; this dict is
+    watch data only."""
+    from tests.run_perf_benchmarks import LADDER_FIRST_FAIL_K
+
+    assert LADDER_FIRST_FAIL_K["shortest_path_bfs"] == "k2"
+    assert LADDER_FIRST_FAIL_K["ladder_indexing"] == "k1"
+    assert LADDER_FIRST_FAIL_K["graph_pagerank"] == "k4"
+    assert LADDER_FIRST_FAIL_K["graph_matching"] == "k2"
+
+
+def test_write_report_ladder_watch_renders_below_the_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The md report renders the watch line as prose after the summary row —
+    outside the pipe table the TUI/gate_query parsers read (parser-inert)."""
+    from tests import run_perf_benchmarks as rpb
+
+    report = tmp_path / "perf_report.md"
+    monkeypatch.setattr(rpb, "REPORT", report)
+    rpb.write_report(
+        [
+            ("graph_matching", 6.4, "CONTENDED", True, 3.0, "", False, 88.0),
+            ("context_pack", 1.0, "OK", True, 2.6, "", False, 88.0),
+        ],
+        "2026-12-11 10:00:00",
+        12.0,
+    )
+    text = report.read_text()
+    assert "*ladder watch (first-fail-k, scale_ladder_2026_12_11): graph_matching=k2*" in text
+    # the paragraph sits below the summary row and carries no pipe prefix
+    summary_idx = text.index("| **1/2 passed, 1 warn** |")
+    watch_idx = text.index("*ladder watch")
+    assert watch_idx > summary_idx
+    (block,) = parse_perf_report(report)
+    assert len(block.steps) == 2  # parser still sees exactly the table rows
+
+
 def test_perf_json_marks_the_s5_warn_band_warn(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

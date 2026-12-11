@@ -17880,3 +17880,69 @@ Proposal `archive/testing/new_areas_sweep_2026_12_10.md` (S7/S9/S13/S14 deferred
 - Provenance: supplier_to edges are chatter-derived (`derive:relations:The_Chatter`); 18,272 edges / 9,782 buyers / 6,770 suppliers at filing, 86.7% single-supplier, valid_from dated 18,261/18,272 (2025-03-31 → 2026-06-30). The census drifts intraday with The_Chatter ingest (9,094 → 8,479 single-supplier in one day) — re-census at execution, never quote these forward.
 
 Proposal `archive/data/supplier_concentration_metric.md` (S2/S3 trigger-deferred).
+
+## 617. Scale ladder 2026-12-11 — the proactive wall census from live scale to T2
+
+Operator directive (2026-12-11): stop waiting for count triggers and
+measure the graph lane at the next ladder scales. A synthetic
+k1..k16 ladder (k1 = live clone; k4 = the vault_scaling T1 definition,
+1.0M doubled rows; k16 = 4× T1) was built in session scratch and
+census-waved: full rebuilds, the production patch lane, a 16-leg
+perf-gate battery, and BFS/layout/lookup/watcher probes. Filed as
+`scale_ladder_2026_12_11`; ALL SEVEN SLICES RESOLVED same-day;
+archived to `doc/improvements/archive/graph/`.
+
+- **The rebuild walls** (proposal §2.1/§2.2): cold full builds
+  13.0→39.2 s (k1→k16, `_create_hnsw_indexes` 14.3 s at k16); the
+  production patch lane's noop cost is LINEAR in cache size (the
+  copy is the floor, 1.18→4.36 s); the +1-entity apply ran the FULL
+  closure at every k (positional `v_node` ids shift on any insert) —
+  9.97→42.06 s, crossing cold-build cost at k16.
+- **S2 — stable `v_node` ids (LANDED)**: `v_id_registry` +
+  `_patch_vertices_stable` (survivors frozen, deletes retire,
+  inserts continue past MAX(id); projections seeded off the
+  registry); closure narrowed so a vertices-dirty patch no longer
+  forces all edge tables; positional closure kept as the
+  registry-absent migration path. Measured on the ladder: +1-entity
+  9.97→4.36 s (k1, −56 %), 14.28→6.53 (k4/T1, −54 %), 42.06→26.71
+  (k16, −36 %); vertices-only 8.45 s at k16 (−80 %); RSS 2,224→708
+  MiB. Tests: test_graph_rebuild_fast_path.py 22/22 + consumers 30/30
+  + snapshot/disk/helpers 121 + integration 10/10.
+- **S1 — ladder watch column (LANDED)**: `LADDER_FIRST_FAIL_K` +
+  perf-report footer line; budgets stay live-scale (watch data, no
+  verdict moves); shortest_path pinned to §2.4's gate-faithful k2.
+- **The battery** (§2.3): 12 of 16 legs over live budget at T1;
+  flat (context_pack, near-dups), linear (pagerank…hyper_derive),
+  SUPERLINEAR exp 1.20–1.34 (link_prediction, mst, matching, louvain);
+  `scipy_bridge._assert_budget` REFUSED the PPR batch lane outright
+  at 4× T1.
+- **S4 — PPR lane budget re-baseline (LANDED)**: per-call
+  instrumentation (multi8 cohort solve) 0.340/0.953/4.081 → 12.867 s
+  REFUSED at k16; per-call exponent ≈1.32 (spsolve fill-in — the
+  suite-level linear reading masked the batch lane's shape);
+  `LANE_BUDGETS[PPR_LANE]` 5.0→16.0 (= measured ×1.25; next honest
+  refusal ~8× T1). Yen/max-flow stand. Lane-wall table recorded in
+  doc/local/perf/graph_scaling.md; tests/test_scipy_bridge.py 73/73.
+- **S5 — engine-aware layout ceilings (LANDED)**:
+  `_MAX_NODES_NUMPY` 50,000 / `_MAX_NODES_RUST` 150,000 (rust basis:
+  131 s at 534k, peak RSS 1.37 GiB; numpy basis: 178 s at 34.6k); a
+  50,001-node graph refuses on numpy and COMPUTES on rust — 2× live
+  whole-graph layout unlocked. Watcher `LAYOUT_MAX_NODES` stays 50k
+  (conservative live anchor). tests/test_graph_layout.py 12/12,
+  watcher+parity 53/53.
+- **S3 — HNSW recreate share: CLOSED BY CONSTRUCTION** (S2's
+  narrowed `vector_dirty`; both directions pinned by S2's tests).
+- **S6 — no promotion (POSTURE)**: the reachable shape (what
+  production serves) holds sub-3 ms to 4× T1 — the CSR hop-layer
+  promotion trigger is NOT met; the lane-exhaustion budget stays
+  live-scale with first-fail-k = k2 recorded; guard metric = the
+  component census (51 live → 212 at k2). SQL fallback holds 2 s to
+  4× T1 (883 ms at k16).
+- **S7 — heavy-leg postures (POSTURE)**: matching measure-before-
+  choose stays open, trigger-gated (live trip or clique-tax FIRE);
+  louvain/link-pred/mst confirmed no-work (watch column carries
+  them); betweenness/centrality parked for the gate arc.
+- Probe artifacts: `bench_data/scale_ladder_2026_12/` (results.jsonl
+  + scripts + logs); the 5.8 GB scratch store tree deleted after
+  capture. No production store written by any probe (tripwire +
+  scratch-read controls + mtimes).

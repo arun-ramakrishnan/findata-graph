@@ -38,11 +38,26 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
-- *(none live — the 2026-12-11 supplier-concentration proposal executed
-  same-day and moved to `../archive/data/` on 2026-12-11; its S2/S3
-  slices carry named triggers in the archived copy)*
+*(none)*
 
 ## Archived proposals
+
+- *(archived 2026-12-11)* — `scale_ladder_2026_12_11` (graph/,
+  filed 2026-12-11, executed 2026-12-11, completed.md #617 — the
+  proactive k1..k16 wall census (k4 = T1): rebuild two-lane walls
+  (noop linear 1.2→4.4 s; +1-entity full-closure 10→42 s), 16-leg
+  battery exponents + first-fail-k (superlinear class:
+  matching/louvain/link-pred/mst; PPR batch lane REFUSED at 4× T1),
+  BFS/layout/lookup/watcher probe waves. Landed: S1 ladder watch
+  column in the perf-report footer; S2 stable `v_node` ids
+  (`v_id_registry`, +1-entity applies 10→4.4 s (k1) / 14→6.5 s (T1) /
+  42→8.5 s vertices-only (16×), RSS −68 % at 16×); S3 closed by S2's
+  construction; S4 PPR lane budget 5.0→16.0 s from per-call
+  measurements (exponent ≈1.32); S5 engine-aware layout ceilings
+  (50k numpy / 150k rust, watcher anchor unchanged); S6 no-CSR-
+  promotion posture (exhaustion budget live-scale, guard = component
+  census); S7 heavy-leg postures (matching trigger-gated, rest
+  no-work). Probe artifacts: bench_data/scale_ladder_2026_12/)
 
 - *(archived 2026-12-11)* — `supplier_concentration_metric` (data/,
   filed 2026-12-11, executed 2026-12-11, completed.md #616 —

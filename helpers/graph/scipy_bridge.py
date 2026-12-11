@@ -171,11 +171,17 @@ YEN_K_MAX = 25
 #: switch owns lane TIME as well as ownership (2026-09-24). Budgets are
 #: the measured live values (yen ~0.03 s, max-flow ~0.02 s) x ~100
 #: headroom: the guard catches super-linear decay at future scale, it is
-#: not a millisecond shaver.
+#: not a millisecond shaver. PPR re-baselined 2026-12-11 (scale_ladder
+#: S4, measured — never a blind raise): the per-call batch solve hit
+#: 12.87 s at k16 (4× T1, 487,694 nodes / 3.49M nnz, exponent ≈ 1.32 —
+#: spsolve fill-in, was REFUSED at the old 5.0) → ×1.25 headroom = 16.0,
+#: covering 4× T1; the exponent predicts the next honest refusal around
+#: 8× T1 (~32 s), which is the guard working. Yen / max-flow were not
+#: ladder-exercised (no gate leg, live ~0.03 s) — 5.0 stands.
 LANE_BUDGETS: dict[str, float] = {
     YEN_LANE: 5.0,
     MAXFLOW_LANE: 5.0,
-    PPR_LANE: 5.0,
+    PPR_LANE: 16.0,
 }
 
 

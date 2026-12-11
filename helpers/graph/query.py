@@ -1247,6 +1247,13 @@ def _mark_warm(  # noqa: C901  # warm-mark: per-table/per-mode branches
 # shipped an orphan parquet into a snapshot commit).
 _EXTRA_MATERIALIZED = (
     "v_node",
+    # scale_ladder S2 (2026-12-11): stable-id registry — name -> frozen
+    # v_node.id, seeded by every full build (_adopt_id_registry) and
+    # honoured by the patch lane (_patch_vertices_stable) so a +1-entity
+    # apply stops paying the full edge/substrate/embedding closure.
+    # Snapshot-manifest member: export_parquet_duckdb refuses tables
+    # outside MATERIALISED_TABLES.
+    "v_id_registry",
     "v_company",
     "v_sector",
     "v_super_sector",
@@ -1590,7 +1597,14 @@ def _upsert_fingerprints(
 
 
 def _patch_vertices(con: duckdb.DuckDBPyConnection) -> None:
-    """Drop + rebuild v_node and its kind projections (S1 patch arm)."""
+    """Drop + rebuild v_node and its kind projections (S1 patch arm).
+
+    Positional fallback: only reached when the stable-id registry is
+    absent (pre-S2 cache, or the registry was dropped deliberately).
+    The registry cannot survive this rebuild positionally — drop it so
+    the caller's adoption step re-seeds it from the fresh v_node.
+    """
+    con.execute("DROP TABLE IF EXISTS v_id_registry")
     for t in (
         "v_node",
         "v_company",
@@ -1608,13 +1622,172 @@ def _patch_vertices(con: duckdb.DuckDBPyConnection) -> None:
     _materialise_v_nodes(con)
 
 
+_ID_REGISTRY_META_KEY = "id_registry"  # build-meta stamp: "v1" when armed
+
+#: The entity kinds v_node carries — shared by the CTAS in
+#: _materialise_v_nodes, the vertices fingerprint, and the stable patch.
+#: (Duplicated as SQL literals in those sites since DuckDB in-lists don't
+#: parameterise; keep the three copies in sync.)
+_V_NODE_KIND_FILTER_SQL = (
+    "'company', 'sector', 'super_sector', 'sub_sector', 'theme', "
+    "'edition', 'institution', 'country', 'exchange', 'index', 'person'"
+)
+
+
+def _id_registry_present(con: duckdb.DuckDBPyConnection) -> bool:
+    """True when the stable-id registry table exists in this cache."""
+    row = con.execute(
+        "SELECT 1 FROM information_schema.tables "
+        "WHERE table_schema='main' AND table_name='v_id_registry'"
+    ).fetchone()
+    return row is not None
+
+
+def _adopt_id_registry(con: duckdb.DuckDBPyConnection) -> None:
+    """Seed/replace the registry from the CURRENT v_node (S2 arm).
+
+    Called after every full build (ids are the fresh positional ones —
+    internally consistent by construction) and after a positional patch
+    (adoption: the positional result becomes the stable baseline, so
+    the NEXT patch is incremental). The ``id_registry`` build-meta key
+    rides along for observability; TABLE PRESENCE is the gate.
+    """
+    con.execute("DROP TABLE IF EXISTS v_id_registry")
+    con.execute("CREATE TABLE v_id_registry AS SELECT id, name, kind FROM v_node")
+    # a fresh build runs BEFORE the provenance stamp lane creates
+    # _build_meta — ensure the table (idempotent) before the observability key
+    con.execute(_BUILD_META_DDL)
+    con.execute(
+        "INSERT OR REPLACE INTO _build_meta(key, value) VALUES (?, 'v1')",
+        (_ID_REGISTRY_META_KEY,),
+    )
+
+
+def _patch_vertices_stable(con: duckdb.DuckDBPyConnection) -> None:
+    """Incremental vertex patch under the stable-id registry (S2 arm).
+
+    The registry freezes each entity's v_node id across patches:
+    inserts continue the id sequence (``max(id)+1..``, name-ordered —
+    same ordering aesthetics as the CTAS), deletes retire their ids
+    (holes are legal, never reused), and attribute-only changes rewrite
+    the row in place with the SAME id. Projections rebuild wholesale
+    (small filtered scans). Everything id-keyed — e_*/substrate,
+    v_embeddings, the HNSW indexes, even the name-keyed centrality
+    stamps — stays untouched: that is the win the ladder measured
+    (scale_ladder_2026_12_11 §2.2: a +1-entity apply cost 14.3 s at T1
+    / 42.1 s at 4× T1 under the positional closure; patch-only now).
+    """
+    current: dict[str, tuple] = {
+        r[0]: r[1:]
+        for r in con.execute(
+            f"""
+            SELECT e.name, e.entity_type, e.sector_classification,
+                   mc.market_cap, e.ticker
+            FROM fin.entities e
+            LEFT JOIN (
+                SELECT entity_name,
+                       SUBSTR(MIN(tag), LENGTH('market_cap/') + 1) AS market_cap
+                FROM fin.entity_tags
+                WHERE tag LIKE 'market_cap/%'
+                GROUP BY entity_name
+            ) mc ON mc.entity_name = e.name
+            WHERE e.entity_type IN ({_V_NODE_KIND_FILTER_SQL})
+            """
+        ).fetchall()
+    }
+    reg: dict[str, int] = {
+        r[0]: r[1] for r in con.execute("SELECT name, id FROM v_id_registry").fetchall()
+    }
+    existing: dict[str, tuple] = {
+        r[0]: r[1:]
+        for r in con.execute(
+            "SELECT name, kind, sector_classification, market_cap, ticker FROM v_node"
+        ).fetchall()
+    }
+
+    deleted = sorted(set(reg) - set(current))
+    inserted = sorted(set(current) - set(reg))
+    # attribute drift on survivors (incl. kind flips): rewrite the row
+    # with the SAME registry id.
+    changed = sorted(n for n in set(reg) & set(current) if current[n] != existing.get(n))
+    if deleted:
+        names = ",".join(ds.sql_lit(n) for n in deleted)
+        con.execute(f"DELETE FROM v_node WHERE name IN ({names})")
+        con.execute(f"DELETE FROM v_id_registry WHERE name IN ({names})")
+    if changed:
+        names = ",".join(ds.sql_lit(n) for n in changed)
+        con.execute(f"DELETE FROM v_node WHERE name IN ({names})")
+        con.execute(
+            f"""
+            INSERT INTO v_node
+            SELECT r.id, s.name, s.entity_type AS kind,
+                   s.sector_classification, s.market_cap, s.ticker
+            FROM (
+                SELECT e.name, e.entity_type, e.sector_classification,
+                       mc.market_cap, e.ticker
+                FROM fin.entities e
+                LEFT JOIN (
+                    SELECT entity_name,
+                           SUBSTR(MIN(tag), LENGTH('market_cap/') + 1) AS market_cap
+                    FROM fin.entity_tags
+                    WHERE tag LIKE 'market_cap/%'
+                    GROUP BY entity_name
+                ) mc ON mc.entity_name = e.name
+                WHERE e.entity_type IN ({_V_NODE_KIND_FILTER_SQL})
+                  AND e.name IN ({names})
+            ) s
+            JOIN v_id_registry r ON r.name = s.name
+            """
+        )
+    if inserted:
+        names = ",".join(ds.sql_lit(n) for n in inserted)
+        con.execute(
+            f"""
+            INSERT INTO v_node
+            SELECT (SELECT COALESCE(MAX(id), 0) FROM v_node)
+                       + row_number() OVER (ORDER BY e.entity_type, e.name),
+                   e.name, e.entity_type AS kind,
+                   e.sector_classification, mc.market_cap, e.ticker
+            FROM fin.entities e
+            LEFT JOIN (
+                SELECT entity_name,
+                       SUBSTR(MIN(tag), LENGTH('market_cap/') + 1) AS market_cap
+                FROM fin.entity_tags
+                WHERE tag LIKE 'market_cap/%'
+                GROUP BY entity_name
+            ) mc ON mc.entity_name = e.name
+            WHERE e.entity_type IN ({_V_NODE_KIND_FILTER_SQL})
+              AND e.name IN ({names})
+            """
+        )
+    if inserted or changed:
+        # registry sync: brand-new rows join the registry; a kind flip on
+        # a changed row updates the informational kind column in place.
+        con.execute(
+            "INSERT INTO v_id_registry (id, name, kind) "
+            "SELECT id, name, kind FROM v_node "
+            "WHERE name NOT IN (SELECT name FROM v_id_registry)"
+        )
+        con.execute(
+            "UPDATE v_id_registry SET kind = "
+            "(SELECT v.kind FROM v_node v WHERE v.name = v_id_registry.name)"
+        )
+    _create_v_projections(con)
+
+
 def _patch_edge_tables(
     con: duckdb.DuckDBPyConnection, edge_dirty: set[str], vertices_dirty: bool
 ) -> None:
     """Drop + rebuild the dirty edge tables and the walk substrate (S1 arm).
 
-    ``vertices_dirty`` forces every table: v_node ids are ``row_number()``
-    over entities, so any entity change can shift ids everywhere.
+    ``vertices_dirty`` forces every table — but only on the
+    POSITIONAL path (registry absent): v_node ids are ``row_number()``
+    over entities there, so any entity change can shift ids everywhere.
+    The stable-id path (scale_ladder S2) freezes ids via
+    ``v_id_registry`` and never sets this flag; only genuinely dirty
+    edge tables rebuild. Name-keyed centrality stamps survive either
+    way; the caller's ``_drop_centrality_stamps`` handles edge-set
+    changes.
     """
     _stage_edges(con)
     _resolve_edges(con)
@@ -1666,15 +1839,26 @@ def _patch_dirty_tables(tmp_duckdb_path: Path, db_path: Path) -> bool:
         vertices_dirty = "vertices" in dirty
         edge_dirty = {u[len("edges:") :] for u in dirty if u.startswith("edges:")}
         any_edge_dirty = bool(edge_dirty)
-        if vertices_dirty:
+        # scale_ladder S2 (2026-12-11): with the stable-id registry, a
+        # vertices change patches v_node in place (ids frozen — inserts
+        # continue the sequence, deletes retire) and no longer forces the
+        # edge/substrate/embedding/HNSW/centrality arms. The positional
+        # closure below is the registry-absent fallback (pre-S2 caches),
+        # and adoption runs at the end of it so the NEXT patch is stable.
+        stable_ids = _id_registry_present(con)
+        edge_force_all = vertices_dirty and not stable_ids
+        if vertices_dirty and stable_ids:
+            _patch_vertices_stable(con)
+        elif vertices_dirty:
             _patch_vertices(con)
-        if any_edge_dirty or vertices_dirty:
-            _patch_edge_tables(con, edge_dirty, vertices_dirty)
+            _adopt_id_registry(con)
+        if any_edge_dirty or edge_force_all:
+            _patch_edge_tables(con, edge_dirty, edge_force_all)
         if "hyper" in dirty:
             con.execute("DROP TABLE IF EXISTS h_edge")
             con.execute("DROP TABLE IF EXISTS h_incidence")
             _materialise_hyper(con)
-        if "embeddings" in dirty or vertices_dirty:
+        if "embeddings" in dirty or edge_force_all:
             con.execute("DROP TABLE IF EXISTS v_embeddings")
             _materialise_embeddings(con)
         if "note_embeddings" in dirty:
@@ -1684,10 +1868,12 @@ def _patch_dirty_tables(tmp_duckdb_path: Path, db_path: Path) -> bool:
         # (~4.6-5.4 s DROP+CREATE over unchanged tables). Skip it when no
         # vector input changed AND both indexes are still present;
         # anything unexpected falls back to the idempotent recreation.
-        vector_dirty = "embeddings" in dirty or "note_embeddings" in dirty or vertices_dirty
+        # S2 narrows "vector input" further: a stable-id vertices change
+        # leaves both vector tables bit-identical, so it no longer counts.
+        vector_dirty = "embeddings" in dirty or "note_embeddings" in dirty or edge_force_all
         if vector_dirty or not _hnsw_indexes_present(con):
             _create_hnsw_indexes(con)
-        if vertices_dirty or any_edge_dirty:
+        if edge_force_all or any_edge_dirty:
             _drop_centrality_stamps(con)
         _mark_warm(con, db_path)
         _upsert_fingerprints(con, fps)
@@ -1750,6 +1936,11 @@ def _build_graph(
             con.execute(f"DROP TABLE IF EXISTS {t}")
 
     _materialise_vertices(con)
+    # scale_ladder S2: every full build (rebuild=True in-place, fresh,
+    # swap temp) re-seeds the stable-id registry from the fresh v_node —
+    # ids are internally consistent by construction here, so adoption is
+    # free and the NEXT patch runs incremental.
+    _adopt_id_registry(con)
     _materialise_edges(con)
     _materialise_hyper(con)
     _materialise_note_embeddings(con)
@@ -2142,8 +2333,34 @@ def _materialise_v_nodes(con: duckdb.DuckDBPyConnection) -> None:
                                 'person')
         """
     )
+    _create_v_projections(con)
+
+
+def _create_v_projections(con: duckdb.DuckDBPyConnection) -> None:
+    """(Re)create the filtered kind projections of ``v_node``.
+
+    Single source for the full build (:func:`_materialise_v_nodes`) and
+    the stable-id vertex patch (:func:`_patch_vertices_stable` — small
+    filtered scans, safe to rebuild wholesale). All share v_node's id
+    space, so edge-table JOINs resolve consistently in both paths.
+    """
     # Filtered projections used by edge-table JOINs (resolve by name → id).
     # Both share v_node's id space, so no collision is possible.
+    # Self-sufficient drops: the stable-id patch calls this with the
+    # projections still in place; on fresh files the drops are no-ops.
+    for proj in (
+        "v_company",
+        "v_sector",
+        "v_super_sector",
+        "v_sub_sector",
+        "v_theme",
+        "v_edition",
+        "v_institution",
+        "v_country",
+        "v_exchange",
+        "v_index",
+    ):
+        con.execute(f"DROP TABLE IF EXISTS {proj}")
     con.execute(
         "CREATE TABLE v_company AS "
         "SELECT id, name, sector_classification, market_cap, ticker "

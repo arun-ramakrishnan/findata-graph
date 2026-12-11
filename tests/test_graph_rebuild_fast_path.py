@@ -207,8 +207,14 @@ class TestDirtyTracking:
         q.rebuild(unit_db)
         assert build_spy["edge_tables"] == ["competes_with"]
 
-    def test_entity_change_rebuilds_vertices_and_all_edges(self, unit_db, build_spy):
+    def test_entity_change_patches_vertices_only_under_stable_ids(self, unit_db, build_spy):
+        """S2 (scale_ladder_2026_12_11): with the id registry, a +1-entity
+        apply stops paying the full closure — v_node gains one row
+        (max+1), projections refresh, and every id-keyed arm stays.
+        """
         con = q.connect(unit_db)
+        ids_before = dict(con.execute("SELECT name, id FROM v_node ORDER BY id").fetchall())
+        max_before = max(ids_before.values())
         con.close()
         _reset_spy(build_spy)
         s = sqlite3.connect(str(unit_db))
@@ -220,12 +226,133 @@ class TestDirtyTracking:
         s.close()
         _bump_generation(unit_db)
         q.rebuild(unit_db)
-        # ids are row_number() over entities — any entity change shifts them,
-        # so every v_node-joined table must follow (the dependency closure).
+        # the stable patch: v_node changed WITHOUT the positional rebuild
+        assert build_spy["v_nodes"] == 0
+        assert build_spy["edge_tables"] == []
+        assert build_spy["substrate"] == 0
+        assert build_spy["embeddings"] == 0
+        assert build_spy["hyper"] == 0
+        con = q.connect(unit_db, read_only=True)
+        try:
+            ids_after = dict(con.execute("SELECT name, id FROM v_node").fetchall())
+            axis_id = ids_after["Axis Bank"]
+            assert axis_id == max_before + 1  # sequence continues, name-ordered among inserts
+            for name, oid in ids_before.items():
+                assert ids_after[name] == oid  # survivors frozen
+            assert _meta(unit_db, "id_registry") == "v1"
+            reg = dict(con.execute("SELECT name, id FROM v_id_registry").fetchall())
+            assert reg["Axis Bank"] == axis_id
+            assert reg["HDFC Bank"] == ids_before["HDFC Bank"]
+            # projections refreshed with the new row
+            n = con.execute("SELECT COUNT(*) FROM v_company WHERE name='Axis Bank'").fetchone()
+            assert n is not None and n[0] == 1
+        finally:
+            con.close()
+
+    def test_attribute_change_keeps_id(self, unit_db, build_spy):
+        con = q.connect(unit_db)
+        old_id = con.execute("SELECT id FROM v_node WHERE name='HDFC Bank'").fetchone()[0]
+        con.close()
+        _reset_spy(build_spy)
+        s = sqlite3.connect(str(unit_db))
+        s.execute(
+            "UPDATE entities SET sector_classification='Private Banks' WHERE name='HDFC Bank'"
+        )
+        s.commit()
+        s.close()
+        _bump_generation(unit_db)
+        q.rebuild(unit_db)
+        assert build_spy["v_nodes"] == 0
+        assert build_spy["edge_tables"] == []
+        con = q.connect(unit_db, read_only=True)
+        try:
+            row = con.execute(
+                "SELECT id, sector_classification FROM v_node WHERE name='HDFC Bank'"
+            ).fetchone()
+        finally:
+            con.close()
+        assert row is not None
+        assert row[0] == old_id  # SAME id across an attribute rewrite
+        assert row[1] == "Private Banks"
+
+    def test_delete_entity_retires_id_without_reuse(self, unit_db, build_spy):
+        con = q.connect(unit_db)
+        victim = con.execute("SELECT name, id FROM v_node WHERE name='No Ticker Co'").fetchone()
+        con.close()
+        assert victim is not None
+        victim_name, victim_id = victim[0], victim[1]
+        _reset_spy(build_spy)
+        s = sqlite3.connect(str(unit_db))
+        s.execute("DELETE FROM entities WHERE name=?", (victim_name,))
+        s.commit()
+        s.close()
+        _bump_generation(unit_db)
+        q.rebuild(unit_db)
+        con = q.connect(unit_db, read_only=True)
+        try:
+            gone = con.execute(
+                "SELECT COUNT(*) FROM v_node WHERE name=?", (victim_name,)
+            ).fetchone()
+            reg_gone = con.execute(
+                "SELECT COUNT(*) FROM v_id_registry WHERE name=?", (victim_name,)
+            ).fetchone()
+        finally:
+            con.close()
+        assert gone is not None and gone[0] == 0
+        assert reg_gone is not None and reg_gone[0] == 0
+        # a subsequent insert continues the sequence — the hole is NOT
+        # reused (fresh read-only con: the old one holds the pre-swap file)
+        s = sqlite3.connect(str(unit_db))
+        s.execute(
+            "INSERT INTO entities (name, entity_type, file_path, sector_classification) "
+            "VALUES ('Late Bank', 'company', 'findata/Companies/Banking/Late_Bank.md', 'Banking')"
+        )
+        s.commit()
+        s.close()
+        _bump_generation(unit_db)
+        q.rebuild(unit_db)
+        con = q.connect(unit_db, read_only=True)
+        try:
+            late_id = con.execute("SELECT id FROM v_node WHERE name='Late Bank'").fetchone()
+        finally:
+            con.close()
+        assert late_id is not None
+        assert late_id[0] > victim_id  # strictly past the retired id
+
+    def test_positional_fallback_when_registry_dropped(self, unit_db, build_spy):
+        """Registry absent = pre-S2 cache: the full positional closure
+        runs, and adoption re-arms the stable path for the NEXT patch.
+        """
+        con = q.connect(unit_db)
+        con.close()
+        raw = duckdb.connect(str(unit_db.with_suffix(".duckdb")))
+        raw.execute("DROP TABLE IF EXISTS v_id_registry")
+        raw.execute("DELETE FROM _build_meta WHERE key='id_registry'")
+        raw.close()
+        _reset_spy(build_spy)
+        s = sqlite3.connect(str(unit_db))
+        s.execute(
+            "INSERT INTO entities (name, entity_type, file_path, sector_classification) "
+            "VALUES ('Axis Bank', 'company', 'findata/Companies/Banking/Axis_Bank.md', 'Banking')"
+        )
+        s.commit()
+        s.close()
+        _bump_generation(unit_db)
+        q.rebuild(unit_db)
+        # positional closure: ids were row_number()-shifted, everything follows
         assert build_spy["v_nodes"] == 1
         assert len(build_spy["edge_tables"]) == len(q.EDGE_REGISTRY)
         assert build_spy["substrate"] == 1
         assert build_spy["embeddings"] == 1
+        # adoption: the positional result is now the stable baseline
+        assert _meta(unit_db, "id_registry") == "v1"
+        con = q.connect(unit_db, read_only=True)
+        try:
+            n = con.execute("SELECT COUNT(*) FROM v_id_registry").fetchone()
+            vn = con.execute("SELECT COUNT(*) FROM v_node").fetchone()
+        finally:
+            con.close()
+        assert n is not None and vn is not None and n[0] == vn[0]
 
     def test_patch_fallback_without_fingerprints(self, unit_db, build_spy):
         con = q.connect(unit_db)
@@ -401,7 +528,10 @@ class TestHnswIndexSkip:
         q.rebuild(unit_db)
         assert calls == ["hnsw"]
 
-    def test_dirty_vectors_force_recreation(self, unit_db, monkeypatch):
+    def test_entity_insert_no_longer_recreates_hnsw(self, unit_db, monkeypatch):
+        """S2 narrowing: under the stable-id registry an entity change
+        leaves v_embeddings/v_note_embeddings bit-identical, so it no
+        longer counts as vector input (the pre-S2 coupling is gone)."""
         con = q.connect(unit_db)
         con.close()
         calls: list[str] = []
@@ -416,7 +546,26 @@ class TestHnswIndexSkip:
         s.close()
         _bump_generation(unit_db)
         q.rebuild(unit_db)
-        assert calls == ["hnsw"]  # vertices dirty → v_embeddings rebuilt → recreate
+        assert calls == []
+
+    def test_true_vector_dirty_still_forces_recreation(self, unit_db, monkeypatch):
+        real_compute = q._compute_input_fingerprints
+
+        def poisoned(con):
+            fps = real_compute(con)
+            fps["note_embeddings"] = "forced-dirty"
+            return fps
+
+        monkeypatch.setattr(q, "_compute_input_fingerprints", poisoned)
+        monkeypatch.setattr(q, "_materialise_note_embeddings", lambda _con: None)
+        monkeypatch.setattr(q, "_hnsw_indexes_present", lambda _con: True)
+        calls: list[str] = []
+        monkeypatch.setattr(q, "_create_hnsw_indexes", lambda _con: calls.append("hnsw"))
+        con = q.connect(unit_db)
+        con.close()
+        _bump_generation(unit_db)
+        q.rebuild(unit_db)
+        assert calls == ["hnsw"]  # a real vector-input delta recreates
 
     def test_presence_helper_on_a_fresh_store_has_no_indexes(self, unit_db):
         con = q.connect(unit_db)
