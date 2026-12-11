@@ -115,13 +115,60 @@ OUTPUTS_ROOT = _outputs_root()
 
 # Live-gate marker for run_perf_benchmarks's contention guard: published at
 # main() start, removed in its finally. pid-liveness on the reader side
-# keeps a crashed lane's stale file from blocking perf forever.
+# keeps a crashed lane's stale file from blocking perf forever. main() also
+# consumes the same marker as an ENTRY GUARD: a live sibling runner refuses
+# the start, because two overlapping gate runs poison each other's leg
+# timings (2026-12-11 advisory 5212/5213: a killed run's surviving legs
+# were still executing when the rerun started, and its graph-algos /
+# perf-smoke walls tripled — both legs reproduce at baseline in isolation).
 _HEARTBEAT = OUTPUTS_ROOT / ".gate_active"
 
 
 def _publish_heartbeat(lane: str, run_id: str) -> None:
     """Announce a running gate lane (see tests/run_perf_benchmarks.py)."""
     _HEARTBEAT.write_text(json.dumps({"lane": lane, "pid": os.getpid(), "started": run_id}))
+
+
+def _runner_pid_alive(pid: int) -> bool:
+    """POSIX liveness probe (signal 0; no signal delivered)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True  # exists, owned by someone else
+    return True
+
+
+def _cmdline_names_runner(pid: int) -> bool:
+    """Does pid's /proc cmdline look like this runner?
+
+    Guards the liveness probe against PID reuse: a recycled pid running
+    something unrelated must not wedge the gate. Unreadable /proc (foreign
+    user, zombie) is trusted as alive — probe-first, disambiguate-second.
+    """
+    try:
+        parts = (Path("/proc") / str(pid) / "cmdline").read_bytes().split(b"\0")
+    except OSError:
+        return True
+    return any(b"run_gate_report" in part for part in parts)
+
+
+def _active_runner() -> dict | None:
+    """Payload of a LIVE sibling gate runner, else None.
+
+    A present-but-dead marker (a crashed run's leftover heartbeat) is
+    removed here so one stale file cannot wedge every future gate.
+    """
+    try:
+        payload = json.loads(_HEARTBEAT.read_text())
+    except FileNotFoundError, ValueError:
+        return None  # unreadable marker: can't know, don't delete it
+    pid = payload.get("pid")
+    if not isinstance(pid, int) or not _runner_pid_alive(pid) or not _cmdline_names_runner(pid):
+        _HEARTBEAT.unlink(missing_ok=True)
+        return None
+    return payload
 
 
 # gate_run_search S1: per-gate junitxml for pytest legs — machine-ground
@@ -950,6 +997,16 @@ def main(argv: list[str] | None = None) -> int:
         # Same shape again: direct pytest runs keep the skip.
         os.environ.setdefault("GRAPH_KERNELS_STRICT", "1")
     jobs = resolve_jobs(cli_jobs)
+    other = _active_runner()
+    if other is not None:
+        print(
+            f"refusing to start: gate '{other.get('lane')}' is already running "
+            f"(pid {other.get('pid')}, started {other.get('started')}). Overlapping "
+            "gate runs poison each other's leg timings (advisory 5212/5213, "
+            "2026-12-11). Wait for it to finish, or kill that pid if it is wedged.",
+            file=sys.stderr,
+        )
+        return 2
     print(f"(gate {name}: jobs={jobs})")
     started_dt = datetime.now()
     started = started_dt.strftime("%Y-%m-%d %H:%M:%S")

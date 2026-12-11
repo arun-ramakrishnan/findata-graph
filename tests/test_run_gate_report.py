@@ -6,6 +6,7 @@ Exercises the runner mechanics against fake steps only — the real gates
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -491,10 +492,17 @@ def test_qa_harness_pins_rust_test_strict(tmp_path, monkeypatch):
 
     # main() stays hermetic: the live-gate marker, the report append and the
     # artifact prune all hang off OUTPUTS_ROOT / _JUNIT_DIR / _ARTIFACT_ROOT.
+    # _HEARTBEAT too — the entry guard reads the module constant, not the
+    # (rebound) OUTPUTS_ROOT, and a real gate running concurrently in this
+    # tree must not flip this test to rc 2.
     monkeypatch.setattr(rgr, "run_gate", fake_run_gate)
     monkeypatch.setattr(rgr, "_publish_heartbeat", lambda lane, run_id: None)
     for const in ("OUTPUTS_ROOT", "_JUNIT_DIR", "_ARTIFACT_ROOT"):
         monkeypatch.setattr(rgr, const, tmp_path)
+    # _HEARTBEAT is a FILE path, not a directory — the entry guard reads it
+    # directly, and a real gate running concurrently in this tree must not
+    # flip this test to rc 2.
+    monkeypatch.setattr(rgr, "_HEARTBEAT", tmp_path / ".gate_active")
     # Advisory first: the pin is a process-global os.environ.setdefault, so
     # a qa run in the SAME process would leak it into any later gate (each
     # gate is its own process in practice — see the advisory: / qa: recipes).
@@ -511,6 +519,75 @@ def test_qa_harness_pins_rust_test_strict(tmp_path, monkeypatch):
     assert seen[-1]["RUST_TEST_STRICT"] == "1"
     assert seen[-1]["SCRIPT_KNN_STRICT"] == "1"  # the precedent rides along
     assert seen[-1]["GRAPH_KERNELS_STRICT"] == "1"  # missing/stale .so pin (T1)
+
+
+# --- entry guard: a live sibling gate runner refuses the start ------------
+# (2026-12-11 advisory 5212/5213: the killed run's surviving legs overlapped
+# the rerun and tripled its early leg walls; both legs were at baseline when
+# re-run in isolation, so the poison was concurrency, not code.)
+
+
+def _write_heartbeat(tmp_path, payload) -> object:
+    marker = tmp_path / ".gate_active"
+    marker.write_text(json.dumps(payload))
+    return marker
+
+
+def test_active_runner_live_sibling_returns_payload(tmp_path, monkeypatch):
+    monkeypatch.setattr(rgr, "_HEARTBEAT", tmp_path / ".gate_active")
+    payload = {"lane": "qa", "pid": os.getpid(), "started": "s"}
+    _write_heartbeat(tmp_path, payload)
+    # the pytest process's own cmdline does not name the runner — pin the
+    # disambiguator so the LIVE branch is what is under test here
+    monkeypatch.setattr(rgr, "_cmdline_names_runner", lambda pid: True)
+    assert rgr._active_runner() == payload
+    assert (tmp_path / ".gate_active").exists()  # live marker is left standing
+
+
+def test_active_runner_recycled_pid_is_stale(tmp_path, monkeypatch):
+    # live pid whose cmdline is NOT this runner == pid reuse: must not wedge.
+    # The pytest process itself CANNOT play this role — this file's own name
+    # contains "run_gate_report" as a substring, so the real cmdline check
+    # matches it. A plain sleeper is the honest unrelated process.
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        monkeypatch.setattr(rgr, "_HEARTBEAT", tmp_path / ".gate_active")
+        _write_heartbeat(tmp_path, {"lane": "qa", "pid": proc.pid, "started": "s"})
+        assert rgr._active_runner() is None
+        assert not (tmp_path / ".gate_active").exists()  # stale marker cleared
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def test_active_runner_dead_pid_is_stale(tmp_path, monkeypatch):
+    # a REAL exited process: spawn + reap, so the pid is guaranteed dead
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    pid = proc.pid
+    proc.wait()
+    monkeypatch.setattr(rgr, "_HEARTBEAT", tmp_path / ".gate_active")
+    _write_heartbeat(tmp_path, {"lane": "qa", "pid": pid, "started": "s"})
+    assert rgr._active_runner() is None
+    assert not (tmp_path / ".gate_active").exists()
+
+
+def test_active_runner_unreadable_marker_is_left_alone(tmp_path, monkeypatch):
+    monkeypatch.setattr(rgr, "_HEARTBEAT", tmp_path / ".gate_active")
+    (tmp_path / ".gate_active").write_text("not json at all")
+    assert rgr._active_runner() is None
+    assert (tmp_path / ".gate_active").exists()  # cannot parse -> cannot judge -> keep
+
+
+def test_main_refuses_when_runner_active(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rgr, "_HEARTBEAT", tmp_path / ".gate_active")
+    monkeypatch.setattr(rgr, "_active_runner", lambda: {"lane": "qa", "pid": 123, "started": "s"})
+    ran: list[str] = []
+    monkeypatch.setattr(rgr, "run_gate", lambda gate, jobs=1: ran.append(gate) or [])
+    rc = rgr.main(["qa"])
+    assert rc == 2
+    assert ran == []  # refused BEFORE any leg runs
+    err = capsys.readouterr().err
+    assert "refusing to start" in err and "pid 123" in err
 
 
 def test_exclusive_step_runs_after_pool_drains(tmp_path):

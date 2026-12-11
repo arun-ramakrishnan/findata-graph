@@ -79,6 +79,8 @@ from collections import Counter
 from datetime import date
 from pathlib import Path
 
+import pyarrow as pa
+
 # sys.path bootstrap so this works both as `python3 helpers/graph/...` (the
 # Makefile form) and as a package import. Mirrors derive_themes.py.
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -622,16 +624,39 @@ def _restore_created_stamps(conn, stamps: dict[tuple[str, str], object]) -> int:
     they are new or changed content, which is exactly what created_at
     should say. Returns the number of rows actually restored (DuckDB
     cursors report rowcount 0 for a no-match UPDATE, 2026-12-05 probe).
+
+    One set-based UPDATE through a registered Arrow stage (the
+    incidence_batch house pattern). The per-label UPDATE loop this replaced
+    cost 12.9 s of the leg's 25.6 s over the quack wire — ~3.2 ms per
+    statement RPC × thousands of labels (2026-12-11 profile; derived row
+    counts are identical across the 12-05 step, so it was pure write-path
+    mechanism, not data growth).
     """
-    restored = 0
-    for (ht, label), created in stamps.items():
+    if not stamps:
+        return 0
+    pairs = [(ht, label, created) for (ht, label), created in stamps.items()]
+    rel = pa.table(
+        {
+            "edge_type": pa.array([p[0] for p in pairs], type=pa.string()),
+            "label": pa.array([p[1] for p in pairs], type=pa.string()),
+            "created_at": pa.array([p[2] for p in pairs], type=pa.timestamp("us")),
+        }
+    )
+    # helpers.core.db's _DuckDBConn PROXY has no register(); the raw
+    # connection does, and registration is session-scoped.
+    raw = getattr(conn, "raw", conn)
+    raw.register("_created_stage", rel)
+    try:
         cur = conn.execute(
-            "UPDATE hyper_edges SET created_at = ? "
-            "WHERE edge_type = ? AND label = ? AND created_at <> ?",
-            (created, ht, label, created),
+            "UPDATE hyper_edges SET created_at = s.created_at "
+            "FROM _created_stage s "
+            "WHERE hyper_edges.edge_type = s.edge_type "
+            "AND hyper_edges.label = s.label "
+            "AND hyper_edges.created_at <> s.created_at"
         )
-        restored += max(cur.rowcount or 0, 0)
-    return restored
+        return max(cur.rowcount or 0, 0)
+    finally:
+        raw.unregister("_created_stage")
 
 
 def _resolve_entity_tiered(
@@ -2579,15 +2604,29 @@ def _cli(argv: list[str] | None = None) -> int:  # noqa: C901  # arg-dispatch CL
             for ht, _t, k in _STAR_SOURCES:
                 if k is None or (selected is not None and ht not in selected):
                     continue
-                edges = conn.execute(
-                    "SELECT id FROM hyper_edges WHERE edge_type = ? "
-                    "AND source_ref LIKE 'derive:hyperedges:%'",
-                    (ht,),
-                ).fetchall()
+                edges = [
+                    eid
+                    for (eid,) in conn.execute(
+                        "SELECT id FROM hyper_edges WHERE edge_type = ? "
+                        "AND source_ref LIKE 'derive:hyperedges:%'",
+                        (ht,),
+                    ).fetchall()
+                ]
                 with conn:
-                    for (eid,) in edges:
-                        conn.execute("DELETE FROM hyper_incidences WHERE edge_id = ?", (eid,))
-                        conn.execute("DELETE FROM hyper_edges WHERE id = ?", (eid,))
+                    # Chunked IN-list deletes (the apply_hyperedges idiom):
+                    # the per-edge DELETE pair here was ~4.3k wire RPCs and
+                    # ~6-8 s of the leg over the served store (2026-12-11).
+                    for i in range(0, len(edges), _SQL_CHUNK):
+                        chunk = edges[i : i + _SQL_CHUNK]
+                        marks = ",".join("?" * len(chunk))
+                        conn.execute(
+                            f"DELETE FROM hyper_incidences WHERE edge_id IN ({marks})",  # noqa: S608
+                            chunk,
+                        )
+                        conn.execute(
+                            f"DELETE FROM hyper_edges WHERE id IN ({marks})",  # noqa: S608
+                            chunk,
+                        )
                 print(f"S0 prune: dropped {len(edges)} derived '{ht}' hyperedges (pre-threshold)")
         else:
             stamps = {}

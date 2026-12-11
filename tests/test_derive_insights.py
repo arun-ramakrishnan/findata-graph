@@ -3895,5 +3895,6 @@ class TestBackfillLabelReversion:
         import helpers.maintenance.backfill_metric_labels as bfm
 
         doc = inspect.getdoc(bfm)
+        assert doc is not None, "backfill_metric_labels module docstring missing"
         assert "REVERSION WARNING" in doc
         assert "stable_prefix_replace" in doc

@@ -97,5 +97,5 @@ def remember(model_path: Path, pinned_sha256: str) -> None:
             with contextlib.suppress(OSError):
                 os.unlink(tmp)
             raise
-    except Exception:  # noqa: BLE001 — memo is an optimisation, never a failure
+    except Exception:  # noqa: BLE001, S110 — memo is an optimisation, never a failure; silent by design (an unwritable models/ dir just degrades to re-hashing)
         pass
