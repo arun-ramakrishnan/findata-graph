@@ -38,11 +38,18 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
-- *(none live — the 2026-12-10 new-areas sweep executed in full and
-  moved to the archive on 2026-12-11; its deferred slices carry named
-  triggers in the archived copy)*
+- *(none live — the 2026-12-11 supplier-concentration proposal executed
+  same-day and moved to `../archive/data/` on 2026-12-11; its S2/S3
+  slices carry named triggers in the archived copy)*
 
 ## Archived proposals
+
+- *(archived 2026-12-11)* — `supplier_concentration_metric` (data/,
+  filed 2026-12-11, executed 2026-12-11, completed.md #616 —
+  company_query's 17th section: supply_chain over the chatter-derived
+  supplier_to edges, as-buyer breadth + weight-vector HHI + top lists,
+  as-supplier reach; digest/bulk cards verified unchanged; S2 persisted
+  table and S3 analysis consumption deferred behind named triggers)
 
 - *(archived 2026-12-11)* — `new_areas_sweep_2026_12_10` (testing/,
   filed 2026-12-10, executed 2026-12-11, completed.md #615 — the

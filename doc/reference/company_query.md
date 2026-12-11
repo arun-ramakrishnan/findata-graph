@@ -18,7 +18,7 @@ that IS a search leg is the opt-in `master_query --legs company` digest
 
 ```bash
 Q=".venv/bin/python3 helpers/research"   # run from repo root
-$Q/company_query.py snapshot SBIN.NS                    # 16-section report
+$Q/company_query.py snapshot SBIN.NS                    # 17-section report
 $Q/company_query.py snapshot SBIN.NS --format json      # machine shape
 $Q/company_query.py snapshot SBIN.NS --fields entity,listings,rpt_summary
 $Q/company_query.py group RELIANCE.NS --depth 2         # 3 rosters + relations
@@ -32,15 +32,20 @@ $Q/company_query.py resolve "parent of Jio Platforms"   # show the outcome only
 $Q/company_query.py "parent of Jio Platforms"           # bare query autoroutes
 ```
 
-- **snapshot** — the 16 sections (`entity`, `identifiers`, `centrality`,
-  `graph_analytics`, `edge_counts`, `company_metrics`, `listings`,
-  `bhavcopy_recent`, `rpt_summary`, `shareholding_recent`,
+- **snapshot** — the 17 sections (`entity`, `identifiers`, `centrality`,
+  `graph_analytics`, `edge_counts`, `supply_chain`, `company_metrics`,
+  `listings`, `bhavcopy_recent`, `rpt_summary`, `shareholding_recent`,
   `credit_ratings`, `index_membership`, `mca_cin`, `figi`,
   `core_periphery`, `shared_hyperedges`) in stable order; `--fields`
   selects, absent sections are omitted (never null). `core_periphery` is
   the hyper-layer coreness with its rank among entities carrying the
   metric and the fit's `seed`/`n_iter`; `shared_hyperedges` lists the top
-  co-member companies over k≥3 hyperedges, per family.
+  co-member companies over k≥3 hyperedges, per family; `supply_chain`
+  reads the `supplier_to` edges both ways — as-buyer breadth +
+  weight-vector HHI over distinct suppliers, as-supplier reach, top-8
+  lists each way, dating coverage and `source_tier`s — with a standing
+  caveat: these are chatter-derived mentions, not transaction-verified
+  (an entity no such edge touches gets a coverage note).
 - **group** — three labeled rosters (`family`, `ownership`, `disclosed`)
   plus BFS-bounded relations (`subsidiaries`, `peers`, `parents`,
   `acquisitions`, `invested`, `jv`; default first two) with cycle flags;

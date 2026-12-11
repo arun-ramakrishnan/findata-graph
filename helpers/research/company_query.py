@@ -73,6 +73,7 @@ SECTION_ORDER: tuple[str, ...] = (
     "centrality",
     "graph_analytics",
     "edge_counts",
+    "supply_chain",
     "company_metrics",
     "listings",
     "bhavcopy_recent",
@@ -894,6 +895,94 @@ def section_shared_hyperedges(src: Sources, name: str, *, top: int = 10) -> list
     return [{"family": r[0], "company": r[1], "shared_hyperedges": r[2]} for r in rows]
 
 
+def section_supply_chain(src: Sources, name: str, *, top: int = 8) -> dict:
+    """Supplier concentration over the supplier_to edges (S1,
+    supplier_concentration_metric proposal — archived at
+    doc/improvements/archive/data/).
+
+    Two axes per entity: as-buyer breadth + weight-vector HHI over
+    distinct suppliers, as-supplier reach over distinct buyers, each with
+    a top list. Edges are chatter-derived mentions — the caveat string is
+    part of the section, never render this as audited commerce. An
+    entity no supplier_to edge touches degrades to a coverage note.
+    """
+    if not src.has("research", "graph_edges"):
+        return {}
+    axis_sql = (
+        "WITH w AS (SELECT {col} AS other, SUM(weight) AS w FROM {{t}} "
+        "WHERE edge_type = 'supplier_to' AND {key} = ? GROUP BY {col}), "
+        "tot AS (SELECT COUNT(*) AS k, SUM(w) AS W, SUM(w * w) AS ww FROM w) "
+        "SELECT k, W, ww / NULLIF(W * W, 0) FROM tot"
+    )
+    buyer = src.fetch(
+        "research",
+        "graph_edges",
+        axis_sql.format(col="source", key="target"),
+        [name],
+    )
+    supplier = src.fetch(
+        "research",
+        "graph_edges",
+        axis_sql.format(col="target", key="source"),
+        [name],
+    )
+    if not (buyer and buyer[0][0]) and not (supplier and supplier[0][0]):
+        return {"coverage": "no supplier_to edges touch this entity"}
+    out: dict = {}
+    if buyer and buyer[0][0]:
+        breadth, _wsum, hhi = int(buyer[0][0]), buyer[0][1], buyer[0][2]
+        out["as_buyer_breadth"] = breadth
+        if hhi is not None:
+            out["as_buyer_hhi"] = round(float(hhi), 4)
+        out["as_buyer_single_supplier"] = breadth == 1
+        rows = src.fetch(
+            "research",
+            "graph_edges",
+            "SELECT source, COUNT(*) FROM {t} WHERE edge_type = 'supplier_to' "
+            "AND target = ? GROUP BY source ORDER BY SUM(weight) DESC, source LIMIT ?",
+            [name, top],
+        )
+        out["top_suppliers"] = [{"supplier": r[0], "edges": int(r[1])} for r in rows]
+        dated = src.fetch(
+            "research",
+            "graph_edges",
+            "SELECT COUNT(*), COUNT(valid_from) FROM {t} "
+            "WHERE edge_type = 'supplier_to' AND target = ?",
+            [name],
+        )
+        out["buyer_edges"] = int(dated[0][0])
+        out["buyer_edges_dated"] = int(dated[0][1])
+    if supplier and supplier[0][0]:
+        out["as_supplier_reach"] = int(supplier[0][0])
+        rows = src.fetch(
+            "research",
+            "graph_edges",
+            "SELECT target, COUNT(*) FROM {t} WHERE edge_type = 'supplier_to' "
+            "AND source = ? GROUP BY target ORDER BY SUM(weight) DESC, target LIMIT ?",
+            [name, top],
+        )
+        out["top_buyers"] = [{"buyer": r[0], "edges": int(r[1])} for r in rows]
+        dated = src.fetch(
+            "research",
+            "graph_edges",
+            "SELECT COUNT(*), COUNT(valid_from) FROM {t} "
+            "WHERE edge_type = 'supplier_to' AND source = ?",
+            [name],
+        )
+        out["supplier_edges"] = int(dated[0][0])
+        out["supplier_edges_dated"] = int(dated[0][1])
+    tiers = src.fetch(
+        "research",
+        "graph_edges",
+        "SELECT DISTINCT source_tier FROM {t} WHERE edge_type = 'supplier_to' "
+        "AND (target = ? OR source = ?)",
+        [name, name],
+    )
+    out["source_tiers"] = sorted(r[0] for r in tiers if r[0])
+    out["caveat"] = "chatter-derived mentions, not transaction-verified"
+    return out
+
+
 def section_edge_counts(src: Sources, name: str) -> dict:
     if not src.has("research", "graph_edges"):
         return {}
@@ -1177,7 +1266,7 @@ def section_figi(src: Sources, name: str, ticker: str | None, isins: list[str]) 
 
 
 def snapshot_sections(src: Sources, name: str) -> dict:
-    """All 16 sections for one entity (missing tables -> coverage notes)."""
+    """All 17 sections for one entity (missing tables -> coverage notes)."""
     ent = _entity_row(src, name)
     ticker = ent.get("ticker")
     isins = _isins_of(src, name)
@@ -1187,6 +1276,7 @@ def snapshot_sections(src: Sources, name: str) -> dict:
     secs["centrality"] = section_centrality(src, name)
     secs["graph_analytics"] = section_graph_analytics(src, name)
     secs["edge_counts"] = section_edge_counts(src, name)
+    secs["supply_chain"] = section_supply_chain(src, name)
     secs["company_metrics"] = section_company_metrics(src, name)
     secs["listings"] = section_listings(src, name, ticker, isins)
     secs["bhavcopy_recent"] = section_bhavcopy_recent(src, name, isins)

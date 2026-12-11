@@ -807,6 +807,20 @@ commit, referenced by nothing). Entry numbers point at
 
 - [`company_ticker_exchange_residue.md`](data/company_ticker_exchange_residue.md) — Company ticker/exchange residue: US venue edges for plain tickers from the exchange master (266 edges; 86 master-less symbols stay in the worklist), `.W/.U/.R` instrument series resolve to their base symbol's venue (10/10), `-SM.NS` index constituents match with a Luhn ISIN guard (11 dummy rows deleted, 17 `listed_on_index`), note-vs-entity ticker sync pinned by an error-level integrity check (3 notes rewritten) — completed.md #605
 
+- [`supplier_concentration_metric.md`](data/supplier_concentration_metric.md) —
+  Supplier concentration as company_query's 17th section:
+  `section_supply_chain` over the chatter-derived supplier_to edges —
+  as-buyer breadth + weight-vector HHI (single CTE, degenerates to
+  1/breadth on today's all-1.0 weights) + single-supplier flag +
+  top-supplier list, as-supplier reach + top-buyer list, the
+  transaction-verification caveat carried in-section, coverage note on
+  untouched entities; live parity RELIANCE 211/316 (HHI 1/211), SBIN
+  3/13, Tata Motors PV 133/138, Motherson 120/164; 78 tests (+4,
+  mixed-weight HHI 0.52 not 0.5); digest/bulk cards verified unchanged;
+  eval gate satisfied by construction (read-surface-only, frozen set
+  evaluates graph derivations); S2 persisted table + S3 analysis
+  consumption trigger-deferred — completed.md #616
+
 ## okf/ — OKF v0.2 — provenance vocabulary, activation, sources maintenance, read-side
 
 - [`okf_adoption.md`](okf/okf_adoption.md) — Proposal: Adopt OKF v0.2 Provenance Vocabulary in Note Frontmatter — completed.md #130, #133

@@ -35,6 +35,14 @@ the CONTENDED **Status:** note stays: the run is untrusted, its
 timings parked either way — WARN softens the per-row verdict, not the
 run's trustworthiness.
 
+The S4 Peak-RSS column also has a warn-only budget axis (2026-12-11,
+``RSS_BUDGETS``): a leg whose tree peak crosses its budget renders ``⚠``
+in the RSS cell, gains a footer ``N rss-warn`` count and a perf.json
+``rss_status: "warn"``, but never moves its time verdict, the pass
+counts, or the exit code — the wall budget owns the verdict. Headspace
+is ×1.25 over the observed peak rounded up to 64 MiB; legs without a
+budget (the data-scaling legs) are never marked.
+
 A leg may also declare a SKIP instead of a result: exit 0 with a line
 starting ``SKIP:`` on stdout (the documented contract for optional
 modules — extension-gated and live-store legs). 2026-11-24 lesson:
@@ -750,6 +758,39 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     ("master_query", ["helpers/misc/master_query.py", "embed cache", "--flat"], 5.0),
 ]
 
+# RSS budgets (2026-12-11): the tree-peak axis S4 added is recorded but was
+# consumed by nothing — this dict gives the memory-creep sentinels a reader.
+# Semantics mirror the S5 WARN band: a breach is VISIBLE (⚠ in the RSS cell,
+# its own footer count, perf.json ``rss_status: "warn"``) but never moves the
+# time verdict, the pass counts, or the exit code — the wall budget owns the
+# leg's verdict. Headspace is ×1.25 over the observed peak rounded UP to
+# 64 MiB (tighter than the wall's ×1.5 contended band: RSS does not inflate
+# under load the way wall does). Calibration samples are run 5204's report
+# (RSS column, contended-but-RSS-valid) except master_query, whose tree peak
+# is pinned by 28 runs of the S4 budget work (900-908 MiB, route-independent).
+# Legs absent from this dict deliberately: data-scaling legs (graph_*,
+# derive_*, near-duplicate sweeps beyond the two budgeted) legitimately grow
+# with the corpus and would churn; convo_query is not a perf leg (its
+# streaming fix is convo_search S15, completed.md #615). Re-calibrate on any
+# store-model change, not on a single breach.
+RSS_BUDGETS: dict[str, float] = {
+    "master_query": 1152.0,  # obs 900-908 (28 runs, S4 budget work)
+    "cosine_knn_ratios": 1984.0,  # obs 1564.4 — the known-fat matrix leg
+    "graph_rebuild": 960.0,  # obs 716.0
+    "near_duplicates_default": 768.0,  # obs 591.4
+    "near_duplicates_wide": 768.0,  # obs 585.1
+    "integrity_check": 384.0,  # obs 293.7
+    "doc_query": 192.0,  # obs 115.4
+    "script_query": 192.0,  # obs 124.7
+    "memory_query": 192.0,  # obs 109.9
+}
+
+
+def _rss_breach(label: str, rss: float) -> bool:
+    """True when the leg has an RSS budget and its tree peak exceeds it."""
+    budget = RSS_BUDGETS.get(label)
+    return budget is not None and rss > budget
+
 
 # Per-leg child-env pins (S4 route pin, landed 2026-12-11 on the operator's
 # call): master_query's embed consumers degrade auto → in-process llama when
@@ -1277,7 +1318,8 @@ def _main_locked(
             flag = "⚠"
         else:
             flag = "✓" if ok else "✗"
-        lines.append(f"  {label:.<36s} {dt:7.2f}  {budget:7.1f}s   {flag} {status}  {rss:7.1f}")
+        rss_cell = f"{rss:7.1f}" + (" ⚠" if _rss_breach(label, rss) else "")
+        lines.append(f"  {label:.<36s} {dt:7.2f}  {budget:7.1f}s   {flag} {status}  {rss_cell}")
         if not ok and not leg_skipped:
             all_ok = False
     lines.append("-" * 70)
@@ -1291,12 +1333,15 @@ def _main_locked(
         1 for _l, _dt, status, ok, _b, _t, _sk, _rss in results if ok and status != "CONTENDED"
     )
     skipped = sum(1 for _l, _dt, _s, _ok, _b, _t, leg_skipped, _leg_rss in results if leg_skipped)
+    rss_warned = sum(1 for _l, _dt, _s, _ok, _b, _t, _sk, rss in results if _rss_breach(_l, rss))
     total = len(results)
     footer = f"  {passed}/{total} passed"
     if warned:
         footer += f", {warned} warn"
     if skipped:
         footer += f", {skipped} skipped"
+    if rss_warned:
+        footer += f", {rss_warned} rss-warn"
     lines.append(footer)
 
     table = "\n".join(lines)
@@ -1359,6 +1404,15 @@ def _retain_run_artifacts(
                 ),
                 "raw_status": status,
                 "rss_mib": round(rss, 1),
+                # RSS-budget axis (2026-12-11): extra keys, so the
+                # perf-json.v1 adapter (name/seconds/budget_s/status) keeps
+                # reading this file untouched. rss_status never feeds the
+                # gate_query status — a breach is visible here and in the
+                # report's ⚠ cell, that is all.
+                "rss_budget_mib": RSS_BUDGETS.get(label),
+                "rss_status": ("warn" if _rss_breach(label, rss) else "ok")
+                if label in RSS_BUDGETS
+                else None,
             }
             for label, dt, status, ok, budget, _tail, skipped, rss in results
         ],
@@ -1438,6 +1492,7 @@ def write_report(
         1 for _l, _dt, status, ok, _b, _t, _sk, _rss in results if ok and status != "CONTENDED"
     )
     skipped = sum(1 for _l, _dt, _s, _ok, _b, _t, leg_skipped, _leg_rss in results if leg_skipped)
+    rss_warned = sum(1 for _l, _dt, _s, _ok, _b, _t, _sk, rss in results if _rss_breach(_l, rss))
     total = len(results)
     artifacts_str = f"  ·  **Artifacts:** {artifact_dir}" if artifact_dir else ""
     md_lines: list[str] = []
@@ -1456,15 +1511,19 @@ def write_report(
     md_lines.append("|---|---|---|---|---|")
     for label, dt, status, ok, budget, _tail, _leg_skipped, rss in results:
         flag = _md_status(status, ok)
-        md_lines.append(f"| {label} | {dt:.2f} | {budget:.1f}s | {flag} | {rss:.1f} |")
-    footer = f"| **{passed}/{total} passed** | | | | |"
+        rss_cell = f"{rss:.1f}" + (" ⚠" if _rss_breach(label, rss) else "")
+        md_lines.append(f"| {label} | {dt:.2f} | {budget:.1f}s | {flag} | {rss_cell} |")
+    # Same composition as the console footer (segments appended in a fixed
+    # order); renders identical strings to the old branch ladder for the
+    # pre-RSS cases.
+    summary = f"{passed}/{total} passed"
     if warned:
-        footer = f"| **{passed}/{total} passed, {warned} warn** | | | | |"
-    if warned and skipped:
-        footer = f"| **{passed}/{total} passed, {warned} warn, {skipped} skipped** | | | | |"
-    elif skipped:
-        footer = f"| **{passed}/{total} passed, {skipped} skipped** | | | | |"
-    md_lines.append(footer)
+        summary += f", {warned} warn"
+    if skipped:
+        summary += f", {skipped} skipped"
+    if rss_warned:
+        summary += f", {rss_warned} rss-warn"
+    md_lines.append(f"| **{summary}** | | | | |")
     for label, _dt, status, ok, _budget, tail, leg_skipped, _rss in results:
         if ok or leg_skipped:  # a skip gets its own (SKIPPED) section below — never a FAILED one
             continue

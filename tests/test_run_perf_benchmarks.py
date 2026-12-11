@@ -712,6 +712,115 @@ def test_console_footer_counts_warn_rows_separately(
     assert "2/2" not in out
 
 
+# ── RSS budgets (2026-12-11): a warn-only axis over the S4 Peak-RSS ─────
+# ── column; a breach is visible (⚠ cell, footer count, json status) ─────
+# ── but never moves verdicts, pass counts, or the exit code ─────────────
+
+
+def test_rss_breach_is_strict_and_budgetless_never_marks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """_rss_breach: strict ``>`` (at-budget is quiet) and a leg without
+    a budget never marks, however fat."""
+    from tests import run_perf_benchmarks as rpb
+
+    monkeypatch.setattr(rpb, "RSS_BUDGETS", {"leg": 192.0})
+    assert not rpb._rss_breach("leg", 192.0)
+    assert rpb._rss_breach("leg", 192.1)
+    assert not rpb._rss_breach("unbudgeted", 99_999.0)
+
+
+def test_write_report_marks_rss_breach_but_verdicts_stay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A budgeted leg over its RSS budget renders ⚠ in the RSS cell and
+    its own footer count; the time verdict, pass count and Exit stay
+    put, and the row still round-trips through parse_perf_report (the
+    TUI row regex reads cells 1-4 only — the ⚠ rides cell 5)."""
+    from tests import run_perf_benchmarks as rpb
+
+    report = tmp_path / "perf_report.md"
+    monkeypatch.setattr(rpb, "REPORT", report)
+    monkeypatch.setattr(rpb, "RSS_BUDGETS", {"bench_fat": 64.0})
+    rpb.write_report(
+        [
+            ("bench_ok", 1.2, "OK", True, 2.0, "", False, 88.0),
+            ("bench_fat", 1.0, "OK", True, 2.0, "", False, 500.0),
+            ("bench_free", 1.0, "OK", True, 2.0, "", False, 99_999.0),
+        ],
+        "2026-12-11 11:00:00",
+        3.2,
+    )
+    text = report.read_text()
+    assert "| bench_fat | 1.00 | 2.0s | ✓ OK | 500.0 ⚠ |" in text
+    assert "| bench_free | 1.00 | 2.0s | ✓ OK | 99999.0 |" in text
+    assert "| **3/3 passed, 1 rss-warn** | | | | |" in text
+    assert "**Exit:** 0" in text
+    (block,) = parse_perf_report(report)
+    assert len(block.steps) == 3
+
+
+def test_perf_json_carries_rss_budget_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """perf.json rows carry rss_budget_mib + rss_status (``warn`` on
+    breach / ``ok`` within / None unbudgeted) as EXTRA keys — the
+    perf-json.v1 adapter reads name/seconds/budget_s/status and must
+    keep reading this file untouched."""
+    import json as _json
+
+    from tests import run_perf_benchmarks as rpb
+
+    log_dir = tmp_path / "artifacts"
+    log_dir.mkdir()
+    monkeypatch.setattr(rpb, "_CURRENT_LOG_DIR", log_dir)
+    monkeypatch.setattr(rpb, "_RUN_ID", "t")
+    monkeypatch.setattr(rpb.gate_retain, "prune_old_runs", lambda *a, **k: None)
+    monkeypatch.setattr(rpb, "RSS_BUDGETS", {"bench_fat": 64.0, "bench_ok": 192.0})
+    meta = rpb._retain_run_artifacts(
+        [
+            ("bench_fat", 1.0, "OK", True, 2.0, "", False, 500.0),
+            ("bench_ok", 1.2, "OK", True, 2.0, "", False, 88.0),
+            ("bench_free", 1.0, "OK", True, 2.0, "", False, 88.0),
+        ],
+        "2026-12-11 11:00:00",
+        3.2,
+    )
+    assert meta is not None
+    payload = _json.loads((log_dir / "perf.json").read_text())
+    by_name = {row["name"]: row for row in payload["benchmarks"]}
+    assert by_name["bench_fat"]["rss_status"] == "warn"
+    assert by_name["bench_fat"]["rss_budget_mib"] == 64.0
+    assert by_name["bench_ok"]["rss_status"] == "ok"
+    assert by_name["bench_free"]["rss_status"] is None
+    assert by_name["bench_free"]["rss_budget_mib"] is None
+
+
+def test_console_footer_counts_rss_warns_separately(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The console table mirrors the report: ⚠ in the RSS cell, its own
+    footer count, verdicts untouched (2/2 still passes)."""
+    from tests import run_perf_benchmarks as rpb
+
+    monkeypatch.setattr(rpb, "RSS_BUDGETS", {"fat": 64.0})
+    _main_with_rows(
+        tmp_path,
+        monkeypatch,
+        [
+            ("good", 1.0, "OK", True, 2.0, "", False, 88.0),
+            ("fat", 1.0, "OK", True, 2.0, "", False, 500.0),
+        ],
+    )
+    rc = rpb.main([])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "2/2 passed, 1 rss-warn" in out
+    assert "500.0 ⚠" in out
+
+
 # ── refusal policy (2026-10-31 operator directive): load1 vs cores, ─────
 # ── PSI demoted to loadavg-less fallback + attribution; --force escape ──
 

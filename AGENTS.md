@@ -36,7 +36,7 @@ $Q/script_query.py "<task>" --kind script|test|make|mojo     # before grepping
 $Q/convo_query.py "hypergraph scaling ceiling" --limit 5     # --expand POINTER; --harness name; --kinds user,assistant,reasoning
 $Q/git_query.py "bili namespace routing" --since 30d
 $Q/memory_query.py "stg refresh scope" --kind zcode|prime|opencode
-.venv/bin/python3 helpers/research/company_query.py snapshot SBIN.NS  # ticker/ISIN/FIGI/CIN/sector/family/relation → 14 sections (doc/reference/company_query.md)
+.venv/bin/python3 helpers/research/company_query.py snapshot SBIN.NS  # ticker/ISIN/FIGI/CIN/sector/family/relation → 17 sections (doc/reference/company_query.md)
 .venv/bin/python3 helpers/misc/master_query.py "SBIN.NS" --legs company  # opt-in digest leg (not in the default seven)
 ```
 

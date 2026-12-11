@@ -17868,3 +17868,15 @@ Proposal `archive/testing/engineering_hunt_2026_12_09.md` (S7 deferred).
 - Deferred with named triggers: S7 diff-to-tests impact map, S9 layout ceiling rung, S13 path-explanation consumer, S14 credit-rating dedup key; S10 declined.
 
 Proposal `archive/testing/new_areas_sweep_2026_12_10.md` (S7/S9/S13/S14 deferred; S10 declined).
+
+## 616. Supplier concentration — the supply_chain section over supplier_to (company_query 17 sections)
+
+**Date:** filed 2026-12-11, executed 2026-12-11 · **Area:** `helpers/research/company_query.py`, `tests/test_company_query.py`, `doc/reference/company_query.md`.
+
+- **S1**: `section_supply_chain(src, name, *, top=8)` — the 17th section in `snapshot_sections`. As-buyer axis: breadth (COUNT DISTINCT source), weight-vector HHI via a single CTE (`Σ(w_i/W)²`; degenerates to 1/breadth on the all-1.0 weights live today — the formula must not hard-code that), single_supplier flag, top-supplier list. As-supplier axis: reach (COUNT DISTINCT target), top-buyer list. `source_tiers` + the chatter caveat ("mentions, not transaction-verified") carried in-section; an entity no supplier_to edge touches degrades to a coverage note like the other sections. `_entity_digest`/`bulk_rows` whitelists verified unchanged — digest cards do NOT carry the new section (the proposal's "digest + new key" projection row was wrong and is corrected in the archived copy). Live parity at filing: RELIANCE 211/316 (HHI 0.0047 = 1/211), SBIN 3/13, Tata Motors PV 133/138, Motherson 120/164 — all equal the S11 census.
+- **Tests**: 78 passed (+4 in TestSnapshot); the mixed-weight fixture pins HHI 0.52, NOT the unweighted 0.5 — Alpha 2×1.0 + Beta 3.0 → (2/5)² + (3/5)²; `edges` counts count RAW rows (a first expectation misread that and was fixed).
+- **Eval gate**: satisfied by construction — read-surface-only, zero rows changed, and the frozen question set evaluates graph derivations, not company_query; disposition recorded in the archived proposal §4.4 instead of a theater run over identical DB copies.
+- **S2** (persisted derived table) + **S3** (analysis consumption) deferred with named triggers in the archived proposal — land only when a consumer needs history/as-of, or on the first analysis ask.
+- Provenance: supplier_to edges are chatter-derived (`derive:relations:The_Chatter`); 18,272 edges / 9,782 buyers / 6,770 suppliers at filing, 86.7% single-supplier, valid_from dated 18,261/18,272 (2025-03-31 → 2026-06-30). The census drifts intraday with The_Chatter ingest (9,094 → 8,479 single-supplier in one day) — re-census at execution, never quote these forward.
+
+Proposal `archive/data/supplier_concentration_metric.md` (S2/S3 trigger-deferred).

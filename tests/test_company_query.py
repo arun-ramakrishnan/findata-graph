@@ -145,8 +145,23 @@ _DDL = {
         ],
     ),
     ("sqlite", "graph_edges"): (
-        "source VARCHAR, target VARCHAR, edge_type VARCHAR",
-        [("Acme Bank", "Acme Technologies", "same_group")],
+        "source VARCHAR, target VARCHAR, edge_type VARCHAR, weight DOUBLE, "
+        "valid_from DATE, source_tier VARCHAR",
+        [
+            ("Acme Bank", "Acme Technologies", "same_group", 1.0, None, "derive"),
+            # supplier_to rows for the supply_chain section. Acme Bank's
+            # buyer axis is MIXED-weight on purpose: Alpha 2x1.0 + Beta 3.0
+            # -> HHI (2/5)^2+(3/5)^2 = 0.52, NOT the unweighted 1/breadth
+            # degenerate 0.5 — the test pins the weight-vector formula.
+            ("Alpha Components", "Acme Bank", "supplier_to", 1.0, "2025-04-01", "derive"),
+            ("Alpha Components", "Acme Bank", "supplier_to", 1.0, "2025-07-01", "derive"),
+            ("Beta Supplies", "Acme Bank", "supplier_to", 3.0, None, "external"),
+            # single-supplier buyer: Old Co has exactly one supplier
+            ("Beta Supplies", "Old Co", "supplier_to", 2.0, None, "derive"),
+            # reverse axis: Acme Technologies supplies two buyers, both dated
+            ("Acme Technologies", "Gamma Retail", "supplier_to", 1.0, "2026-01-01", "derive"),
+            ("Acme Technologies", "Delta Wholesale", "supplier_to", 1.0, "2026-02-01", "derive"),
+        ],
     ),
     ("sqlite", "hyper_edges"): (
         "id BIGINT, label VARCHAR, edge_type VARCHAR",
@@ -509,6 +524,46 @@ class TestSnapshot:
         # Acme Bank sits in hyperedges 911 (family, k=2) and 913 (k=2) only,
         # so no k>=3 hyperedge contributes: empty, not an error.
         assert cq.snapshot_sections(src, "Acme Bank")["sections"]["shared_hyperedges"] == []
+
+    def test_supply_chain_buyer_axis_weight_vector_hhi(self, src):
+        s = cq.section_supply_chain(src, "Acme Bank")
+        assert s["as_buyer_breadth"] == 2
+        # (2/5)^2 + (3/5)^2 = 0.52 — the weight-vector formula; the
+        # unweighted 1/breadth degenerate would read 0.5
+        assert s["as_buyer_hhi"] == 0.52
+        assert s["as_buyer_single_supplier"] is False
+        # SUM(weight) DESC, name tiebreak: Beta 3.0 before Alpha 2.0;
+        # edges counts RAW rows (Alpha's two dated mentions)
+        assert s["top_suppliers"] == [
+            {"supplier": "Beta Supplies", "edges": 1},
+            {"supplier": "Alpha Components", "edges": 2},
+        ]
+        assert (s["buyer_edges"], s["buyer_edges_dated"]) == (3, 2)
+        assert s["source_tiers"] == ["derive", "external"]
+        assert "chatter-derived" in s["caveat"]
+
+    def test_supply_chain_supplier_axis_reach(self, src):
+        s = cq.section_supply_chain(src, "Acme Technologies")
+        assert s["as_supplier_reach"] == 2
+        assert (s["supplier_edges"], s["supplier_edges_dated"]) == (2, 2)
+        # uniform weights: the name tiebreak orders the top list
+        assert s["top_buyers"] == [
+            {"buyer": "Delta Wholesale", "edges": 1},
+            {"buyer": "Gamma Retail", "edges": 1},
+        ]
+        # no supplier_to edge targets it: buyer keys absent, not None
+        assert "as_buyer_breadth" not in s
+
+    def test_supply_chain_single_supplier_flag(self, src):
+        s = cq.section_supply_chain(src, "Old Co")
+        assert s["as_buyer_breadth"] == 1
+        assert s["as_buyer_hhi"] == 1.0
+        assert s["as_buyer_single_supplier"] is True
+
+    def test_supply_chain_coverage_note_without_edges(self, src):
+        assert cq.section_supply_chain(src, "Acme AMC") == {
+            "coverage": "no supplier_to edges touch this entity"
+        }
 
     def test_listings_two_exchanges(self, src):
         rows = cq.snapshot_sections(src, "Acme Bank")["sections"]["listings"]
