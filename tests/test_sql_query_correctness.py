@@ -477,3 +477,97 @@ def test_c_series_default_conn_routes_read_only(monkeypatch):
     assert seen["path"] == str(q.DUCKDB_PATH)
     assert got == []
     assert seen.get("closed") is True
+
+
+# ---------------------------------------------------------------------------
+# I7 (sql_rust_duckdb_items_2026_12_11) — kept C-series connection
+# ---------------------------------------------------------------------------
+class _FakeCon:
+    def __init__(self):
+        self.closed = False
+        self.queries = []
+
+    def execute(self, sql, *a, **k):
+        self.queries.append(sql)
+        return self
+
+    def fetchone(self):
+        return (1,)
+
+    def fetchall(self):
+        return []
+
+    def close(self):
+        self.closed = True
+
+
+def test_c_series_keep_stat_guard_reopens(monkeypatch):
+    """A kept handle whose store file changed (rebuild/refresh) is retired
+    and closed before a new connection is opened."""
+    from helpers.core import duckdb_shared as ds
+    from helpers.graph import query as q
+    from helpers.misc import duckdb_lock
+
+    old = _FakeCon()
+    # stat deliberately wrong: the guard must not reuse the handle.
+    monkeypatch.setattr(
+        q, "_C_SERIES_KEEP", {"con": old, "busy": False, "at": q.time.monotonic(), "stat": (-1, -1)}
+    )
+    monkeypatch.setattr(ds, "is_served", lambda *_a, **_k: True)
+    fresh = _FakeCon()
+    monkeypatch.setattr(duckdb_lock, "open_read_only", lambda _p: fresh)
+    try:
+        con, owned = q._c_series_kept_connection()
+    finally:
+        q._reset_c_series_connection()
+        monkeypatch.undo()
+    assert old.closed is True
+    assert con is fresh and owned is True
+
+
+def test_c_series_lease_is_exclusive_and_releases(monkeypatch):
+    """A leased kept handle is not handed to a second caller; close()
+    releases the lease without closing the kept wire connection."""
+    from helpers.core import duckdb_shared as ds
+    from helpers.graph import query as q
+    from helpers.misc import duckdb_lock
+
+    kept_con = _FakeCon()
+    keep = {"con": kept_con, "busy": False, "at": q.time.monotonic(), "stat": None}
+    monkeypatch.setattr(q, "_C_SERIES_KEEP", keep)
+    monkeypatch.setattr(ds, "is_served", lambda *_a, **_k: True)
+    monkeypatch.setattr(q, "_C_SERIES_KEEP_TTL", 1e9)
+    st = q.DUCKDB_PATH.stat()
+    keep["stat"] = (st.st_mtime_ns, st.st_size)
+    other = _FakeCon()
+    monkeypatch.setattr(duckdb_lock, "open_read_only", lambda _p: other)
+    lease, _owned = q._c_series_kept_connection()
+    try:
+        assert lease.execute("SELECT 1") is kept_con
+        # Second caller while the first lease is held: own connection.
+        second, _ = q._c_series_kept_connection()
+        assert second is other
+        second.close()
+        assert other.closed is True
+    finally:
+        lease.close()
+        q._reset_c_series_connection()
+        monkeypatch.undo()
+    assert keep["busy"] is False
+    assert kept_con.closed is True  # closed by the reset, not the lease
+
+
+def test_c_series_reset_retires_busy_handle_without_closing(monkeypatch):
+    """A refresh during a running query retires, never yanks, the handle:
+    the lease holder closes it on release."""
+    from helpers.graph import query as q
+
+    con = _FakeCon()
+    keep = {"con": con, "busy": True, "at": q.time.monotonic(), "stat": None}
+    monkeypatch.setattr(q, "_C_SERIES_KEEP", keep)
+    q._reset_c_series_connection()
+    assert con.closed is False
+    lease = q._KeptCSeriesLease(con, keep, q._C_SERIES_LOCK)
+    lease.close()
+    assert con.closed is True
+    monkeypatch.undo()

@@ -253,6 +253,7 @@ class TestRebuildIndexes:
                 "idx_entities_normalized_name",
                 "idx_entities_sector_classification",
                 "ge_type_idx",
+                "ge_source_idx",
                 "ge_target_idx",
                 "ge_valid_idx",
             }

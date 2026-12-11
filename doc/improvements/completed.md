@@ -17881,6 +17881,54 @@ Proposal `archive/testing/new_areas_sweep_2026_12_10.md` (S7/S9/S13/S14 deferred
 
 Proposal `archive/data/supplier_concentration_metric.md` (S2/S3 trigger-deferred).
 
+## 618. SQL / DuckDB read-path items 2026-12-11 — ten measured wins across the validators, maintenance and graph lanes
+
+**Date:** hunted 2026-12-11, executed 2026-12-12 · **Area:** `helpers/validators/`, `helpers/maintenance/`, `helpers/graph/`, `helpers/core/`, `app.py`, `tests/`.
+
+Operator ask (2026-12-11): look for sql/rust/duckdb items we can improve on.
+A static census of IN-list and per-row-query sites plus a per-statement SQL
+funnel ledger over 15 read-only perf legs produced ten items, each measured
+before adoption (full numbers + rollbacks in
+`archive/database/sql_rust_duckdb_items_2026_12_11.md`).
+
+- **I1** watcher touched-names: the 33,533-name Python IN-list became a
+  subquery over the same SQL relation — 1,071 ms -> 50 ms, parity 33,533;
+  16 watcher tests stopped reading the live store (fixture `--research-db`).
+- **I2** integrity prune audit: one CTE-VALUES join replaces a per-candidate
+  execute loop — 0.971 s -> 0.017 s (57.6x), classification parity exact.
+- **I3** snapshot table counts: one UNION ALL over the catalog probe instead
+  of 49 COUNT statements — 0.268 s -> 0.017 s embedded, parity exact.
+- **I4** stats: an edge-centric scipy kernel (`_scipy_structural_metrics`,
+  helpers/graph/onager.py) computes the five scalars with the pinned
+  definitions (parity exact vs the 2026-12-11 census); the stamp now carries
+  them (`_structure_scalars`, helpers/graph/scipy_bridge.py) and the stats
+  route serves its structure block FROM the stamp, so a warm request no
+  longer runs the kernel: /api/graph/stats cold 9.0 s -> 0.19-0.37 s. The
+  stamp surfaced a real bug: a BOOL csr saturates under matmul (triangles
+  19,785 vs 156,542) — fixed by casting to int32, pinned on K4.
+- **I5** positions cache key: the SQL digest (same separators, same ORDER BY)
+  replaces the Python sha256 loop over 116k edges — 0.26 s -> 0.16 s, same
+  hex digest (cache-compatible); Python stays the SQLite-fixture fallback.
+- **I6** row-shim bulk routes: `fetchall_tuples()` on the DuckDB cursor
+  (`_fetch_pos` in app.py) skips the per-row name map on three hot routes;
+  the edge-union SQL gained a deterministic ORDER BY. Cloud payload
+  byte-identical (13,892,427 B), ~0.93 s -> ~0.71-0.77 s.
+- **I7** connection churn: ONE kept, generation/stat-guarded, exclusively
+  leased wire connection serves the C-series wrappers (helpers/graph/query.py
+  `_c_series_kept_connection`); warm routes 283-352 ms -> 49-99 ms.
+- **I8** IN-list law re-measured on the live graph store: no consistent win
+  at real frontier sizes over the wire, so no new site adopted (the law is
+  recorded; vec_search keeps its unnest form).
+- **I9** static_checks: one read+parse per file feeds both the SQL-residue and
+  dialect-trap classifiers (memoised) — the two legs 5.57 s -> 4.27 s.
+- **I10** `ge_source_idx` restored: by-source lookup 4.157 -> 0.715 ms median
+  (5.8x), 2,000 hub lookups 12.98 s -> 3.12 s, plan Sequential Scan -> Index
+  Scan; insert cost unchanged.
+
+Targeted suites only (per the arc rule): 214 passed across the touched
+api/sql/layout suites in the final run, plus the per-item suites above; ruff
+and md-lint clean.
+
 ## 617. Scale ladder 2026-12-11 — the proactive wall census from live scale to T2
 
 Operator directive (2026-12-11): stop waiting for count triggers and

@@ -2368,40 +2368,13 @@ def _raw_source_has_residue_candidate(src: str) -> bool:
     return False
 
 
-def _residue_idiom_findings(py: Path) -> list[str]:  # noqa: C901
-    """Per-file findings for the census S2 leg (all four idioms)."""
-    try:
-        src = py.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
-    rel = py.relative_to(REPO_ROOT).as_posix()
-    # The leg's own definition site cites every pattern below (finding
-    # messages / regex literals) — exempt it or the leg self-flags forever.
-    if rel == "helpers/validators/static_checks.py":
-        return []
-    out: list[str] = []
-    # (a) E2: a REPO_ROOT sys.path.insert must precede the first helpers.*
-    # import — direct CLI runs die with ModuleNotFoundError otherwise.
-    hm = _HELPERS_IMPORT_RE.search(src)
-    sm = _SYS_PATH_INSERT_RE.search(src)
-    if hm and sm and hm.start() < sm.start():
-        line = src[: hm.start()].count("\n") + 1
-        out.append(
-            f"{rel}:{line}: `from/import helpers` appears ABOVE the REPO_ROOT "
-            "sys.path.insert — direct CLI runs die with ModuleNotFoundError "
-            "(fold_identifiers E2); move the insert to the top of the module"
-        )
-    # (b)/(c)/(d) run over AST string constants — comments never enter the
-    # tree, and docstrings (formula prose, pragma-history notes) are
-    # excluded below, so `max(|q|, |e|)` in a docstring cannot false-positive.
-    # S7: skip ast.parse + the walk for the ~75% of helper files that contain
-    # no candidate idiom at all (was a coarse SELECT/INSERT/... prefilter).
-    if not _raw_source_has_residue_candidate(src):
-        return out
-    try:
-        tree = ast.parse(src)
-    except SyntaxError:  # noqa: S110  # the syntax leg owns the report
-        return out
+def _sql_string_literals(tree: ast.AST) -> list[ast.Constant]:
+    """SQL-bearing string constants of one parsed file, docstrings excluded.
+
+    Shared by the residue (S2) and dialect-trap (S1) legs so a file is
+    parsed ONCE per walk (I9): comments never enter the tree and docstrings
+    (formula prose, pragma-history notes) are dropped by node id.
+    """
     docstrings: set[int] = set()
     string_nodes: list[ast.Constant] = []
     for n in ast.walk(tree):
@@ -2416,13 +2389,41 @@ def _residue_idiom_findings(py: Path) -> list[str]:  # noqa: C901
                 docstrings.add(id(body[0].value))
         if isinstance(n, ast.Constant) and isinstance(n.value, str):
             string_nodes.append(n)
+    return [n for n in string_nodes if id(n) not in docstrings]
+
+
+def _residue_findings_from_src(
+    py: Path, src: str, rel: str, literals: list[ast.Constant] | None
+) -> list[str]:  # noqa: C901
+    """Residue findings from an already-read source + collected literals.
+
+    ``literals is None`` means the file was not parsed (prefilter miss or
+    SyntaxError): only the source-level (a) check runs, matching the
+    standalone leg's early returns.
+    """
+    out: list[str] = []
+    # (a) E2: a REPO_ROOT sys.path.insert must precede the first helpers.*
+    # import — direct CLI runs die with ModuleNotFoundError otherwise.
+    hm = _HELPERS_IMPORT_RE.search(src)
+    sm = _SYS_PATH_INSERT_RE.search(src)
+    if hm and sm and hm.start() < sm.start():
+        line = src[: hm.start()].count("\n") + 1
+        out.append(
+            f"{rel}:{line}: `from/import helpers` appears ABOVE the REPO_ROOT "
+            "sys.path.insert — direct CLI runs die with ModuleNotFoundError "
+            "(fold_identifiers E2); move the insert to the top of the module"
+        )
+    # (b)/(c)/(d) run over AST string constants — comments never enter the
+    # tree, and docstrings (formula prose, pragma-history notes) are
+    # excluded by the collector, so `max(|q|, |e|)` in a docstring cannot
+    # false-positive.
+    if literals is None:
+        return out
     src_lines = src.splitlines()
-    for node in string_nodes:
+    for node in literals:
         value = node.value
         if not isinstance(value, str):
             continue  # collector admits only str Constants; narrow for ty
-        if id(node) in docstrings:
-            continue
         base_line = node.lineno - 1
         if _DEFER_FK_RE.search(value):
             # (d) seeders E-class: the pragma on the DuckDB funnel conn is a
@@ -2455,19 +2456,106 @@ def _residue_idiom_findings(py: Path) -> list[str]:  # noqa: C901
     return out
 
 
+def _residue_idiom_findings(py: Path) -> list[str]:
+    """Per-file findings for the census S2 leg (all four idioms)."""
+    try:
+        src = py.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    rel = py.relative_to(REPO_ROOT).as_posix()
+    # The leg's own definition site cites every pattern below (finding
+    # messages / regex literals) — exempt it or the leg self-flags forever.
+    if rel == "helpers/validators/static_checks.py":
+        return []
+    literals: list[ast.Constant] | None = None
+    # S7: skip ast.parse + the walk for the ~75% of helper files that contain
+    # no candidate idiom at all (was a coarse SELECT/INSERT/... prefilter).
+    if _raw_source_has_residue_candidate(src):
+        try:
+            literals = _sql_string_literals(ast.parse(src))
+        except SyntaxError:  # noqa: S110  # the syntax leg owns the report
+            literals = None
+    return _residue_findings_from_src(py, src, rel, literals)
+
+
+#: (path, mtime_ns, size) fingerprint -> (residue, dialect) findings. The
+#: two public legs share ONE walk per unchanged tree (I9); the fingerprint
+#: keeps a rewritten fixture file from reading a stale entry.
+_SQL_LITERAL_LEG_CACHE: dict[tuple, tuple[list[str], list[str]]] = {}
+
+
+def _sql_literal_legs(scope: set[Path] | None = None) -> tuple[list[str], list[str]]:
+    """One walk, one parse per file, feeding BOTH SQL-literal legs (I9).
+
+    The residue (S2) and dialect-trap (S1) legs each read + parsed the same
+    helpers/ tree; here a file is read and parsed once and both classifiers
+    run on the shared AST. Each leg keeps its own prefilter and exemptions,
+    so the findings are identical to the standalone functions -- those
+    remain the per-file entry points the tests seed. The pair of results is
+    memoized per file fingerprint so the two public legs share one walk.
+    """
+    if scope is None:
+        files = _walk(REPO_ROOT / "helpers", ".py")
+    else:
+        files = [p for p in scope if p.suffix == ".py"]
+    files = sorted(files, key=str)
+    fingerprint: list[tuple] = []
+    for py in files:
+        try:
+            st = py.stat()
+        except OSError:
+            continue
+        fingerprint.append((str(py), st.st_mtime_ns, st.st_size))
+    key = (str(REPO_ROOT), tuple(fingerprint))
+    cached = _SQL_LITERAL_LEG_CACHE.get(key)
+    if cached is not None:
+        return cached
+    residue: list[str] = []
+    dialect: list[str] = []
+    for py in files:
+        try:
+            src = py.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        rel = py.relative_to(REPO_ROOT).as_posix()
+        if rel == "helpers/validators/static_checks.py":
+            continue  # defines every pattern: self-flagging exemption
+        # one prefilter call per file: it tokenizes the whole source
+        residue_candidate = _raw_source_has_residue_candidate(src)
+        residue_wants = residue_candidate or bool(_HELPERS_IMPORT_RE.search(src))
+        dialect_wants = bool(
+            _DIALECT_TRAP_TRIGGER_SQLISH_RE.search(src)
+            and (
+                _DIALECT_TRAP_TRIGGER_IS_RE.search(src) or _DIALECT_TRAP_TRIGGER_MISC_RE.search(src)
+            )
+        )
+        if not (residue_wants or dialect_wants):
+            continue
+        try:
+            tree = ast.parse(src)
+        except SyntaxError:  # noqa: S110  # the syntax leg owns the report
+            continue
+        literals = _sql_string_literals(tree)
+        if residue_wants:
+            # standalone parity: (b)-(d) only run when the RAW prefilter
+            # matched -- a helpers-import-only file yields just (a)
+            residue.extend(
+                _residue_findings_from_src(py, src, rel, literals if residue_candidate else None)
+            )
+        if dialect_wants:
+            dialect.extend(_dialect_findings_from_src(rel, literals))
+    result = (residue, dialect)
+    _SQL_LITERAL_LEG_CACHE.clear()  # one tree per process: bounded by design
+    _SQL_LITERAL_LEG_CACHE[key] = result
+    return result
+
+
 def check_sqlite_residue_idioms(scope: set[Path] | None = None) -> list[str]:
     """sqlite_residue_census_sweep S2: static leg for the DuckDB-cutover
     residue idioms so the class cannot regrow. Blocking — each idiom was a
     live runtime crash during the 2026-11-25 maint chain and was found only
     by running it. Scope: helpers/ (the sweep's domain)."""
-    if scope is None:
-        files = _walk(REPO_ROOT / "helpers", ".py")
-    else:
-        files = [p for p in scope if p.suffix == ".py"]
-    out: list[str] = []
-    for py in sorted(files, key=str):
-        out.extend(_residue_idiom_findings(py))
-    return out
+    return _sql_literal_legs(scope)[0]
 
 
 # --- sql_lint_fuzz S1: DuckDB dialect traps in SQL literals ---------------- #
@@ -2540,48 +2628,14 @@ _DIALECT_TRAP_TRIGGER_SQLISH_RE = re.compile(
 )
 
 
-def _sql_dialect_trap_findings(py: Path) -> list[str]:  # noqa: C901  # trap catalogue: one branch per dialect trap
-    """Per-file findings for the S1 dialect-trap leg (five rules)."""
-    try:
-        src = py.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
-    rel = py.relative_to(REPO_ROOT).as_posix()
-    # This module defines every pattern below — exempt it or the leg
-    # self-flags forever (same law as the residue family).
-    if rel == "helpers/validators/static_checks.py":
-        return []
+def _dialect_findings_from_src(rel: str, literals: list[ast.Constant]) -> list[str]:  # noqa: C901
+    """Dialect-trap findings from already-collected literals (five rules)."""
     allowlist = _DIALECT_TRAP_ALLOWLIST.get(rel, ())
     out: list[str] = []
-    if not (
-        _DIALECT_TRAP_TRIGGER_SQLISH_RE.search(src)
-        and (_DIALECT_TRAP_TRIGGER_IS_RE.search(src) or _DIALECT_TRAP_TRIGGER_MISC_RE.search(src))
-    ):
-        return out
-    try:
-        tree = ast.parse(src)
-    except SyntaxError:  # noqa: S110  # the syntax leg owns the report
-        return out
-    docstrings: set[int] = set()
-    string_nodes: list[ast.Constant] = []
-    for n in ast.walk(tree):
-        if isinstance(n, ast.Module | ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-            body = n.body
-            if (
-                body
-                and isinstance(body[0], ast.Expr)
-                and isinstance(body[0].value, ast.Constant)
-                and isinstance(body[0].value.value, str)
-            ):
-                docstrings.add(id(body[0].value))
-        if isinstance(n, ast.Constant) and isinstance(n.value, str):
-            string_nodes.append(n)
-    for node in string_nodes:
+    for node in literals:
         value = node.value
         if not isinstance(value, str):
             continue  # collector admits only str Constants; narrow for ty
-        if id(node) in docstrings:
-            continue
         if not _SQLISH_RE.search(value):
             continue
         base_line = node.lineno - 1
@@ -2622,20 +2676,36 @@ def _sql_dialect_trap_findings(py: Path) -> list[str]:  # noqa: C901  # trap cat
     return out
 
 
+def _sql_dialect_trap_findings(py: Path) -> list[str]:
+    """Per-file findings for the S1 dialect-trap leg (five rules)."""
+    try:
+        src = py.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    rel = py.relative_to(REPO_ROOT).as_posix()
+    # This module defines every pattern below — exempt it or the leg
+    # self-flags forever (same law as the residue family).
+    if rel == "helpers/validators/static_checks.py":
+        return []
+    if not (
+        _DIALECT_TRAP_TRIGGER_SQLISH_RE.search(src)
+        and (_DIALECT_TRAP_TRIGGER_IS_RE.search(src) or _DIALECT_TRAP_TRIGGER_MISC_RE.search(src))
+    ):
+        return []
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:  # noqa: S110  # the syntax leg owns the report
+        return []
+    return _dialect_findings_from_src(rel, _sql_string_literals(tree))
+
+
 def check_sql_dialect_traps(scope: set[Path] | None = None) -> list[str]:
     """sql_lint_fuzz S1: static leg for the DuckDB dialect traps that only
     runtime caught, so the class cannot regrow. Blocking — each rule seed
     was a live ParserException/BinderException during the 2026-11-28 gates
     arc or the 2026-12-02 read-pushdown arc. Scope: helpers/ (dual-engine
     SQL lives there; test fixtures are engine-pinned by design)."""
-    if scope is None:
-        files = _walk(REPO_ROOT / "helpers", ".py")
-    else:
-        files = [p for p in scope if p.suffix == ".py"]
-    out: list[str] = []
-    for py in sorted(files, key=str):
-        out.extend(_sql_dialect_trap_findings(py))
-    return out
+    return _sql_literal_legs(scope)[1]
 
 
 # --- ontology_governance S0: master-doc roster drift ----------------------- #

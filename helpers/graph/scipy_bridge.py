@@ -544,6 +544,9 @@ def full_universe_stats(A: csr_matrix, jobs: int = 4) -> FullUniverseStats:
                 "reachable_pairs": total_cnt,
                 "components": int(n_comp),
                 "largest_component": int(sizes[giant]),
+                # I4 scalars: same definitions as the Onager lane
+                # (helpers/graph/onager.py _scipy_structural_metrics).
+                **_structure_scalars(A),
             },
         }
     bounds = [
@@ -573,7 +576,55 @@ def full_universe_stats(A: csr_matrix, jobs: int = 4) -> FullUniverseStats:
             "reachable_pairs": total_cnt,
             "components": int(n_comp),
             "largest_component": int(sizes[giant]),
+            **_structure_scalars(A),
         },
+    }
+
+
+def _structure_scalars(A: csr_matrix) -> dict[str, float | int]:
+    """The five I4 scalars for the structure stamp: density, transitivity,
+    avg_clustering, assortativity, triangles.
+
+    Same definitions as the Onager lane (helpers/graph/onager.py
+    ``_scipy_structural_metrics``) and the pinned live census
+    (2026-12-11): deduplicated undirected simple graph; triangles UNIQUE;
+    transitivity 3T/triples; avg_clustering averaged over ALL nodes with
+    degree<=1 counting 0; assortativity Pearson over both directions.
+    """
+    n = A.shape[0]
+    if n == 0:
+        return {
+            "density": 0.0,
+            "transitivity": 0.0,
+            "avg_clustering": 0.0,
+            "assortativity": 0.0,
+            "triangles": 0,
+        }
+    # int32, not the caller's dtype: load_projection builds a BOOL matrix and
+    # bool matmul SATURATES at True -- A@A would undercount shared neighbours
+    # (caught 2026-12-12: stamped triangles 19,785 vs the 156,542 census).
+    M = A.tocsr(copy=True).astype(np.int32)
+    M.data[:] = 1
+    deg = np.asarray(M.sum(axis=1)).ravel().astype(np.int64)
+    m = int(deg.sum()) // 2
+    M2 = (M @ M).tocsr()
+    twice = np.asarray(M2.multiply(M).sum(axis=1)).ravel().astype(np.int64)
+    triangles = int(twice.sum()) // 6
+    triples = float((deg * (deg - 1) // 2).sum())
+    denom = deg * (deg - 1)
+    local = np.where(deg > 1, twice / np.maximum(denom, 1), 0.0)
+    r, c = M.nonzero()
+    x = deg[r].astype(np.float64)
+    y = deg[c].astype(np.float64)
+    mx, my = x.mean(), y.mean()
+    num = float(((x - mx) * (y - my)).mean())
+    sxx, syy = float(x.std()), float(y.std())
+    return {
+        "density": 2.0 * m / (n * (n - 1)) if n > 1 else 0.0,
+        "transitivity": 3.0 * triangles / triples if triples else 0.0,
+        "avg_clustering": float(local.mean()),
+        "assortativity": num / (sxx * syy) if sxx and syy else 0.0,
+        "triangles": triangles,
     }
 
 

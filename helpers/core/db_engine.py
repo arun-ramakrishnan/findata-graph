@@ -134,6 +134,20 @@ class _DuckDBCursor:
             return [DuckDBRow(r, self._cols, self._colmap) for r in rows]
         return [DuckDBRow(r, self._cols, self._colmap) for r in self._raw.fetchall()]
 
+    def fetchall_tuples(self) -> list[tuple]:
+        """Bulk positional read: plain tuples, no DuckDBRow wrapper (L5 tax).
+
+        Only for callers that index positionally or unpack -- name indexing
+        is gone, so use ``fetchall`` when a consumer needs ``row["col"]``.
+        """
+        if self._raw is None:
+            return []
+        if self._rows is not None:
+            rows = self._rows
+            self._rows = []
+            return rows
+        return self._raw.fetchall()
+
     def __iter__(self):
         # duckdb 2.0: connection.execute() returns the connection, which is
         # not iterable — iterate the materialized rows instead.

@@ -588,20 +588,45 @@ def verify_duckdb_snapshot(  # noqa: C901
         # failure would silently omit the table and flag a false mismatch.
         from helpers.core import duckdb_shared as _ds
 
+        # One statement for all tables (I3, sql_rust_duckdb_items_2026_12_11):
+        # every statement on the wire pays its ~16 ms floor (L1), so 49
+        # separate COUNTs cost 1,026 ms vs 35 ms for one UNION ALL, identical
+        # counts. A table that does not exist still has to drop out of the
+        # dict (the caller's set diff rides on that), so each part is probed
+        # against the catalog first and the surviving parts are unioned.
+        existing = {
+            row[0]
+            for row in con.execute(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'main'"
+            ).fetchall()
+        }
+        parts: list[str] = []
+        labels: list[str] = []
         for t in materialised_tables:
-            try:
-                if t == "_build_meta" and STAMP_OWNED_META_KEYS:
-                    lit = ", ".join(_ds.sql_lit(k) for k in STAMP_OWNED_META_KEYS)
-                    _row = con.execute(
-                        f"SELECT COUNT(*) FROM _build_meta WHERE key NOT IN ({lit}) AND key NOT LIKE 'fp:%'",  # noqa: S608  # literal keys are schema-constants; fp:* = graph_rebuild_fast_path S1 fingerprint drift (contract-legal)
-                    ).fetchone()
-                else:
-                    _row = con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()  # noqa: S608  # parameterized; interpolated parts are schema-constant identifiers
-                counts[t] = _row[0] if _row is not None else 0
-            except duckdb.Error:
-                # Table absent or schema-mismatched — leave it out so the
-                # set diff against the source surfaces the regression.
+            if t not in existing:
                 continue
+            if t == "_build_meta" and STAMP_OWNED_META_KEYS:
+                lit = ", ".join(_ds.sql_lit(k) for k in STAMP_OWNED_META_KEYS)
+                parts.append(
+                    f"SELECT '{t}', COUNT(*) FROM _build_meta WHERE key NOT IN ({lit}) AND key NOT LIKE 'fp:%'"  # noqa: S608  # literal keys are schema-constants; fp:* = graph_rebuild_fast_path S1 fingerprint drift (contract-legal)
+                )
+            else:
+                parts.append(f"SELECT '{t}', COUNT(*) FROM {t}")  # noqa: S608  # interpolated parts are schema-constant identifiers
+            labels.append(t)
+        if parts:
+            try:
+                rows = con.execute(" UNION ALL ".join(parts)).fetchall()
+                for name, n in rows:
+                    counts[name] = n if n is not None else 0
+            except duckdb.Error:
+                # A schema-mismatched table poisons the whole union: fall
+                # back to per-table reads so the healthy ones still count.
+                for t in labels:
+                    try:
+                        _row = con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()  # noqa: S608
+                        counts[t] = _row[0] if _row is not None else 0
+                    except duckdb.Error:
+                        continue
         return counts
 
     def _property_graph_constructible(

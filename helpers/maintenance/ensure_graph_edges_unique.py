@@ -87,12 +87,14 @@ CREATE TABLE {new_name} (
 
 _REBUILD_INDEXES = [
     "CREATE INDEX IF NOT EXISTS ge_type_idx   ON graph_edges(edge_type);",
+    "CREATE INDEX IF NOT EXISTS ge_source_idx ON graph_edges(source);",
     "CREATE INDEX IF NOT EXISTS ge_target_idx ON graph_edges(target);",
     "CREATE INDEX IF NOT EXISTS ge_valid_idx  ON graph_edges(valid_from, valid_to);",
 ]
 
 _DROP_INDEXES = [
     "DROP INDEX IF EXISTS ge_type_idx;",
+    "DROP INDEX IF EXISTS ge_source_idx;",
     "DROP INDEX IF EXISTS ge_target_idx;",
     "DROP INDEX IF EXISTS ge_valid_idx;",
 ]

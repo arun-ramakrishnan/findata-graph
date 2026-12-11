@@ -413,20 +413,37 @@ def audit_prune_plan(  # noqa: C901 — the audit mirrors close_superseded decis
     if own:
         conn = connect()
     try:
+        # One set-based fetch instead of one statement per candidate (I2,
+        # sql_rust_duckdb_items_2026_12_11: 281 candidates x 3.4 ms = 979 ms
+        # -> ~15 ms, parity exact). A VALUES join is used because this
+        # function also runs on plain sqlite3 fixtures (portable SQL; the
+        # UNNEST array form measured faster is DuckDB-only). Missing
+        # candidates simply do not appear in the join, which is the old
+        # `row is None: continue`.
+        wanted = [(source, target) for source, target, _symbol, _close_on in candidates]
+        fetched: dict[tuple[str, str], object] = {}
+        if wanted:
+            values = ", ".join("(?, ?)" for _ in wanted)
+            flat = [v for pair in wanted for v in pair]
+            rows = conn.execute(
+                f"WITH cand(source, target) AS (VALUES {values}) "  # noqa: S608
+                "SELECT ge.source, ge.target, ge.valid_to FROM graph_edges ge "
+                "JOIN cand ON ge.source = cand.source AND ge.target = cand.target "
+                "WHERE ge.edge_type = ?",
+                (*flat, EDGE_TYPE),
+            ).fetchall()
+            for r in rows:
+                fetched.setdefault((r[0], r[1]), r[2])  # first row, like fetchone
         for source, target, _symbol, close_on in candidates:
-            row = conn.execute(
-                "SELECT valid_to FROM graph_edges WHERE edge_type = ? "
-                "AND source = ? AND target = ?",
-                (EDGE_TYPE, source, target),
-            ).fetchone()
-            if row is None:
+            if (source, target) not in fetched:
                 continue
+            valid_to = fetched[(source, target)]
             if not close_on:
                 out.dateless += 1
                 total, dateless, sample, _on = out.by_index.get(target, (0, 0, [], close_on))
                 out.by_index[target] = (total + 1, dateless + 1, sample, close_on)
                 continue
-            if row[0] is not None and row[0] == close_on:
+            if valid_to is not None and valid_to == close_on:
                 out.already_closed += 1
                 total, dateless, sample, _on = out.by_index.get(target, (0, 0, [], close_on))
                 out.by_index[target] = (total + 1, dateless, sample, close_on)

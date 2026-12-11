@@ -51,6 +51,7 @@ import functools
 import re
 import sys
 import threading
+import time
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -102,6 +103,20 @@ _DUCKDB_EXT_LOCK = threading.Lock()
 _QUERY_CACHE: dict[tuple, Any] = {}
 _QUERY_CACHE_LOCK = threading.Lock()
 _QUERY_CACHE_MAX = 256
+
+# I7 (sql_rust_duckdb_items_2026_12_11 S-I7, Tier 1): ONE kept wire-attached
+# graph connection for the C-series read wrappers. Each open pays the
+# served-store shell + SECRET + ATTACH plus the sqlite/vss LOADs (~480-520 ms
+# measured 2026-12-12) while the queries themselves run in 8-12 ms; a kept,
+# already-attached connection serves them at ~11 ms. The handle is leased to
+# ONE caller at a time (CONC-1: DuckDB does not serialise concurrent executes
+# on one connection), re-validated against _build_meta.generation on every
+# reuse, only kept for a SERVED store (a file-mode kept handle would hold the
+# read lock indefinitely and block a rebuild), and closed by
+# clear_graph_cache() (refresh/rebuild) or _reset_c_series_connection().
+_C_SERIES_KEEP_TTL = 5.0
+_C_SERIES_KEEP: dict[str, Any] | None = None
+_C_SERIES_LOCK = threading.Lock()
 
 
 def _query_cache_get(key: tuple) -> Any | None:
@@ -436,6 +451,8 @@ def clear_graph_cache() -> None:
         _query_cache_clear()
     except Exception:  # noqa: S110  # best-effort; ignore failure (cleanup/optional read)
         pass
+    # I7: a kept C-series handle may predate a rebuild/refresh.
+    _reset_c_series_connection()
     # Invalidate onager connection + materialization cache
     try:
         from helpers.graph.onager import _invalidate_onager_cache
@@ -443,6 +460,134 @@ def clear_graph_cache() -> None:
         _invalidate_onager_cache()
     except Exception:  # noqa: S110  # best-effort; ignore failure (cleanup/optional read)
         pass
+
+
+def _reset_c_series_connection() -> None:
+    """Retire the kept C-series connection (I7). Safe to call any time.
+
+    An IDLE handle is closed now; a LEASED one is only retired (the lease
+    holder closes it on release) so a refresh never yanks a connection out
+    from under a running query.
+    """
+    global _C_SERIES_KEEP
+    with _C_SERIES_LOCK:
+        kept, _C_SERIES_KEEP = _C_SERIES_KEEP, None
+        close_now = kept is not None and not kept["busy"]
+    if close_now:
+        try:
+            kept["con"].close()
+        except Exception:  # noqa: S110  # best-effort; a dead handle is already useless
+            pass
+
+
+class _KeptCSeriesLease:
+    """A lease on the kept C-series connection (I7).
+
+    DuckDB does not serialise concurrent executes on ONE connection (CONC-1),
+    so the kept handle is leased exclusively: ``close()`` returns it to the
+    keep instead of closing the wire connection. A second concurrent caller
+    finds the keep busy and gets its own short-lived connection instead.
+    """
+
+    __slots__ = ("_con", "_keep", "_lock")
+
+    def __init__(self, con, keep: dict, lock: threading.Lock) -> None:
+        self._con = con
+        self._keep = keep
+        self._lock = lock
+
+    def execute(self, *args: Any, **kwargs: Any):
+        return self._con.execute(*args, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._con, name)
+
+    def close(self) -> None:
+        """Release the lease; close only if the keep was retired meanwhile."""
+        close_now = False
+        with self._lock:
+            self._keep["busy"] = False
+            self._keep["at"] = time.monotonic()
+            close_now = _C_SERIES_KEEP is not self._keep
+        if close_now:
+            try:
+                self._con.close()
+            except Exception:  # noqa: S110  # best-effort
+                pass
+
+
+def _c_series_kept_connection() -> tuple[Any, bool]:
+    """Lease the kept C-series connection, opening when none is usable (I7).
+
+    The handle is reused only when it is idle, younger than
+    ``_C_SERIES_KEEP_TTL``, the store is still SERVED, and the store file is
+    unchanged (mtime+size guard: a rebuild/refresh replaces the data under a
+    kept handle, and a refresh path calls ``clear_graph_cache()`` anyway).
+    A reused handle is probe-validated (``SELECT 1`` over the wire) so a
+    dead server surfaces as a reopen, not a 500. Returns ``(con, owned)``
+    where ``owned`` means the caller closes it (a lease releases on close).
+    """
+    from helpers.misc.duckdb_lock import open_read_only
+
+    global _C_SERIES_KEEP
+
+    def _stat_key() -> tuple[int, int] | None:
+        try:
+            st = DUCKDB_PATH.stat()
+            return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None
+
+    with _C_SERIES_LOCK:
+        kept = _C_SERIES_KEEP
+        if (
+            kept is not None
+            and not kept["busy"]
+            and time.monotonic() - kept["at"] <= _C_SERIES_KEEP_TTL
+            and _stat_key() == kept["stat"]
+            and ds.is_served(DUCKDB_PATH)
+        ):
+            try:
+                kept["con"].execute("SELECT 1").fetchone()
+            except Exception:  # noqa: S110  # dead server: drop and reopen below
+                _C_SERIES_KEEP = None
+                try:
+                    kept["con"].close()
+                except Exception:  # noqa: S110  # best-effort
+                    pass
+                kept = None
+            else:
+                kept["busy"] = True
+                return _KeptCSeriesLease(kept["con"], kept, _C_SERIES_LOCK), True
+        elif kept is not None and not kept["busy"]:
+            # Stale (ttl / store changed / no longer served): retire it.
+            _C_SERIES_KEEP = None
+            try:
+                kept["con"].close()
+            except Exception:  # noqa: S110  # best-effort
+                pass
+
+    con = open_read_only(str(DUCKDB_PATH))
+    # Extension loads are per-connection state: pay them once per handle.
+    for ext in ("sqlite", "vss"):
+        try:
+            con.execute(f"LOAD {ext};")
+        except Exception:  # noqa: S110  # missing extension → the query itself will say so
+            pass
+    with _C_SERIES_LOCK:
+        # Only a SERVED wire handle is kept: a file-mode handle must not hold
+        # the read lock past the call (a rebuild needs the file), and the
+        # isinstance check keeps stubbed/test connections on the plain
+        # owned-close path.
+        if (
+            _C_SERIES_KEEP is None
+            and ds.is_served(DUCKDB_PATH)
+            and isinstance(con, ds.WireConnection)
+        ):
+            keep = {"con": con, "busy": True, "at": time.monotonic(), "stat": _stat_key()}
+            _C_SERIES_KEEP = keep
+            return _KeptCSeriesLease(con, keep, _C_SERIES_LOCK), True
+    return con, True
 
 
 def _prep_graph_connection(con: duckdb.DuckDBPyConnection) -> None:
@@ -4902,6 +5047,11 @@ def _c_series_ro_conn(conn) -> tuple[duckdb.DuckDBPyConnection, bool]:
     fixtures keep the RW sibling-build path from :func:`_c_series_duck_conn`
     (the build must materialise ``e_*`` before the read-only SQL can run).
 
+    The production default goes through :func:`_c_series_kept_connection`
+    (I7, sql_rust_duckdb_items_2026_12_11): one kept, generation-guarded
+    wire handle amortises the ~0.5 s attach + extension loads across
+    requests instead of paying them per call.
+
     Returns ``(con, owned)`` per the ``_c_series_duck_conn`` contract.
     """
     import sqlite3
@@ -4915,9 +5065,7 @@ def _c_series_ro_conn(conn) -> tuple[duckdb.DuckDBPyConnection, bool]:
             # fixture store: materialise a sibling .duckdb (RW build), then
             # query it — the caller closes it via the owned flag.
             return _c_series_duck_conn(conn)
-    from helpers.misc.duckdb_lock import open_read_only
-
-    return open_read_only(str(DUCKDB_PATH)), True
+    return _c_series_kept_connection()
 
 
 def co_mention_top(n: int = 20, conn=None) -> list[dict]:

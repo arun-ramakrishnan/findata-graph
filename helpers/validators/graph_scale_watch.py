@@ -365,17 +365,34 @@ def _edge_touched_count(db: Path) -> int:
     report "exact" for a universe the exact lane cannot actually solve.
     """
     from helpers.core.db import connect
-    from helpers.graph.edge_projection import edge_rows
 
     con = connect(db, read_only=True)
     try:
-        names = {n for s, t, et, _w in edge_rows(con) if et != "listed_on_index" for n in (s, t)}
-        if not names:
-            return 0
-        placeholders = ", ".join("?" for _ in names)
+        # The names live in SQL already: feeding the same relation (stored
+        # dyads + the projected sector pair, minus the index family) as a
+        # subquery replaces a 33,533-element Python IN-list. Measured
+        # 2026-12-12: 1,071 ms -> 50 ms live, parity 33,533
+        # (sql_rust_duckdb_items_2026_12_11 I1, in-list law L2).
+        # Tolerance, same doctrine as edge_projection: narrow fixtures may
+        # lack edge_type or the incidence store, so each part is probed.
+        from helpers.core import db_engine
+
+        cols = {r["name"] for r in db_engine.table_info(con, "graph_edges")}
+        et = "COALESCE(edge_type, '')" if "edge_type" in cols else "''"
+        parts = [
+            f"SELECT source FROM graph_edges WHERE {et} != 'listed_on_index'",
+            f"SELECT target FROM graph_edges WHERE {et} != 'listed_on_index'",
+        ]
+        if db_engine.table_exists(con, "hyper_incidences") and db_engine.table_exists(
+            con, "hyper_edges"
+        ):
+            parts.append(
+                "SELECT hi.entity_name FROM hyper_incidences hi "
+                "JOIN hyper_edges he ON he.id = hi.edge_id WHERE he.edge_type = 'sector'"
+            )
+            parts.append("SELECT label FROM hyper_edges WHERE edge_type = 'sector'")
         row = con.execute(
-            f"SELECT COUNT(*) FROM entities WHERE name IN ({placeholders})",  # noqa: S608
-            tuple(names),
+            "SELECT COUNT(*) FROM entities WHERE name IN (" + " UNION ".join(parts) + ")"  # noqa: S608
         ).fetchone()
         return int(row[0]) if row and row[0] is not None else 0
     finally:

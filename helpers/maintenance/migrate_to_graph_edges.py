@@ -114,15 +114,15 @@ CREATE TABLE IF NOT EXISTS graph_edges (
 
 GRAPH_EDGES_INDEXES = [
     "CREATE INDEX IF NOT EXISTS ge_type_idx   ON graph_edges(edge_type);",
-    # NOTE: no ge_source_idx. A standalone index on graph_edges(source) is
-    # redundant with sqlite_autoindex_graph_edges_1 — the UNIQUE(source,target,
-    # edge_type) constraint's auto-index, which leads with `source` in BINARY
-    # collation. EXPLAIN QUERY PLAN confirms the planner uses the auto-index for
-    # a source-only filter whether or not ge_source_idx exists (verified against
-    # memory/research.db, 2026-08-04). Keeping it just doubled the write cost on
-    # every edge insert. If you ever need a NON-BINARY source index (e.g.
-    # COLLATE NOCASE), that would be a genuinely different index and should be
-    # added explicitly — but none of the hot queries need it today.
+    # ge_source_idx re-added 2026-12-12 (sql_rust_duckdb_items I10). The
+    # SQLite reasoning that removed it (UNIQUE auto-index leads with source)
+    # does not carry to DuckDB: the live store's UNIQUE constraint is enforced
+    # without an ART index the planner can use for a source-only filter, so
+    # `WHERE source = ?` was a sequential scan. Measured on a research.duckdb
+    # copy: by-source lookups 4.16 -> 0.72 ms median (5.8x), 2,000 hub
+    # lookups 13.0 -> 3.1 s; index build 0.17 s; insert cost unchanged
+    # (20k inserts in one txn: 42.62 -> 42.71 s).
+    "CREATE INDEX IF NOT EXISTS ge_source_idx ON graph_edges(source);",
     "CREATE INDEX IF NOT EXISTS ge_target_idx ON graph_edges(target);",
     "CREATE INDEX IF NOT EXISTS ge_valid_idx  ON graph_edges(valid_from, valid_to);",
 ]

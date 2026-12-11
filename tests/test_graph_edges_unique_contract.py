@@ -157,7 +157,7 @@ def test_ensure_rebuilds_and_preserves(pre_store):
             "SELECT index_name FROM duckdb_indexes() WHERE table_name = 'graph_edges'"
         ).fetchall()
     }
-    assert {"ge_type_idx", "ge_target_idx", "ge_valid_idx"} <= idx
+    assert {"ge_type_idx", "ge_source_idx", "ge_target_idx", "ge_valid_idx"} <= idx
 
 
 def test_apply_candidates_upserts_idempotently_under_contract(pre_store):

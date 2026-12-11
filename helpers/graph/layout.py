@@ -149,11 +149,47 @@ def edge_set_hash(conn: Any) -> tuple[str, list[str], list[tuple[str, str, str]]
     rows = edge_rows(conn)
     edges = sorted((s, t, et) for s, t, et, _w in rows)
     incident = sorted({name for e in edges for name in (e[0], e[1])})
+    digest = edge_set_digest(conn)
+    if digest is not None:
+        return digest, incident, edges
     h = hashlib.sha256()
     h.update("\x1e".join(incident).encode())
     h.update(b"\x1f")
     h.update("\x1e".join(f"{s}\x1d{t}\x1d{et}" for s, t, et in edges).encode())
     return h.hexdigest(), incident, edges
+
+
+#: The edge-set digest as one SQL statement (I5, sql_rust_duckdb_items_2026_12_11:
+#: 159 ms vs 502 ms for the Python loop over 116,308 edges). Same bytes hashed,
+#: same hex digest -- the separator order and sort keys mirror
+#: :func:`edge_set_hash` exactly, so the layout sidecar stays cache-compatible.
+_EDGE_SET_DIGEST_SQL = """
+WITH e AS (
+    SELECT source AS s, target AS t, COALESCE(edge_type, '') AS et FROM graph_edges
+    UNION ALL
+    SELECT hi.entity_name, he.label, 'part_of'
+    FROM hyper_incidences hi JOIN hyper_edges he ON he.id = hi.edge_id
+    WHERE he.edge_type = 'sector'
+    UNION ALL
+    SELECT he.label, hi.entity_name, 'has_company'
+    FROM hyper_incidences hi JOIN hyper_edges he ON he.id = hi.edge_id
+    WHERE he.edge_type = 'sector'
+),
+inc AS (SELECT DISTINCT n FROM (SELECT s AS n FROM e UNION ALL SELECT t FROM e)),
+inc_s AS (SELECT string_agg(n, chr(30) ORDER BY n) AS x FROM inc),
+e_s AS (SELECT string_agg(s || chr(29) || t || chr(29) || et, chr(30) ORDER BY s, t, et) AS x FROM e)
+SELECT sha256(inc_s.x || chr(31) || e_s.x) FROM inc_s, e_s
+"""
+
+
+def edge_set_digest(conn: Any) -> str | None:
+    """SQL form of :func:`edge_set_hash`'s digest, or None when the store
+    cannot answer it (SQLite fixtures: no sha256/chr) -- callers fall back."""
+    try:
+        row = conn.execute(_EDGE_SET_DIGEST_SQL).fetchone()
+    except Exception:  # noqa: BLE001  # dialect/extension gap: fall back to Python
+        return None
+    return str(row[0]) if row and row[0] else None
 
 
 def compute_positions_fa2(  # noqa: C901  (fallback chain: cached → components → concentric)

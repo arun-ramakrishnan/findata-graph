@@ -145,6 +145,30 @@ class TestGraphStats:
         assert data["structure"] is None
         assert data["entities"]["total"] == 6
 
+    def test_stats_structure_served_from_stamp_without_kernel(self, unit_client, monkeypatch):
+        """I4 fast lane: when v_graph_structure answers, the structure block
+        comes from the stamp and the Onager kernel is never called."""
+        from helpers.graph import algorithms as alg
+
+        class _StampCon:
+            def execute(self, sql, *_a, **_k):
+                assert "v_graph_structure" in sql
+                return self
+
+            def fetchall(self):
+                return [(m, float(i)) for i, m in enumerate(A._STATS_STRUCTURE_KEYS)]
+
+        def _boom(*_a, **_k):
+            raise AssertionError("graph_metrics must not run when the stamp answers")
+
+        monkeypatch.setattr(A, "get_graph_connection", lambda: _StampCon())
+        monkeypatch.setattr(alg, "graph_metrics", _boom)
+        data = unit_client.get("/api/graph/stats").get_json()
+        assert data["structure"] == {m: float(i) for i, m in enumerate(A._STATS_STRUCTURE_KEYS)}
+        assert data["structure_exact"] == {
+            m: float(i) for i, m in enumerate(A._STATS_STRUCTURE_KEYS)
+        }
+
     def test_stats_sectors_distribution(self, unit_client):
         r = unit_client.get("/api/graph/stats")
         data = r.get_json()

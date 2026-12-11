@@ -61,22 +61,26 @@ def edge_rows(con: sqlite3.Connection) -> list[tuple[str, str, str, float]]:
     et_col = "edge_type" if "edge_type" in cols else "''"
     w_col = "weight" if "weight" in cols else "1.0"
     if not has_incidence_store(con):
-        return con.execute(
+        cur = con.execute(
             f"SELECT source, target, {et_col}, COALESCE({w_col}, 1.0) FROM graph_edges"  # noqa: S608
-        ).fetchall()
-    return con.execute(
-        f"SELECT source, target, {et_col}, COALESCE({w_col}, 1.0) FROM graph_edges "  # noqa: S608
-        "UNION ALL "
-        "SELECT hi.entity_name, he.label, 'part_of', "
-        "COALESCE(hi.weight, he.weight, 1.0) "
-        "FROM hyper_incidences hi JOIN hyper_edges he ON he.id = hi.edge_id "
-        "WHERE he.edge_type = 'sector' "
-        "UNION ALL "
-        "SELECT he.label, hi.entity_name, 'has_company', "
-        "COALESCE(hi.weight, he.weight, 1.0) "
-        "FROM hyper_incidences hi JOIN hyper_edges he ON he.id = hi.edge_id "
-        "WHERE he.edge_type = 'sector'"
-    ).fetchall()
+        )
+    else:
+        cur = con.execute(
+            f"SELECT source, target, {et_col}, COALESCE({w_col}, 1.0) FROM graph_edges "  # noqa: S608
+            "UNION ALL "
+            "SELECT hi.entity_name, he.label, 'part_of', "
+            "COALESCE(hi.weight, he.weight, 1.0) "
+            "FROM hyper_incidences hi JOIN hyper_edges he ON he.id = hi.edge_id "
+            "WHERE he.edge_type = 'sector' "
+            "UNION ALL "
+            "SELECT he.label, hi.entity_name, 'has_company', "
+            "COALESCE(hi.weight, he.weight, 1.0) "
+            "FROM hyper_incidences hi JOIN hyper_edges he ON he.id = hi.edge_id "
+            "WHERE he.edge_type = 'sector'"
+        )
+    # Positional consumers only (I6): fetchall_tuples skips the DuckDBRow
+    # wrapper on DuckDB connections; sqlite3 cursors lack it, so fall back.
+    return getattr(cur, "fetchall_tuples", cur.fetchall)()
 
 
 def pairs(con: sqlite3.Connection) -> list[tuple[str, str]]:

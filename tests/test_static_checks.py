@@ -805,10 +805,10 @@ def test_graph_edges_indexes_constants_are_valid_ddl():
     closes the gap noted in doc/improvements/archive/database/sql_query_improvements.md (the edges indexes had no
     validity test even on :memory:).
 
-    ge_source_idx was removed (2026-08-04): a standalone index on graph_edges(source)
-    is redundant with the UNIQUE(source,target,edge_type) auto-index, which leads with
-    `source` — EXPLAIN QUERY PLAN confirms the planner prefers it even when the manual
-    index is absent. The count is now 3, not 4."""
+    ge_source_idx was removed (2026-08-04) as redundant with the SQLite UNIQUE
+    auto-index, then re-added 2026-12-12 (sql_rust_duckdb_items I10): on DuckDB
+    the UNIQUE constraint gives the planner no usable ART index, so a source-only
+    filter was a sequential scan (by-source lookups 4.16 -> 0.72 ms median)."""
     from helpers.maintenance.migrate_to_graph_edges import (
         GRAPH_EDGES_DDL,
         GRAPH_EDGES_INDEXES,
@@ -826,14 +826,8 @@ def test_graph_edges_indexes_constants_are_valid_ddl():
             "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='graph_edges'"
         ).fetchall()
     }
-    expected = {"ge_type_idx", "ge_target_idx", "ge_valid_idx"}
+    expected = {"ge_type_idx", "ge_source_idx", "ge_target_idx", "ge_valid_idx"}
     assert expected <= names, f"missing graph_edges indexes: {expected - names}"
-    # ge_source_idx is intentionally absent — it's redundant with the UNIQUE
-    # auto-index (sqlite_autoindex_graph_edges_1 leads with `source`).
-    assert "ge_source_idx" not in names, (
-        "ge_source_idx was removed as redundant; if re-adding, update this test "
-        "and db_maint.py's redundancy checker expectations."
-    )
     conn.close()
 
 

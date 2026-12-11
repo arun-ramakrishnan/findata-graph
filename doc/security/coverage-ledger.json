@@ -137,12 +137,13 @@
   "reviewed": "2026-10-19",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "23699a444d51aca1",
+  "fingerprint": "5efb87de1d709725",
   "helpers": [
+   "_fetch_pos",
    "_sqlite_edge_union_sql",
    "get_db_connection"
   ],
-  "helpers_fingerprint": "ffcde7ded3ef1fa6"
+  "helpers_fingerprint": "156f6cfd77698538"
  },
  {
   "scope": "app",
@@ -516,7 +517,7 @@
    "get_db_connection",
    "get_graph_connection"
   ],
-  "helpers_fingerprint": "927c2f658237a161"
+  "helpers_fingerprint": "1406fc1fe5299526"
  },
  {
   "scope": "app",
@@ -1031,14 +1032,15 @@
   "attack_class": "availability",
   "reviewed": "2026-10-20",
   "method": "source",
-  "fingerprint": "23699a444d51aca1",
+  "fingerprint": "5efb87de1d709725",
   "status": "out_of_scope",
   "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
   "helpers": [
+   "_fetch_pos",
    "_sqlite_edge_union_sql",
    "get_db_connection"
   ],
-  "helpers_fingerprint": "ffcde7ded3ef1fa6"
+  "helpers_fingerprint": "156f6cfd77698538"
  },
  {
   "scope": "app",
@@ -1047,14 +1049,15 @@
   "attack_class": "concurrency",
   "reviewed": "2026-10-20",
   "method": "source",
-  "fingerprint": "23699a444d51aca1",
+  "fingerprint": "5efb87de1d709725",
   "status": "out_of_scope",
   "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
   "helpers": [
+   "_fetch_pos",
    "_sqlite_edge_union_sql",
    "get_db_connection"
   ],
-  "helpers_fingerprint": "ffcde7ded3ef1fa6"
+  "helpers_fingerprint": "156f6cfd77698538"
  },
  {
   "scope": "app",
@@ -1552,7 +1555,7 @@
    "get_db_connection",
    "get_graph_connection"
   ],
-  "helpers_fingerprint": "927c2f658237a161"
+  "helpers_fingerprint": "1406fc1fe5299526"
  },
  {
   "scope": "app",
@@ -1570,7 +1573,7 @@
    "get_db_connection",
    "get_graph_connection"
   ],
-  "helpers_fingerprint": "927c2f658237a161"
+  "helpers_fingerprint": "1406fc1fe5299526"
  },
  {
   "scope": "app",
@@ -1968,13 +1971,14 @@
   "attack_class": "web-protocol/auth",
   "reviewed": "2026-10-20",
   "method": "source",
-  "fingerprint": "23699a444d51aca1",
+  "fingerprint": "5efb87de1d709725",
   "verdict": "note:low",
   "helpers": [
+   "_fetch_pos",
    "_sqlite_edge_union_sql",
    "get_db_connection"
   ],
-  "helpers_fingerprint": "ffcde7ded3ef1fa6"
+  "helpers_fingerprint": "156f6cfd77698538"
  },
  {
   "scope": "app",
@@ -2287,7 +2291,7 @@
    "get_db_connection",
    "get_graph_connection"
   ],
-  "helpers_fingerprint": "927c2f658237a161"
+  "helpers_fingerprint": "1406fc1fe5299526"
  },
  {
   "scope": "app",

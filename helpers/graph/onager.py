@@ -1210,6 +1210,12 @@ def onager_link_prediction(
 # --------------------------------------------------------------------------- #
 # Cheap structural metrics (sub-second combined): density, transitivity,
 # avg_clustering, assortativity, triangles. Always computed.
+# MEASURED 2026-12-12 on the live projection (sql_rust_duckdb_items I4):
+# NOT sub-second combined -- avg_clustering alone is ~5.6 s, triangles
+# ~1.0 s, assortativity ~0.9 s, transitivity ~0.04 s, density ~0.02 s
+# (~7.6 s total; the 5.4 s graph_metrics wall after warm materialisation).
+# The scipy kernel below replaces this statement; the SQL stays as the
+# extension lane and the parity oracle.
 _GRAPH_METRIC_LOCAL_SQL = """
     WITH ee AS (SELECT src, dst, weight FROM _onager_e)
     SELECT
@@ -1242,6 +1248,78 @@ _GRAPH_CONNECTED_SQL = """
     SELECT count(DISTINCT component) FROM onager_cmm_components(
         (SELECT src, dst, weight FROM _onager_e))
 """
+
+
+def _scipy_structural_metrics(
+    con: duckdb.DuckDBPyConnection,
+) -> tuple[float, float, float, float, int] | None:
+    """Edge-centric kernel for the five local metrics (I4): density,
+    transitivity, avg_clustering, assortativity, triangles.
+
+    Same definitions as ``_GRAPH_METRIC_LOCAL_SQL``, pinned by parity tests
+    against the extension lane AND the live census (2026-12-11):
+
+    * the graph is the deduplicated UNDIRECTED simple graph over
+      ``_onager_e``'s endpoints (``n`` counts edge-bearing nodes only);
+    * ``triangles`` is the UNIQUE count -- a triangle appears once in the
+      edge list but six times as closed walks, hence ``/ 6``;
+    * ``transitivity`` = 3T / triples with ``triples = sum d(d-1)/2``;
+    * ``avg_clustering`` is the mean over ALL nodes, degree<=1 counting 0;
+    * ``assortativity`` is Pearson over BOTH directions of each simple edge,
+      in CSR (row-major) order;
+    * ``density`` = 2m / (n(n-1)).
+
+    Returns None (caller keeps the SQL lane) when numpy/scipy is missing.
+    """
+    try:
+        import numpy as np
+        from scipy.sparse import csr_matrix
+    except ImportError:
+        return None
+    rows = con.execute("SELECT src, dst FROM _onager_e").fetchall()
+    if not rows:
+        return None
+    adj: dict[int, set[int]] = {}
+    for s, t in rows:
+        if s == t:
+            continue
+        adj.setdefault(s, set()).add(t)
+        adj.setdefault(t, set()).add(s)
+    nodes = list(adj)
+    n = len(nodes)
+    if n == 0:
+        return 0.0, 0.0, 0.0, 0.0, 0
+    idx = {name: i for i, name in enumerate(nodes)}
+    r: list[int] = []
+    c: list[int] = []
+    for u, nbrs in adj.items():
+        iu = idx[u]
+        for v in nbrs:
+            r.append(iu)
+            c.append(idx[v])
+    m = len(r) // 2
+    A = csr_matrix((np.ones(len(r), dtype=np.int32), (r, c)), shape=(n, n))
+    A.data[:] = 1
+    deg = np.asarray(A.sum(axis=1)).ravel().astype(np.int64)
+    A2 = (A @ A).tocsr()
+    # (A@A)[i, j] = shared neighbours; keeping only adjacent pairs and
+    # summing a row counts each incident triangle twice.
+    twice = np.asarray(A2.multiply(A).sum(axis=1)).ravel().astype(np.int64)
+    triangles = int(twice.sum()) // 6
+    triples = float((deg * (deg - 1) // 2).sum())
+    transitivity = 3.0 * triangles / triples if triples else 0.0
+    denom = deg * (deg - 1)
+    local = np.where(deg > 1, twice / np.maximum(denom, 1), 0.0)
+    avg_clustering = float(local.mean()) if n else 0.0
+    rows_nz, cols_nz = A.nonzero()
+    x = deg[rows_nz].astype(np.float64)
+    y = deg[cols_nz].astype(np.float64)
+    mx, my = x.mean(), y.mean()
+    num = float(((x - mx) * (y - my)).mean())
+    sxx, syy = float(x.std()), float(y.std())
+    assortativity = num / (sxx * syy) if sxx and syy else 0.0
+    density = 2.0 * m / (n * (n - 1)) if n > 1 else 0.0
+    return density, transitivity, avg_clustering, assortativity, triangles
 
 
 def onager_graph_metrics(
@@ -1279,10 +1357,15 @@ def onager_graph_metrics(
             if not edges:
                 return {}
             _ensure_materialized(con, edges=edges)
-        row = con.execute(_GRAPH_METRIC_LOCAL_SQL).fetchone()
-        if row is None:
-            return {}
-        density, transitivity, aclustering, assort, tri_sum = row
+        fast = _scipy_structural_metrics(con)
+        if fast is not None:
+            density, transitivity, aclustering, assort, tri_unique = fast
+        else:
+            row = con.execute(_GRAPH_METRIC_LOCAL_SQL).fetchone()
+            if row is None:
+                return {}
+            density, transitivity, aclustering, assort, tri_sum = row
+            tri_unique = int(tri_sum) // 3
         conn_row = con.execute(_GRAPH_CONNECTED_SQL).fetchone()
         connected = conn_row is not None and conn_row[0] == 1
         if connected:
@@ -1307,7 +1390,7 @@ def onager_graph_metrics(
         "radius": int(radius) if radius is not None else None,
         "avg_path_length": float(apl) if apl is not None else None,
         "transitivity": float(transitivity) if transitivity is not None else None,
-        "triangles": int(tri_sum) // 3,
+        "triangles": tri_unique,
         "avg_clustering": float(aclustering) if aclustering is not None else None,
         "assortativity": float(assort) if assort is not None else None,
     }

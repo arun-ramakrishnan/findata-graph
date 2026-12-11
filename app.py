@@ -118,6 +118,16 @@ def _research_has_column(conn, table: str, column: str) -> bool:
     return any(c["name"] == column for c in table_info(conn, table))
 
 
+def _fetch_pos(cur) -> list:
+    """Positional bulk read: plain tuples where the cursor offers them.
+
+    ``fetchall_tuples`` (I6, L5) skips the DuckDBRow wrapper on DuckDB
+    connections; sqlite3 cursors (the SQLite-only routes' lane) keep
+    ``fetchall``. Consumers of the result index by position or unpack only.
+    """
+    return getattr(cur, "fetchall_tuples", cur.fetchall)()
+
+
 def _sqlite_edge_union_sql(conn) -> str:
     """SQL subquery: stored ``graph_edges`` UNION the projected sector pair.
 
@@ -131,15 +141,22 @@ def _sqlite_edge_union_sql(conn) -> str:
     When the incidence store is absent (a pre-retirement restore, or a
     minimal fixture that never built it), the probe below returns the plain
     dyad read — the surface degrades instead of erroring.
+
+    A total ORDER BY (source, target, edge_type) keeps consumers' payloads
+    byte-stable across runs (I6): without it the UNION ALL's physical order
+    leaks into the JSON. Duplicate rows stay duplicates (the cloud counts
+    them), so this orders, it does not deduplicate.
     """
+    order = " ORDER BY source, target, edge_type"
     has_store = _research_table_exists(conn, "hyper_incidences")
     if not has_store:
         # absent store (pre-retirement restore, minimal fixture): degrade
         # to the plain dyad read — the S2 engine-agnostic probe now returns
         # a plain bool, so the old `is None` absence branch never fired and
         # minimal fixtures fell into the UNION (no such table) instead
-        return "SELECT source, target, edge_type FROM graph_edges"
-    return """
+        return "SELECT source, target, edge_type FROM graph_edges" + order
+    return (
+        """
         SELECT source, target, edge_type FROM graph_edges
         UNION ALL
         SELECT hi.entity_name, he.label, 'part_of'
@@ -150,6 +167,8 @@ def _sqlite_edge_union_sql(conn) -> str:
         FROM hyper_incidences hi JOIN hyper_edges he ON he.id = hi.edge_id
         WHERE he.edge_type = 'sector'
     """
+        + order
+    )
 
 
 def _super_sector_hierarchy() -> list[dict]:
@@ -3063,6 +3082,21 @@ def api_graph_sector(name: str):
         return jsonify({"error": f"graph query failed: {e}"}), 500
 
 
+# The `structure` block's metric set (matches helpers.graph.algorithms.
+# graph_metrics' Onager contract) -- shared by the stamp fast lane and the
+# frontend's structure card (I4).
+_STATS_STRUCTURE_KEYS = (
+    "density",
+    "diameter",
+    "radius",
+    "avg_path_length",
+    "transitivity",
+    "triangles",
+    "avg_clustering",
+    "assortativity",
+)
+
+
 @app.route("/api/graph/stats")
 def api_graph_stats():
     """Graph-wide stats mirroring helpers/graph/stats.py.
@@ -3177,19 +3211,17 @@ def api_graph_stats():
     # structural metrics via Onager on the app's cached graph connection.
     # Advisory and fully degradable — if the graph layer is unavailable the
     # block is null and the SQLite-side payload above stays authoritative.
+    # I4 (sql_rust_duckdb_items_2026_12_11, b): the stamp is the fast lane.
+    # scipy_exact_universe S6 already reads the all-sources scalars from
+    # v_graph_structure (refreshed by make stamp-centrality) -- and since I4
+    # the stamp carries the SAME five scalars the Onager kernel computes, from
+    # the same pinned definitions. So when the stamp answers, serve the
+    # `structure` block from it too and skip the ~1.3-4.4 s kernel entirely;
+    # the kernel stays the fallback for a cold/unstamped cache. The stamp
+    # serves NULL diameter/radius/APL on the disconnected live graph; the
+    # `structure_exact` key carries the stamped exact values.
+    # Advisory and fully degradable -- absent stamp -> kernel -> null.
     structure = None
-    try:
-        from helpers.graph.algorithms import graph_metrics
-
-        structure = graph_metrics(con=get_graph_connection())
-    except Exception:
-        structure = None
-
-    # scipy_exact_universe S6: exact all-sources scalars from the stamp
-    # (v_graph_structure, refreshed by make stamp-centrality). The Onager
-    # `structure` block serves NULL diameter/radius/APL on the
-    # disconnected live graph; these are the stamped exact values.
-    # Advisory and fully degradable — absent stamp -> null key.
     structure_exact = None
     try:
         rows = (
@@ -3197,8 +3229,16 @@ def api_graph_stats():
         )
         if rows:
             structure_exact = {m: v for m, v in rows}
+            structure = {m: structure_exact.get(m) for m in _STATS_STRUCTURE_KEYS}
     except Exception:
         structure_exact = None
+    if structure is None:
+        try:
+            from helpers.graph.algorithms import graph_metrics
+
+            structure = graph_metrics(con=get_graph_connection())
+        except Exception:
+            structure = None
 
     return jsonify(
         {
@@ -3389,15 +3429,18 @@ def _hyper_incidence(conn, name: str | None = None) -> dict[str, list[str]]:
         "SELECT he.edge_type, he.label, hi.entity_name"
         " FROM hyper_edges he JOIN hyper_incidences hi ON hi.edge_id = he.id"
     )
+    # _fetch_pos: only (edge_type, label, entity) positions are read (I6).
     if name is None:
-        rows = conn.execute(sql + " ORDER BY he.edge_type, he.label, hi.entity_name").fetchall()
+        rows = _fetch_pos(conn.execute(sql + " ORDER BY he.edge_type, he.label, hi.entity_name"))
     else:
-        rows = conn.execute(
-            sql  # noqa: S608  # parameterized; interpolated parts are `?`-clauses / schema-constant identifiers
-            + " WHERE hi.edge_id IN (SELECT edge_id FROM hyper_incidences WHERE entity_name = ?)"
-            " ORDER BY he.edge_type, he.label, hi.entity_name",
-            (name,),
-        ).fetchall()
+        rows = _fetch_pos(
+            conn.execute(
+                sql  # noqa: S608  # parameterized; interpolated parts are `?`-clauses / schema-constant identifiers
+                + " WHERE hi.edge_id IN (SELECT edge_id FROM hyper_incidences WHERE entity_name = ?)"
+                " ORDER BY he.edge_type, he.label, hi.entity_name",
+                (name,),
+            )
+        )
     return incidence_dict_from_rows((r[0], r[1], r[2]) for r in rows)
 
 
@@ -3735,22 +3778,28 @@ def api_graph_cloud():
         # sector edges every consumer expects (option B's contract: dyadic
         # readers see the pair, the store does not).
         edge_src = _sqlite_edge_union_sql(conn)
+        # Positional consumers only: _fetch_pos skips the DuckDBRow
+        # wrapper tax (I6, L5) -- the loops below index by position.
         if edge_type:
-            edge_rows = conn.execute(
-                f"SELECT source, target, edge_type FROM ({edge_src}) WHERE edge_type = ?",  # noqa: S608  # constant union, bound type
-                (edge_type,),
-            ).fetchall()
+            edge_rows = _fetch_pos(
+                conn.execute(
+                    f"SELECT source, target, edge_type FROM ({edge_src}) WHERE edge_type = ?",  # noqa: S608  # constant union, bound type
+                    (edge_type,),
+                )
+            )
         else:
-            edge_rows = conn.execute(
-                f"SELECT source, target, edge_type FROM ({edge_src})"  # noqa: S608
-            ).fetchall()
-        entity_rows = conn.execute("SELECT name, entity_type FROM entities").fetchall()
+            edge_rows = _fetch_pos(
+                conn.execute(f"SELECT source, target, edge_type FROM ({edge_src})")  # noqa: S608
+            )
+        entity_rows = _fetch_pos(conn.execute("SELECT name, entity_type FROM entities"))
         # Relationship-type counts (full edge set — the summary card always
         # shows the whole corpus, even when the canvas is filtered).
-        count_rows = conn.execute(
-            f"SELECT edge_type, COUNT(*) AS n FROM ({edge_src}) "  # noqa: S608
-            "GROUP BY edge_type ORDER BY n DESC"
-        ).fetchall()
+        count_rows = _fetch_pos(
+            conn.execute(
+                f"SELECT edge_type, COUNT(*) AS n FROM ({edge_src}) "  # noqa: S608
+                "GROUP BY edge_type ORDER BY n DESC, edge_type"
+            )
+        )
     finally:
         conn.close()
 

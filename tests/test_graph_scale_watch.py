@@ -97,7 +97,9 @@ def test_degrades_to_parquet_mirror_during_rebuild_window(
 
     # A live DB must exist for the pre-check.
     db = _mk_db(tmp_path, doubled=10, directed=5)
-    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    rc = graph_scale_watch.main(
+        ["--check", "--db", str(db), "--research-db", str(tmp_path / "no-research.duckdb")]
+    )
     out = capsys.readouterr().out
     assert rc == 0, "degraded mode is advisory — never a gate failure"
     assert "DEGRADED" in out
@@ -155,7 +157,9 @@ def test_degraded_mirror_data_flows_not_just_banner(
 
     # Live db exists (pre-check) with DIFFERENT counts than the mirror.
     db = _mk_db(tmp_path, doubled=10, directed=5)
-    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    rc = graph_scale_watch.main(
+        ["--check", "--db", str(db), "--research-db", str(tmp_path / "no-research.duckdb")]
+    )
     out = capsys.readouterr().out
     assert rc == 0
     assert "DEGRADED" in out and "parquet mirror" in out
@@ -186,7 +190,9 @@ def test_degraded_empty_mirror_reports_zeroes_not_banner_only(
     monkeypatch.setattr(anquery, "connect_snapshots", lambda: mirror)
 
     db = _mk_db(tmp_path, doubled=10, directed=5)
-    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    rc = graph_scale_watch.main(
+        ["--check", "--db", str(db), "--research-db", str(tmp_path / "no-research.duckdb")]
+    )
     out = capsys.readouterr().out
     assert rc == 0
     assert "DEGRADED" in out
@@ -196,7 +202,9 @@ def test_degraded_empty_mirror_reports_zeroes_not_banner_only(
 def _run(tmp_path: Path, db: Path, monkeypatch: pytest.MonkeyPatch, warn: int, fire: int) -> int:
     monkeypatch.setattr(graph_scale_watch, "WARN_ROWS", warn)
     monkeypatch.setattr(graph_scale_watch, "T1_ROWS", fire)
-    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    rc = graph_scale_watch.main(
+        ["--check", "--db", str(db), "--research-db", str(tmp_path / "no-research.duckdb")]
+    )
     return rc  # caller asserts on return; output asserted separately
 
 
@@ -400,7 +408,9 @@ def test_hyper_ok_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     db = _mk_hyper_db(tmp_path, groups=(2, 2, 3))  # 7 incidences, max 3, tax C(2,2)x2 + C(3,2) = 5
-    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    rc = graph_scale_watch.main(
+        ["--check", "--db", str(db), "--research-db", str(tmp_path / "no-research.duckdb")]
+    )
     out = capsys.readouterr().out
     assert rc == 0
     assert "hyper-scale-watch: h_incidence=7" in out
@@ -414,7 +424,9 @@ def test_hyper_warn_at_bench_posture(
 ) -> None:
     db = _mk_hyper_db(tmp_path, groups=(3, 3))  # 6 incidences
     monkeypatch.setattr(graph_scale_watch, "H_INCIDENCE_WARN", 5)
-    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    rc = graph_scale_watch.main(
+        ["--check", "--db", str(db), "--research-db", str(tmp_path / "no-research.duckdb")]
+    )
     out = capsys.readouterr().out
     assert rc == 0, "WARN is advisory — never a gate failure"
     assert "WARN" in out
@@ -426,7 +438,9 @@ def test_hyper_fire_exits_nonzero(
 ) -> None:
     db = _mk_hyper_db(tmp_path, groups=(3, 3))
     monkeypatch.setattr(graph_scale_watch, "H_INCIDENCE_FIRE", 5)
-    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    rc = graph_scale_watch.main(
+        ["--check", "--db", str(db), "--research-db", str(tmp_path / "no-research.duckdb")]
+    )
     out = capsys.readouterr().out
     assert rc == 1, "h_incidence FIRE is the only exit-1 hyper axis"
     assert "FIRE" in out
@@ -437,7 +451,9 @@ def test_hyper_skip_when_tables_absent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     db = _mk_db(tmp_path, doubled=10, directed=5)  # no h_incidence
-    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    rc = graph_scale_watch.main(
+        ["--check", "--db", str(db), "--research-db", str(tmp_path / "no-research.duckdb")]
+    )
     out = capsys.readouterr().out
     assert rc == 0
     assert "hyper-scale-watch: SKIP" in out
@@ -449,7 +465,9 @@ def test_hyper_clique_tax_warn_at_oom_anchor(
 ) -> None:
     db = _mk_hyper_db(tmp_path, groups=(3, 3))  # tax = 6
     monkeypatch.setattr(graph_scale_watch, "CLIQUE_TAX_WARN", 5)
-    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    rc = graph_scale_watch.main(
+        ["--check", "--db", str(db), "--research-db", str(tmp_path / "no-research.duckdb")]
+    )
     out = capsys.readouterr().out
     assert rc == 0, "clique tax reports the wall's approach — never a gate failure"
     assert "OOM anchor" in out
@@ -461,7 +479,9 @@ def test_hyper_max_edge_warn(
 ) -> None:
     db = _mk_hyper_db(tmp_path, groups=(3, 1))
     monkeypatch.setattr(graph_scale_watch, "MAX_HYPEREDGE_WARN", 2)
-    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    rc = graph_scale_watch.main(
+        ["--check", "--db", str(db), "--research-db", str(tmp_path / "no-research.duckdb")]
+    )
     out = capsys.readouterr().out
     assert rc == 0
     assert "max hyperedge 3 >= 2" in out
@@ -474,7 +494,9 @@ def test_dyadic_fire_does_not_mask_hyper_watch(
     """Sections are independent: a dyadic T1 FIRE must not skip the hyper axes."""
     db = _mk_hyper_db(tmp_path, groups=(2, 2))
     monkeypatch.setattr(graph_scale_watch, "T1_ROWS", 5)  # doubled=10 >= 5 -> dyadic FIRE
-    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    rc = graph_scale_watch.main(
+        ["--check", "--db", str(db), "--research-db", str(tmp_path / "no-research.duckdb")]
+    )
     out = capsys.readouterr().out
     assert rc == 1
     assert "FIRE" in out
@@ -503,10 +525,10 @@ def _mk_hyper_family_db(tmp_path: Path, families: dict[str, tuple[int, ...]]) ->
     for family, groups in families.items():
         for m in groups:
             con.execute("INSERT INTO h_edge VALUES (?, ?)", [eid, family])
-            con.executemany(
-                "INSERT INTO h_incidence VALUES (?, ?)",
-                [(eid, f"n{i}") for i in range(m)],
-            )
+            # One insert-select per hyperedge, inside one transaction: without
+            # the transaction DuckDB auto-commits per row and the 1,006-member
+            # index baseline alone cost ~6.4 s.
+            con.execute("INSERT INTO h_incidence SELECT ?, 'n' || i FROM range(?) t(i)", [eid, m])
             eid += 1
     con.close()
     return db
@@ -521,7 +543,9 @@ def test_hyper_giant_outside_lane_scope_does_not_warn(
     monkeypatch.setattr(graph_scale_watch, "MAX_HYPEREDGE_WARN", 5)
     monkeypatch.setattr(graph_scale_watch, "CLIQUE_TAX_WARN", 20)
     db = _mk_hyper_family_db(tmp_path, {"country": (50,), "sector": (3,)})
-    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    rc = graph_scale_watch.main(
+        ["--check", "--db", str(db), "--research-db", str(tmp_path / "no-research.duckdb")]
+    )
     out = capsys.readouterr().out
     assert rc == 0
     assert "max hyperedge=50 all families, 3 in lane scope" in out
@@ -536,7 +560,9 @@ def test_hyper_giant_inside_lane_scope_still_warns(
     still warns — the per-family threshold decides, not the flat 1,000."""
     monkeypatch.setattr(graph_scale_watch, "FAMILY_MAX_BASELINE", {"sector": 60})
     db = _mk_hyper_family_db(tmp_path, {"sector": (80,), "country": (2,)})
-    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    rc = graph_scale_watch.main(
+        ["--check", "--db", str(db), "--research-db", str(tmp_path / "no-research.duckdb")]
+    )
     out = capsys.readouterr().out
     assert rc == 0, "report-only — never a gate failure"
     assert "max hyperedge over family baseline" in out
@@ -550,7 +576,9 @@ def test_family_baseline_at_expected_size_is_quiet(
     """index at its 1,006 baseline (the Nifty 1000 edge) must NOT warn —
     the permanent false positive the per-family baseline exists to end."""
     db = _mk_hyper_family_db(tmp_path, {"index": (1_006,), "sector": (3,)})
-    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    rc = graph_scale_watch.main(
+        ["--check", "--db", str(db), "--research-db", str(tmp_path / "no-research.duckdb")]
+    )
     out = capsys.readouterr().out
     assert rc == 0
     assert "WARN" not in out
@@ -610,7 +638,9 @@ def test_layout_ceiling_warns_near_the_refusal_line(
 ) -> None:
     monkeypatch.setattr(graph_scale_watch, "LAYOUT_MAX_NODES", 100)
     db = _mk_layout_db(tmp_path, nodes=90)
-    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    rc = graph_scale_watch.main(
+        ["--check", "--db", str(db), "--research-db", str(tmp_path / "no-research.duckdb")]
+    )
     out = capsys.readouterr().out
     assert rc == 0, "report-only — never a gate failure"
     assert "layout-ceiling-watch: v_node=90 of 100 (90%)" in out
@@ -622,7 +652,9 @@ def test_layout_ceiling_ok_below_fraction(
 ) -> None:
     monkeypatch.setattr(graph_scale_watch, "LAYOUT_MAX_NODES", 100)
     db = _mk_layout_db(tmp_path, nodes=64)
-    rc = graph_scale_watch.main(["--check", "--db", str(db)])
+    rc = graph_scale_watch.main(
+        ["--check", "--db", str(db), "--research-db", str(tmp_path / "no-research.duckdb")]
+    )
     out = capsys.readouterr().out
     assert rc == 0
     assert "layout-ceiling-watch: v_node=64 of 100 (64%) OK" in out

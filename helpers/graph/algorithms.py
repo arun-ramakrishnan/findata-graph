@@ -447,11 +447,12 @@ def graph_metrics(
     Result is cached per (generation, edge_types) in the query-result cache
     (P2.3) — the metrics are a pure function of the edge set, which only
     changes when the SQLite source bumps its generation. Computing them is
-    ~300ms (two temp-table materialisations + a 3-query metric run); the
-    cache makes repeat calls (every ``/api/graph/stats`` request, repeated
-    ``make graph-stats`` runs) near-free. ``clear_graph_cache()`` (invoked
-    on every rebuild/refresh) evicts the entry, so the first call after a
-    data change recomputes.
+    ~1.5 s cold on the live graph (I4, 2026-12-12: the edge-centric scipy
+    kernel in helpers/graph/onager.py, measured against the Onager SQL lane's
+    ~5.4 s); the cache makes repeat calls (every ``/api/graph/stats``
+    request, repeated ``make graph-stats`` runs) near-free.
+    ``clear_graph_cache()`` (invoked on every rebuild/refresh) evicts the
+    entry, so the first call after a data change recomputes.
     """
     try:
         gen = _current_generation_for_cache()

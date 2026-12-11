@@ -127,9 +127,11 @@ CREATE TABLE graph_edges (
     CHECK (source != target)
 );
 CREATE INDEX ge_type_idx   ON graph_edges(edge_type);
+CREATE INDEX ge_source_idx ON graph_edges(source);
 CREATE INDEX ge_target_idx ON graph_edges(target);
--- no ge_source_idx: UNIQUE(source,target,edge_type) auto-index leads with
--- `source` and covers source-only filters (EXPLAIN-verified).
+-- ge_source_idx re-added 2026-12-12: DuckDB's UNIQUE constraint gives the
+-- planner no usable ART index, so source-only filters were sequential scans
+-- (by-source lookups 4.16 -> 0.72 ms median; sql_rust_duckdb_items I10).
 
 CREATE TABLE graph_analytics (          -- written ONLY by recompute-graph
     entity_name TEXT NOT NULL REFERENCES entities(name)

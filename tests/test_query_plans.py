@@ -150,10 +150,9 @@ class TestGraphEdgesQueryPlans:
 
     def test_edges_by_source_uses_index(self, tmp_db):
         """Filtering graph_edges by source (the forward-edge lookup) must
-        SEARCH, not SCAN. With ge_source_idx removed (redundant — 2026-08-04),
-        the planner uses sqlite_autoindex_graph_edges_1, the UNIQUE(source,
-        target, edge_type) index that leads with `source`; it's covering for a
-        source-only filter."""
+        SEARCH, not SCAN. ge_source_idx was re-added 2026-12-12
+        (sql_rust_duckdb_items I10) after the DuckDB store showed a sequential
+        scan: the UNIQUE constraint's auto-index only serves SQLite."""
         con = _ro(tmp_db)
         try:
             detail = _plan_detail(

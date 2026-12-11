@@ -38,9 +38,14 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
-*(none)*
-
-## Archived proposals
+- *(archived 2026-12-12)* — `sql_rust_duckdb_items_2026_12_11` (database/,
+  filed 2026-12-12, executed 2026-12-12, completed.md #618 — ten measured
+  read-path items: watcher IN-list 67x, integrity prune-audit N+1 set-based,
+  snapshot counts one UNION ALL, stats scalars from an edge-centric kernel +
+  the stamp (cold stats 9.0 s -> 0.19-0.37 s), positions SQL digest,
+  row-shim bulk routes, kept C-series connection, IN-list law re-measured,
+  static_checks single walk, graph_edges source index; each adopted only
+  after measurement, parity exact)
 
 - *(archived 2026-12-11)* — `scale_ladder_2026_12_11` (graph/,
   filed 2026-12-11, executed 2026-12-11, completed.md #617 — the

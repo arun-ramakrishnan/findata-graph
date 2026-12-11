@@ -844,8 +844,29 @@ def _full_universe_oracle(A):
             "reachable_pairs": total_cnt,
             "components": int(n_comp),
             "largest_component": int(sizes[giant]),
+            **sb._structure_scalars(A),
         },
     }
+
+
+def test_structure_scalars_bool_input_does_not_saturate():
+    """load_projection builds a BOOL CSR; bool matmul saturates at True and
+    undercounted triangles on the live stamp (19,785 vs 156,542, 2026-12-12).
+    The kernel must cast before multiplying."""
+    from scipy.sparse import csr_matrix
+
+    # K4: every one of the 4 nodes sits in all 4 triangles.
+    r, c = [], []
+    for i in range(4):
+        for j in range(4):
+            if i != j:
+                r.append(i)
+                c.append(j)
+    A = csr_matrix((np.ones(len(r), dtype=np.bool_), (r, c)), shape=(4, 4))
+    got = sb._structure_scalars(A)
+    assert got["triangles"] == 4
+    assert got["transitivity"] == pytest.approx(1.0)
+    assert got["avg_clustering"] == pytest.approx(1.0)
 
 
 def _componented_csr():
@@ -890,6 +911,14 @@ def test_full_universe_stats_hand_oracle(store):
         "reachable_pairs": 8,
         "components": 2,  # the path and the pair
         "largest_component": 3,
+        # I4 scalars: 3 edges over 5 nodes; no triangles -- every node is a
+        # path interior at best with non-adjacent neighbours, so every local
+        # coefficient is 0 and the mean is 0 too.
+        "density": 0.3,
+        "transitivity": 0.0,
+        "avg_clustering": 0.0,
+        "assortativity": pytest.approx(-0.5),
+        "triangles": 0,
     }
 
 
