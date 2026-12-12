@@ -78,6 +78,8 @@ CREATE TABLE v_exchange(id BIGINT, "name" VARCHAR);
 
 CREATE TABLE v_graph_structure(metric VARCHAR, "value" DOUBLE);
 
+CREATE TABLE v_id_registry(id BIGINT, "name" VARCHAR, kind VARCHAR);
+
 CREATE TABLE v_index(id BIGINT, "name" VARCHAR);
 
 CREATE TABLE v_institution(id BIGINT, "name" VARCHAR);
