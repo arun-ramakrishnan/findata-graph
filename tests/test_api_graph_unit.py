@@ -2126,6 +2126,7 @@ class TestS5S6HeaderMemos:
 
     def test_s6_ttl_expires(self, unit_client, monkeypatch):
         monkeypatch.setattr(A, "_HEADER_MEMO_TTL_S", 30.0)
+
         # Drive the clock the route reads (app.py's `time`) instead of
         # sleeping: a fixture request can easily outlast a sub-second TTL,
         # so wall-clock gaps are not deterministic here.

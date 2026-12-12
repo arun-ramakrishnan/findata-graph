@@ -458,8 +458,7 @@ class TestS1ArrayFetchParity:
         src = src.replace(new_block, old_block)
         src = src.replace(
             "            fetch_rows = conn.execute(",
-            '            ph = ", ".join("?" for _ in nids)\n'
-            "            fetch_rows = conn.execute(",
+            '            ph = ", ".join("?" for _ in nids)\n            fetch_rows = conn.execute(',
             1,
         )
         ns = dict(vars(nq))

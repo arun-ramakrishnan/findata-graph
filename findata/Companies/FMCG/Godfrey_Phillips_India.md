@@ -19,7 +19,7 @@ created: '2025-11-16'
 last_modified: '2026-09-10'
 generated:
   by: derive_insights.py/v1
-  at: '2026-11-30T12:49:26Z'
+  at: '2026-12-12T15:47:38Z'
 stale_after: '2027-02-11'
 sources:
 - id: Mapping_the_momentum
@@ -95,7 +95,7 @@ _Source: yfinance | Refreshed: 2026-10-16_
 - [[Philip Morris International]] — semantic 0.90
 - [[Colgate Palmolive India]] — semantic 0.75
 - [[Phillips Carbon Black]] — semantic 0.74
-- [[Mod-Tek Packaging]] — semantic 0.74
+- [[Mold Tek Packaging]] — semantic 0.74
 - [[Godawari Power & Ispat]] — semantic 0.74
 - [[Godrej Consumer Products]] — semantic 0.74
 - [[Glenmark Pharmaceuticals]] — semantic 0.73

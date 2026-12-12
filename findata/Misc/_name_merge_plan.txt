@@ -1,23 +1,185 @@
-# Entity-name merge plan (duplicate-ticker case variants — gate_fixes 2026-11-28)
-# clusters: 6 | source: integrity_check SEMANTIC UNIQUENESS duplicate ticker groups
-# survivor rule: fold_identifiers same-issuer mark + ISIN-holder > file-backed > id count
+# Entity-name merge plan (entity_name_dedup S1 — DRY-RUN artifact)
+# clusters: 44 | names: 33584 | footnote names: 4 | edge rows touched: 639
+# canonical rule: listed-entity > degree > lex; footnote `**` variants never win
 # S2 applies ONLY on operator sign-off of this file (name_dedup.py --apply --yes)
 # machine form: _name_merge_plan.jsonl (verbatim names; regenerate together)
 
-== AceVector  (key: acevector)
-   Acevector  -> fold
+== Aditya Birla New Age Restaurants and Café  (key: aditya birla new age restaurants and cafe; edge rows 4)
+   Aditya Birla New Age Restaurants And Cafe  -> fold
+   Aditya Birla New Age Restaurants and Café
 
-== ArMee Infotech  (key: armee infotech)
-   Armee Infotech  -> fold
+== Bonlon Industries  (key: bonlon industries; edge rows 3)
+   BONLON INDUSTRIES  -> fold
+   Bonlon Industries
 
-== Bombay Coated and Special Steels  (key: bombay coated and special steels)
-   Bombay Coated And Special Steels  -> fold
+== Cash UR Drive Marketing [listed]  (key: cash ur drive marketing; edge rows 18)
+   Cash UR Drive Marketing
+   Cash Ur Drive Marketing  -> fold
 
-== Ironwood Education  (key: ironwood education)
-   IRONWOOD EDUCATION  -> fold
+== Castrol UK  (key: castrol uk; edge rows 2)
+   Castrol , U.K  -> fold
+   Castrol UK
 
-== SRIT India  (key: srit india)
-   Srit India  -> fold
+== DA Stuart India  (key: da stuart india; edge rows 3)
+   D.A.Stuart India  -> fold
+   DA Stuart India
 
-== Zetwerk Manufacturing Business  (key: zetwerk manufacturing business)
-   Zetwerk Manufacturing Businesses  -> fold
+== DB Contractors & Builders  (key: db contractors builders; edge rows 7)
+   D B Contractors & Builders  -> fold
+   DB Contractors & Builders
+
+== DB Hi-Sky Constructions  (key: db hi sky constructions; edge rows 4)
+   D B Hi-Sky Constructions  -> fold
+   DB Hi-Sky Constructions
+
+== DB Man Realty  (key: db man realty; edge rows 4)
+   D B Man Realty  -> fold
+   DB Man Realty
+
+== DENSO CORPORATION  (key: denso corporation; edge rows 4)
+   DENSO CORPORATION
+   Denso Corporation  -> fold
+
+== Dilip Buildcon-Varah Infra (JV)  (key: dilip buildcon varah infra jv; edge rows 5)
+   Dilip Buildcon -Varah Infra (Jv)  -> fold
+   Dilip Buildcon-Varah Infra (JV)
+
+== E.I.D. Parry (India)  (key: eid parry india; edge rows 140)
+   E.I.D. Parry (India)
+   E.I.D.PARRY (INDIA)  -> fold
+
+== Entero Rs Enterprises  (key: entero rs enterprises; edge rows 33)
+   Entero R.S.Enterprises  -> fold
+   Entero Rs Enterprises
+
+== Evonile Pharma  (key: evonile pharma; edge rows 4)
+   EVONILE PHARMA  -> fold
+   Evonile Pharma
+
+== Garware Hi-Tech Films [listed]  (key: garware hi tech films; edge rows 53)
+   Garware Hi-Tech Films
+   Garware HiTech Films  -> fold
+
+== G D Foods Manufacturing India  (key: gd foods manufacturing india; edge rows 7)
+   G D Foods Manufacturing India
+   GD Foods Manufacturing India  -> fold
+
+== G.M. Breweries [listed]  (key: gm breweries; edge rows 6)
+   G.M. Breweries
+   GM Breweries  -> fold
+
+== Hille & Muller GmbH  (key: hille muller gmbh; edge rows 24)
+   Hille & Muller GmbH
+   Hille & Müller GmbH  -> fold
+
+== J B Mangharam Foods  (key: jb mangharam foods; edge rows 7)
+   J B Mangharam Foods
+   JB Mangharam Foods  -> fold
+
+== JC Biotech  (key: jc biotech; edge rows 4)
+   J C Biotech  -> fold
+   JC Biotech
+
+== J.K.Shah Commerce Education  (key: jk shah commerce education; edge rows 4)
+   J.K. Shah Commerce Education  -> fold
+   J.K.Shah Commerce Education
+
+== J M Assets Management  (key: jm assets management; edge rows 5)
+   J M Assets Management
+   J.M. Assets Management  -> fold
+
+== JS Auto Cast Foundry India  (key: js auto cast foundry india; edge rows 6)
+   J S Auto Cast Foundry India  -> fold
+   JS Auto Cast Foundry India
+
+== JTL Defence  (key: jtl defence; edge rows 3)
+   JTL DEFENCE  -> fold
+   JTL Defence
+
+== Kubota Corporation  (key: kubota corporation; edge rows 30)
+   KUBOTA CORPORATION  -> fold
+   Kubota Corporation
+
+== Nomura Holdings, Inc  (key: nomura holdings inc; edge rows 3)
+   Nomura Holdings Inc.  -> fold
+   Nomura Holdings, Inc
+
+== O B Infrastructure  (key: ob infrastructure; edge rows 3)
+   O B Infrastructure
+   OB Infrastructure  -> fold
+
+== Om Metallogic  (key: om metallogic; edge rows 3)
+   OM METALLOGIC  -> fold
+   Om Metallogic
+
+== ORACLE CORPORATION JAPAN  (key: oracle corporation japan; edge rows 6)
+   ORACLE CORPORATION JAPAN
+   Oracle Corporation Japan  -> fold
+
+== RBM Infracon [listed]  (key: rbm infracon; edge rows 26)
+   RBM Infracon
+   Rbm Infracon  -> fold
+
+== RR Kabel [listed]  (key: rr kabel; edge rows 75)
+   R R KABEL  -> fold
+   RR Kabel
+
+== R.S. Enterprises (Bangalore)  (key: rs enterprises bangalore; edge rows 4)
+   R S Enterprises (Bangalore)  -> fold
+   R.S. Enterprises (Bangalore)
+
+== RSM Pharma  (key: rsm pharma; edge rows 79)
+   R S M Pharma  -> fold
+   RSM Pharma
+
+== Shah Investors Home  (key: shah investors home; edge rows 4)
+   Shah Investor's Home  -> fold
+   Shah Investors Home
+
+== Shraddha Prime Projects  (key: shraddha prime projects; edge rows 3)
+   SHRADDHA PRIME PROJECTS  -> fold
+   Shraddha Prime Projects
+
+== SJ Corporation  (key: sj corporation; edge rows 4)
+   S&J Corporation  -> fold
+   SJ Corporation
+
+== SPEB Adhesives [listed]  (key: speb adhesives; edge rows 19)
+   SPEB Adhesives
+   Speb Adhesives  -> fold
+
+== SS NATURAL RESOURCES  (key: ss natural resources; edge rows 2)
+   S S NATURAL RESOURCES  -> fold
+   SS NATURAL RESOURCES
+
+== SUMITOMO CHEMICAL COMPANY  (key: sumitomo chemical company; edge rows 5)
+   SUMITOMO CHEMICAL COMPANY
+   Sumitomo Chemical Company  -> fold
+
+== SVS India  (key: svs india; edge rows 2)
+   S V S India  -> fold
+   SVS India
+
+== TOHO Co  (key: toho co; edge rows 4)
+   TOHO CO  -> fold
+   TOHO Co
+
+== Tor.ai  (key: tor ai; edge rows 4)
+   TOR AI  -> fold
+   Tor.ai
+
+== TOYODA GOSEI CO  (key: toyoda gosei co; edge rows 4)
+   TOYODA GOSEI CO
+   Toyoda Gosei Co  -> fold
+
+== Vega Industries U.S.A  (key: vega industries usa; edge rows 6)
+   VEGA INDUSTRIES - U.S.A  -> fold
+   Vega Industries U.S.A
+
+== Vellora Impact  (key: vellora impact; edge rows 3)
+   VELLORA IMPACT  -> fold
+   Vellora Impact
+
+# -- person-name clusters: EXCLUDED from this merge (route to the #293 person-resolver arc) --
+   S & T Corporation | S.T.CORPORATION
+

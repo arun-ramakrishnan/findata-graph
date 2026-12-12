@@ -24,7 +24,7 @@ created: '2026-06-28'
 last_modified: '2026-09-10'
 generated:
   by: derive_insights.py/v1
-  at: '2026-11-30T12:49:26Z'
+  at: '2026-12-12T15:47:38Z'
 stale_after: '2027-02-21'
 sources:
 - id: No_shortcuts_here
@@ -96,7 +96,7 @@ _Source: yfinance | Refreshed: 2026-10-16_
 - [[Cyient]] — industry peer
 - [[SRF]] — industry peer
 - [[Jain Irrigation Systems]] — industry peer
-- [[Mod-Tek Packaging]] — semantic 0.75
+- [[Mold Tek Packaging]] — semantic 0.75
 
 <!-- END auto peers -->
 ## Segment Mix (YTD Q3 FY2025-26)

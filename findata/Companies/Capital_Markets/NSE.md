@@ -17,16 +17,20 @@ tags:
 - business_model/b2b
 - risk_investment/medium_risk
 created: '2026-07-19'
-last_modified: '2026-09-25'
+last_modified: '2026-12-12'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'
-stale_after: '2027-03-24'
+stale_after: '2027-06-10'
 sources:
 - id: NSE_ONGC_SEBI
   resource: /findata/The_Chatter/NSE_ONGC_SEBI.md
   title: 'The Chatter: RBI, SEBI, NSE, ONGC & More'
   last_modified: '2026-09-25'
+- id: NSE_Canara_Bank_Godrej
+  resource: /findata/The_Chatter/NSE_Canara_Bank_Godrej.md
+  title: 'The Chatter: NSE, Canara Bank, Godrej & More'
+  last_modified: '2026-12-12'
 ---
 
 # NSE
@@ -67,3 +71,24 @@ National Stock Exchange of India (unlisted; IPO planned). India's largest deriva
 > — Ashishkumar Chauhan, Managing Director & CEO
 
 *Source: The Chatter — NSE ONGC SEBI*
+
+## The Chatter — NSE Canara Bank Godrej
+
+**Listing took years of regulator confidence-building:** governance, technology-resilience and compliance concerns had to be settled; Chauhan returned in 2022 and the milestone took nearly five years of concerted effort.
+
+**Retail participation is structural, not cyclical:** 13.8 crore unique investors across ~27 crore accounts, 25% of them women, spanning ~9 crore households, or roughly a quarter of Indian households.
+
+**Volumes beat expectations:** commodity derivatives grew manifold, options premium in commodities surpassed the dominant exchange on expiry days, and mutual-fund distribution share rose from 3-4% in 2022 to nearly 30%.
+
+**Strong IPO wave expected in 2027:** roughly 220 IPOs last year and 260 the year before, with a large SEBI-approved pipeline finalising audited financials.
+
+**Revised closing auction framework** separates cash and derivatives closing-price formation and should restore institutional derivatives volume.
+
+**Corporate debt index futures** are cleared by SEBI and approved by the RBI, opening a hedge for interest-rate and credit exposure.
+
+![[images/NSE_Canara_Bank_Godrej_p2_img2.jpeg]]
+
+> "Listing is the culmination of a long process."
+> — Ashishkumar Chauhan, Managing Director & CEO, National Stock Exchange
+
+*Source: The Chatter — NSE Canara Bank Godrej*

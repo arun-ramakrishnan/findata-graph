@@ -16,8 +16,8 @@ created: '2026-08-03'
 last_modified: '2026-08-03'
 generated:
   by: derive_insights.py/v1
-  at: '2026-10-28T18:30:52Z'
-stale_after: '2027-04-26'
+  at: '2026-12-12T15:47:38Z'
+stale_after: '2027-06-10'
 ---
 # Imperial Blue
 
@@ -42,7 +42,7 @@ The brand was **acquired by Tilaknagar Industries** to expand its portfolio beyo
 - [[Monika Alcobev]] — semantic 0.71
 - [[Godfrey Phillips India]] — semantic 0.71
 - [[KRBL]] — semantic 0.71
-- [[Mod-Tek Packaging]] — semantic 0.70
+- [[Mold Tek Packaging]] — semantic 0.70
 - [[Emami]] — semantic 0.70
 
 <!-- END auto peers -->

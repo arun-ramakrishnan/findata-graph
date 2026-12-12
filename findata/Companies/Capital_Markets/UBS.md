@@ -14,7 +14,7 @@ created: '2026-10-16'
 last_modified: '2026-10-16'
 generated:
   by: derive_insights.py/v1
-  at: '2026-10-28T18:30:52Z'
+  at: '2026-12-12T15:47:38Z'
 stale_after: '2027-04-14'
 sources:
 - id: pending_relations_triage
@@ -35,7 +35,7 @@ sources:
 
 - [[NEC]] — semantic 0.84
 - [[BYD]] — semantic 0.83
-- [[Hitachi Energy]] — semantic 0.83
+- [[Hitachi Energy India]] — semantic 0.83
 - [[HKC]] — semantic 0.82
 - [[Synaptics]] — semantic 0.81
 - [[MHP]] — semantic 0.80

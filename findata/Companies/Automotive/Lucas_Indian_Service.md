@@ -19,8 +19,8 @@ created: '2026-07-20'
 last_modified: '2026-09-10'
 generated:
   by: derive_insights.py/v1
-  at: '2026-10-28T18:30:51Z'
-stale_after: '2027-04-26'
+  at: '2026-12-12T15:47:38Z'
+stale_after: '2027-06-10'
 ---
 
 # Lucas Indian Service
@@ -39,7 +39,7 @@ Indian auto-electrical component distribution company established 1930, part of 
 - [[Brakes India]] — semantic 0.77
 - [[Wheels India]] — semantic 0.76
 - [[Fiem Industries]] — semantic 0.76
-- [[TSF Group]] — semantic 0.74
+- [[TSF Investments]] — semantic 0.74
 - [[Jaya Hind Industries]] — semantic 0.74
 - [[Tata AutoComp]] — semantic 0.74
 - [[TVS Supply Chain Solutions]] — semantic 0.74

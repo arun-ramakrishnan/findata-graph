@@ -13,16 +13,20 @@ industry: Auto Manufacturers
 market_cap: null
 permalink: /companies/automotive/honda_motor
 created: '2026-09-14'
-last_modified: '2026-09-14'
+last_modified: '2026-12-12'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:51Z'
-stale_after: '2027-02-11'
+stale_after: '2027-06-10'
 sources:
 - id: A_Quarter_That_Refuses_To_Behave
   resource: /findata/The_Chatter/A_Quarter_That_Refuses_To_Behave.md
   title: 'The Chatter: A Quarter That Refuses To Behave'
   last_modified: '2026-08-15'
+- id: Netflix_Honda_BlackRock_Adobe
+  resource: /findata/The_Chatter/Netflix_Honda_BlackRock_Adobe.md
+  title: 'Global Chatter: Netflix, Honda, BlackRock, Adobe & More'
+  last_modified: '2026-12-12'
 ---
 
 # Honda Motor
@@ -80,3 +84,19 @@ Honda Motor — auto-generated stub from newsletter parsing. To be enriched.
 
 _Source: yfinance | Refreshed: 2026-10-28_
 <!-- END auto company profile -->
+
+## The Chatter — Netflix Honda BlackRock Adobe
+
+**Chinese OEMs intensify competition:** management calls the automotive environment difficult; the near-term priority is the "triple half" plan plus a 20% improvement in production efficiency.
+
+**HEVs first, BEVs when the timing is right:** focus on competitive HEVs to strengthen the earnings base; BEV launches track market, regulation and infrastructure readiness rather than a fixed calendar.
+
+**New North America plant within three years:** a second near-term priority, to be executed "in a solid manner".
+
+**Alliances for what does not differentiate:** partner on hardware and software where Honda has no advantage.
+
+**SDV ecosystem spans motorcycles, automobiles and power products.**
+
+**Nissan talks:** nothing has been decided.
+
+*Source: The Chatter — Netflix Honda BlackRock Adobe*

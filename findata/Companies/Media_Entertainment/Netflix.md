@@ -14,11 +14,11 @@ tags:
 - risk_investment/medium_risk
 - sector/media_entertainment
 created: '2026-09-07'
-last_modified: '2026-09-10'
+last_modified: '2026-12-12'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-23T02:46:24Z'
-stale_after: '2027-02-11'
+stale_after: '2027-06-10'
 sources:
 - id: Known_Unknowns
   resource: /findata/The_Chatter/Known_Unknowns.md
@@ -32,6 +32,10 @@ sources:
   resource: /findata/The_Chatter/The_Known_Unknowns.md
   title: 'The Chatter: The Known Unknowns'
   last_modified: '2026-08-15'
+- id: Netflix_Honda_BlackRock_Adobe
+  resource: /findata/The_Chatter/Netflix_Honda_BlackRock_Adobe.md
+  title: 'Global Chatter: Netflix, Honda, BlackRock, Adobe & More'
+  last_modified: '2026-12-12'
 ---
 
 # Netflix
@@ -251,3 +255,24 @@ _Source: yfinance | Refreshed: 2026-10-16_
 *Source: The Chatter — On Record*
 
 <!-- END auto chatter block -->
+
+## The Chatter — Netflix Honda BlackRock Adobe
+
+**Content mix steady at 70/30 TV-to-movies:** the split is dependable and reflects long-term viewing patterns, which makes content planning predictable and matches how families consume different formats across the week.
+
+**Live events: ~5% of spend but ~1% of viewing, and disproportionately valuable:** live (including sports) anchors the ad programme, drives acquisition and retention, and justifies proportionate investment.
+
+**Distributed decision-making is the international edge:** local creators who sit inside their creative and business communities make better calls than headquarters run from California; the operating style is "plant seeds, crawl, walk, run".
+
+**Three back-to-back India hits lifted viewing 24%:** Musafir Cafe, Operation Safed Sagar and Lock Upp drove both viewing and revenue growth without an ad tier or podcasts in the market.
+
+**GenAI in animation and post-production:** the bar is a better product, not merely a faster one.
+
+**No fight with theatres:** experimentation with a 45-day theatrical window, without trying to reinvent exhibition.
+
+![[images/Netflix_Honda_BlackRock_Adobe_p3_img2.jpeg]]
+
+> "We do about 5% of our spend on live, which includes our sports spend."
+> — Theodore A. Sarandos, Co-CEO, President & Director
+
+*Source: The Chatter — Netflix Honda BlackRock Adobe*

@@ -15,7 +15,7 @@ created: '2026-08-31'
 last_modified: '2026-08-31'
 generated:
   by: derive_insights.py/v1
-  at: '2026-10-28T18:30:52Z'
+  at: '2026-12-12T15:47:38Z'
 stale_after: '2027-02-11'
 sources:
 - id: A_Quarter_That_Refuses_To_Behave
@@ -40,7 +40,7 @@ sources:
 - [[HKC]] — semantic 0.80
 - [[ANSA McAL]] — semantic 0.80
 - [[Mindtree]] — semantic 0.80
-- [[Larsen & Toubro Infotech]] — semantic 0.79
+- [[LTM]] — semantic 0.79
 - [[NEC]] — semantic 0.79
 
 <!-- END auto peers -->

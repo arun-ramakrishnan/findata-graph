@@ -21,11 +21,11 @@ tags:
 - industry/luxury_brands
 - industry/health_wellness
 created: '2026-01-10'
-last_modified: '2026-09-10'
+last_modified: '2026-12-12'
 generated:
   by: derive_insights.py/v1
   at: '2026-11-30T12:49:26Z'
-stale_after: '2027-02-11'
+stale_after: '2027-06-10'
 sources:
 - id: A_Quarter_That_Refuses_To_Behave
   resource: /findata/The_Chatter/A_Quarter_That_Refuses_To_Behave.md
@@ -35,6 +35,10 @@ sources:
   resource: /findata/The_Chatter/Talking_Points.md
   title: '''The Chatter: Talking Points'''
   last_modified: '2026-08-15'
+- id: Netflix_Honda_BlackRock_Adobe
+  resource: /findata/The_Chatter/Netflix_Honda_BlackRock_Adobe.md
+  title: 'Global Chatter: Netflix, Honda, BlackRock, Adobe & More'
+  last_modified: '2026-12-12'
 ---
 
 # Birkenstock
@@ -97,3 +101,18 @@ _Source: yfinance | Refreshed: 2026-10-28_
 - **Dimensional Fund Advisors LP** — holds 2.6%
 
 <!-- END auto peers -->
+
+## The Chatter — Netflix Honda BlackRock Adobe
+
+**Profitable D2C expansion:** 37 new owned stores in FY2026 took the total to 134 (87 added since the IPO); same-store sales grew double digits with margins above group average, and at least 50 more doors are planned for FY2027.
+
+**APAC is the largest white space:** the region is now 12% of revenue (8% at IPO) and grew 29% in constant currency, on track to double by FY2028; India nearly quadrupled in four years and China grew nearly 40%.
+
+**US price sensitivity and style overexposure:** wholesale leaned too heavily on the Boston Taupe style; the company holds inventory rather than discounting, while EMEA is also more promotional.
+
+**Newness carries growth:** 12 of the top 20 silhouettes are now closed-toe, and the Naples style grew about 400%.
+
+> "Our profitable D2C expansion continues."
+> — Oliver Reichert, CEO
+
+*Source: The Chatter — Netflix Honda BlackRock Adobe*

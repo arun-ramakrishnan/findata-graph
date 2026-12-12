@@ -17,7 +17,7 @@ created: '2026-08-27'
 last_modified: '2026-09-10'
 generated:
   by: derive_insights.py/v1
-  at: '2026-10-28T18:30:51Z'
+  at: '2026-12-12T15:47:38Z'
 stale_after: '2027-02-11'
 verified:
 - by: human:user
@@ -147,8 +147,8 @@ Its board approved the joint-venture agreement with Bosch Limited in May 2026 (C
 - **TRICHUR SUNDARAM SANTHANAM & FAMILY PRIVATE LIMITED** — holds 0.0%
 - **TSF Investments** — holds 0.0%
 - [[Brakes India]] — semantic 0.89
-- [[TSF Group]] — semantic 0.86
 - [[Schaeffler India]] — semantic 0.77
+- [[Automotive Axles]] — semantic 0.77
 
 <!-- END auto peers -->
 <!-- BEGIN auto company profile (enrich_from_yfinance.py) -->

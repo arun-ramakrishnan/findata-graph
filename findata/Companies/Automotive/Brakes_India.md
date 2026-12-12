@@ -15,7 +15,7 @@ created: '2026-08-27'
 last_modified: '2026-08-27'
 generated:
   by: derive_insights.py/v1
-  at: '2026-10-28T18:30:51Z'
+  at: '2026-12-12T15:47:38Z'
 stale_after: '2027-02-11'
 verified:
 - by: human:user
@@ -39,7 +39,7 @@ sources:
 
 - [[Tata AutoComp]] — industry peer
 - [[Wheels India]] — semantic 0.89
-- [[TSF Group]] — semantic 0.88
+- [[TSF Investments]] — semantic 0.88
 - [[Wabco India]] — semantic 0.77
 - [[Lucas Indian Service]] — semantic 0.77
 - [[Racl Geartech]] — semantic 0.76

@@ -15,7 +15,7 @@ created: '2026-10-16'
 last_modified: '2026-10-16'
 generated:
   by: derive_insights.py/v1
-  at: '2026-10-28T18:30:51Z'
+  at: '2026-12-12T15:47:38Z'
 stale_after: '2027-04-14'
 sources:
 - id: pending_relations_triage
@@ -60,7 +60,7 @@ sources:
 - [[UBS]] — semantic 0.83
 - [[Honda Motor]] — semantic 0.83
 - [[HKC]] — semantic 0.81
-- [[Hitachi Energy]] — semantic 0.81
+- [[Hitachi Energy India]] — semantic 0.81
 - [[VST Tillers Tractors]] — semantic 0.80
 - [[Piaggio Group]] — semantic 0.79
 - [[SAS Taiwan]] — semantic 0.79

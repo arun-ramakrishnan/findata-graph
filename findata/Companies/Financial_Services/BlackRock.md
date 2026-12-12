@@ -17,11 +17,16 @@ tags:
 - business_model/b2b
 - risk_investment/medium_risk
 created: '2026-07-17'
-last_modified: '2026-09-10'
+last_modified: '2026-12-12'
 generated:
   by: derive_insights.py/v1
   at: '2026-10-28T18:30:52Z'
-stale_after: '2027-04-26'
+stale_after: '2027-06-10'
+sources:
+- id: Netflix_Honda_BlackRock_Adobe
+  resource: /findata/The_Chatter/Netflix_Honda_BlackRock_Adobe.md
+  title: 'Global Chatter: Netflix, Honda, BlackRock, Adobe & More'
+  last_modified: '2026-12-12'
 ---
 
 # BlackRock, Inc.
@@ -83,3 +88,20 @@ _Source: yfinance | Refreshed: 2026-10-28_
 Global asset manager; JV partner of Jio Financial in India (JioBlackRock AMC).
 
 *Stub node — created as a graph endpoint. Expand as additional primary research accumulates.*
+
+## The Chatter — Netflix Honda BlackRock Adobe
+
+**Record ETF organic growth:** about $110B of ETF flows in the final quarter and $555B through end-November; the whole industry took in over $2T this year, and ETF fee mix has been accretive.
+
+**A "renaissance of income investing":** a higher-rate environment makes income strategies attractive again.
+
+**Systematic active equity drives active net flows:** alpha signals are distributed across retail SMAs, active ETFs, liquid-alternative mutual funds, institutional accounts, UCITS and hedge funds rather than one flagship fund.
+
+**Private credit should pull wealth flows:** its outperformance versus public bonds is visible, and the DOL safe-harbour rule for private markets in target-date funds is effective around mid-February, with implementation in 2027-28.
+
+**Infrastructure scale:** over $200B of assets led by GIP; the AI Infrastructure Partnership with Abu Dhabi, MGX and Microsoft raised $15B of a $30B target, and Aligned Data Centers carries a $40B enterprise value.
+
+> "On the ETF side, we’ve had about $110 billion of flows here in the final quarter."
+> — Martin Small, CFO
+
+*Source: The Chatter — Netflix Honda BlackRock Adobe*

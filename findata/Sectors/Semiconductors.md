@@ -38,7 +38,7 @@ Spun out of [[Technology]] in the 2026 sector-rebalancing pass.
 
 ## All Companies (auto)
 
-<!-- Auto-generated from the SQLite source of truth. 8 company note(s) in Semiconductors. Do not edit by hand — re-run `python3 helpers/maintenance/sync_sector_wikilinks.py` to refresh. Curated highlights live in the editorial sections above. -->
+<!-- Auto-generated from the SQLite source of truth. 9 company note(s) in Semiconductors. Do not edit by hand — re-run `python3 helpers/maintenance/sync_sector_wikilinks.py` to refresh. Curated highlights live in the editorial sections above. -->
 
 - [[Advanced_Micro_Devices|Advanced Micro Devices]]
 - [[Broadcom]]
@@ -47,6 +47,7 @@ Spun out of [[Technology]] in the 2026 sector-rebalancing pass.
 - [[NVIDIA_Corporation|NVIDIA Corporation]]
 - [[SAS_Taiwan|SAS Taiwan]]
 - [[Synaptics]]
+- [[Taiwan_Semiconductor_Manufacturing_Company_TSMC|Taiwan Semiconductor Manufacturing Company (TSMC)]]
 - [[Western_Digital|Western Digital]]
 
 <!-- END auto company index -->
