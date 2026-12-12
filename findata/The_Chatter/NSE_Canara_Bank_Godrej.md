@@ -2,8 +2,12 @@
 type: newsletter
 title: 'The Chatter: NSE, Canara Bank, Godrej & More'
 tags:
-- series/the_chatter
+- company/canara_bank
+- company/central_bank_of_india
+- company/fortis_healthcare
+- company/godrej_industries
 - publisher/zerodha
+- series/the_chatter
 generated:
   by: pdf_conv_md.py/pymupdf4llm-2.2
   at: '2026-12-12T15:28:05Z'
@@ -14,6 +18,7 @@ sources:
   title: 'The Chatter: NSE, Canara Bank, Godrej & More'
   author: process:pdf_conv_md
   last_modified: '2026-12-12'
+---
 ---
 
 

@@ -2,8 +2,10 @@
 type: newsletter
 title: 'Global Chatter: Netflix, Honda, BlackRock, Adobe & More'
 tags:
-- series/the_chatter
+- company/adobe
+- company/taiwan_semiconductor_manufacturing_company_tsmc
 - publisher/zerodha
+- series/the_chatter
 generated:
   by: pdf_conv_md.py/pymupdf4llm-2.2
   at: '2026-12-12T15:27:51Z'
@@ -14,6 +16,7 @@ sources:
   title: 'Global Chatter: Netflix, Honda, BlackRock, Adobe & More'
   author: process:pdf_conv_md
   last_modified: '2026-12-12'
+---
 ---
 
 

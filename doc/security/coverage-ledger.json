@@ -142,10 +142,10 @@
   "surface": "/api/graph/cloud",
   "kind": "route",
   "attack_class": "injection",
-  "reviewed": "2026-12-12",
+  "reviewed": "2026-12-13",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "d38f6f03fb841218",
+  "fingerprint": "cc0e64452235e766",
   "helpers": [
    "_fetch_pos",
    "_release_research_conn",
@@ -153,7 +153,7 @@
    "get_db_connection"
   ],
   "helpers_fingerprint": "9af24a336ce4f300",
-  "note": "re-review after S3-S6 of sql_read_path_followups_2026_12_12: delta is connection lifecycle (conn.close() -> _release_research_conn over a request-scoped read-only lease), a generation-keyed memo and, on /api/graph/cloud, orjson serialization of the same payload - no SQL text, parameter binding or input flow changed; this handler's tail is the orjson dumps_bytes response (staled by: HELPER CHANGED, STALE)"
+  "note": "re-stamp 2026-12-13 after the S3 final form + gate_fixes edit (make_response over app.response_class): delta since the 2026-12-12 re-review is response assembly only - the same orjson dumps_bytes payload with sort_keys=True and explicit application/json content type, and the request-scoped read-only lease released via _release_research_conn; no new input flow, SQL text or auth surface changed"
  },
  {
   "scope": "app",
@@ -1090,11 +1090,11 @@
   "surface": "/api/graph/cloud",
   "kind": "route",
   "attack_class": "availability",
-  "reviewed": "2026-12-12",
+  "reviewed": "2026-12-13",
   "method": "source",
-  "fingerprint": "d38f6f03fb841218",
+  "fingerprint": "cc0e64452235e766",
   "status": "out_of_scope",
-  "note": "re-review after S3-S6 of sql_read_path_followups_2026_12_12: the lease is closed by teardown_request on success and error paths; memo entries are plain dict ops with a TTL, a 16-entry bound and clear-on-refresh; the orjson body is pinned to the stdlib shape and returned 200 on the live 13.5 MB payload; this handler's tail is the orjson dumps_bytes response (staled by: HELPER CHANGED, STALE)",
+  "note": "re-stamp 2026-12-13 after the S3 final form + gate_fixes edit (make_response over app.response_class): delta since the 2026-12-12 re-review is response assembly only - the same orjson dumps_bytes payload with sort_keys=True and explicit application/json content type, and the request-scoped read-only lease released via _release_research_conn; no new input flow, SQL text or auth surface changed",
   "helpers": [
    "_fetch_pos",
    "_release_research_conn",
@@ -1109,11 +1109,11 @@
   "surface": "/api/graph/cloud",
   "kind": "route",
   "attack_class": "concurrency",
-  "reviewed": "2026-12-12",
+  "reviewed": "2026-12-13",
   "method": "source",
-  "fingerprint": "d38f6f03fb841218",
+  "fingerprint": "cc0e64452235e766",
   "status": "out_of_scope",
-  "note": "re-review after S3-S6 of sql_read_path_followups_2026_12_12: the lease lives on flask.g (context-local, never shared across threads); the memo dicts are module-level with atomic get/set/clear, worst case a recompute; no shared mutable state crosses requests; this handler's tail is the orjson dumps_bytes response (staled by: HELPER CHANGED, STALE)",
+  "note": "re-stamp 2026-12-13 after the S3 final form + gate_fixes edit (make_response over app.response_class): delta since the 2026-12-12 re-review is response assembly only - the same orjson dumps_bytes payload with sort_keys=True and explicit application/json content type, and the request-scoped read-only lease released via _release_research_conn; no new input flow, SQL text or auth surface changed",
   "helpers": [
    "_fetch_pos",
    "_release_research_conn",
@@ -2087,9 +2087,9 @@
   "surface": "/api/graph/cloud",
   "kind": "route",
   "attack_class": "web-protocol/auth",
-  "reviewed": "2026-12-12",
+  "reviewed": "2026-12-13",
   "method": "source",
-  "fingerprint": "d38f6f03fb841218",
+  "fingerprint": "cc0e64452235e766",
   "verdict": "clean",
   "helpers": [
    "_fetch_pos",
@@ -2098,7 +2098,7 @@
    "get_db_connection"
   ],
   "helpers_fingerprint": "9af24a336ce4f300",
-  "note": "re-review after S3-S6 of sql_read_path_followups_2026_12_12: GET shape, status codes and error envelopes are unchanged; no new input is accepted - the memo key is built from the already-validated params; this handler's tail is the orjson dumps_bytes response (staled by: HELPER CHANGED, STALE)"
+  "note": "re-stamp 2026-12-13 after the S3 final form + gate_fixes edit (make_response over app.response_class): delta since the 2026-12-12 re-review is response assembly only - the same orjson dumps_bytes payload with sort_keys=True and explicit application/json content type, and the request-scoped read-only lease released via _release_research_conn; no new input flow, SQL text or auth surface changed"
  },
  {
   "scope": "app",
