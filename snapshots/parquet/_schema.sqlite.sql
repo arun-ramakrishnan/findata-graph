@@ -375,6 +375,8 @@ CREATE INDEX idx_entities_entity_type ON entities(entity_type);
 
 CREATE INDEX idx_entities_file_path ON entities(file_path);
 
+CREATE INDEX ge_source_idx ON graph_edges(source);
+
 CREATE INDEX ge_type_idx   ON graph_edges(edge_type);
 
 CREATE INDEX ge_target_idx ON graph_edges(target);

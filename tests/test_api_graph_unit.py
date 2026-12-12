@@ -1144,6 +1144,39 @@ class TestGraphCloud:
         data = unit_client.get("/api/graph/cloud").get_json()
         assert all(n["entity_type"] for n in data["nodes"])
 
+    def test_s3_orjson_body_contract(self, unit_client):
+        """S3 (sql_read_path_followups_2026_12_12): the body is serialized
+        by jsonio.dumps_bytes(sort_keys=True) — same parsed body, same
+        (sorted at every level) key order and same content type as the
+        stdlib jsonify form, with no exotic types orjson would coerce
+        differently."""
+        import json as _json
+
+        r = unit_client.get("/api/graph/cloud")
+        assert r.status_code == 200
+        assert r.content_type == "application/json"
+
+        def _check(pairs):
+            keys = [k for k, _ in pairs]
+            assert keys == sorted(keys), f"unsorted keys: {keys[:4]}"
+            return dict(pairs)
+
+        data = _json.loads(r.data, object_pairs_hook=_check)
+        # Deep-equal to the stdlib form of the same payload: the values are
+        # all JSON-native (str/int/bool/list/dict), so stdlib and orjson
+        # must parse to the identical object.
+        canonical = _json.loads(_json.dumps(data, sort_keys=True))
+        assert data == canonical
+
+        def _no_exotic(v):
+            if isinstance(v, dict):
+                return all(_no_exotic(x) for x in v.values())
+            if isinstance(v, list):
+                return all(_no_exotic(x) for x in v)
+            return isinstance(v, (str, int, float, bool)) or v is None
+
+        assert _no_exotic(data)
+
 
 # ----- /api/graph/cloud: unknown semantics fallback ------------------------ #
 
@@ -1863,3 +1896,266 @@ class TestGraphConnectionPool:
         assert closed["n"] == 1
         assert A._graph_pool[0][0] is cons[1], "the oldest (cons[0]) was closed"
         assert A._graph_pool[-1][0] is cons[-1]
+
+
+# ----- S4: one research connection per request (sql_read_path_followups_2026_12_12) ----- #
+
+
+class TestS4ResearchConnLease:
+    """S4 (sql_read_path_followups_2026_12_12): the app's research-store
+    connection is leased once per request onto flask.g and closed by the
+    teardown hook, so helpers in the same request share it instead of each
+    calling connect_funnel (the F4 finding: /api/graph/neighbors opened the
+    store 3x per request; five measured routes opened it 2-3x).
+
+    This does NOT reuse ``unit_client``: that fixture replaces
+    ``A.get_db_connection`` wholesale, which bypasses the g-lease machinery
+    the slice adds. Instead it patches the funnel the real
+    ``get_db_connection`` imports at call time (helpers.core.db_engine),
+    handing out fresh Row-factory sqlite conns to the same temp seed, and
+    counts opens by the immediate caller frame.
+    """
+
+    ROUTES = (
+        "/api/graph/neighbors/HDFC Bank",
+        "/api/graph/hyper/neighbors/HDFC Bank",
+        "/api/graph/peers/HDFC Bank",
+        "/api/sectors",
+        "/api/entity/HDFC Bank",
+    )
+
+    @pytest.fixture()
+    def s4_client(self, tmp_path, monkeypatch):
+        import sys
+
+        import helpers.core.db_engine as dbe
+        import helpers.graph.query as _q
+        from tests.conftest import (
+            _UNIT_EDGES,
+            _UNIT_ENTITIES,
+            _UNIT_SCHEMA,
+            _UNIT_TAGS,
+            _generation_redirect,
+        )
+
+        db_path = tmp_path / "s4_lease.db"
+        conn = sqlite3.connect(str(db_path))
+        conn.executescript(_UNIT_SCHEMA)
+        conn.executemany(
+            "INSERT INTO entities "
+            "(name, entity_type, file_path, sector_classification, ticker) "
+            "VALUES (?,?,?,?,?)",
+            _UNIT_ENTITIES,
+        )
+        conn.executemany("INSERT INTO entity_tags (entity_name, tag) VALUES (?,?)", _UNIT_TAGS)
+        conn.executemany(
+            "INSERT INTO graph_edges (source, target, edge_type, source_ref) VALUES (?,?,?,?)",
+            _UNIT_EDGES,
+        )
+        conn.executemany(
+            "INSERT INTO hyper_edges (id, edge_type, label, source_ref) VALUES (?,?,?,?)",
+            [(1, "sector", "Banking", "seed"), (2, "sector", "Technology", "seed")],
+        )
+        conn.executemany(
+            "INSERT INTO hyper_incidences (edge_id, entity_name) VALUES (?,?)",
+            [(1, "HDFC Bank"), (1, "ICICI Bank"), (2, "Infosys"), (2, "No Ticker Co")],
+        )
+        conn.commit()
+        conn.close()
+
+        # Counting funnel: lease opens are the calls whose immediate caller
+        # frame is app.get_db_connection; everything else (the graph-cache
+        # staleness probe via research_store_connect) is counted separately,
+        # with its OWN close counter — the leak assertions below compare
+        # closes to opens PER CLASS, never netted across the two.
+        stats = {"lease": 0, "other": 0, "closed_lease": 0, "closed_other": 0}
+
+        class _CloseCounting:
+            def __init__(self, inner, key):
+                self._inner = inner
+                self._key = key
+
+            def close(self):
+                stats[f"closed_{self._key}"] += 1
+                self._inner.close()
+
+            def __getattr__(self, name):
+                return getattr(self._inner, name)
+
+        def _counting_funnel(*args, **kwargs):
+            frame = sys._getframe(1)
+            key = "other"
+            if frame.f_code.co_name == "get_db_connection" and frame.f_code.co_filename.endswith(
+                "app.py"
+            ):
+                stats["lease"] += 1
+                key = "lease"
+            else:
+                stats["other"] += 1
+            c = sqlite3.connect(str(db_path))
+            c.row_factory = sqlite3.Row
+            return _CloseCounting(c, key)
+
+        monkeypatch.setattr(dbe, "connect_funnel", _counting_funnel)
+
+        # Hermetic graph layer — same shape as the conftest unit fixture
+        # (query.connect wrapped onto the temp db; rebuild patched; the
+        # generation lookup redirected so nothing opens production stores).
+        _real_q_connect = _q.connect
+        _real_q_rebuild = _q.rebuild
+        _real_q_fresh_rebuild = _q.fresh_rebuild
+        generation_bindings, real_generation, fixture_generation = _generation_redirect(_q)
+
+        def _mock_q_connect(*args, **kwargs):
+            kwargs.pop("db_path", None)
+            return _real_q_connect(db_path, *args, **kwargs)
+
+        def _mock_rebuild(_db_path=db_path, *, fresh=False):
+            _q.clear_graph_cache()
+            c = _real_q_connect(db_path, rebuild=True, fresh=fresh)
+            c.close()
+
+        monkeypatch.setattr(_q, "connect", _mock_q_connect)
+        monkeypatch.setattr(_q, "rebuild", _mock_rebuild)
+        monkeypatch.setattr(_q, "fresh_rebuild", _mock_rebuild)
+        for mod, _binding in generation_bindings:
+            monkeypatch.setattr(mod, "_current_generation_for_cache", fixture_generation)
+        try:
+            A._reset_graph_connection()
+        except Exception:  # noqa: S110  # defensive
+            pass
+
+        yield A.app.test_client(), stats
+
+        try:
+            A._reset_graph_connection()
+        except Exception:  # noqa: S110  # defensive
+            pass
+
+    def test_one_lease_per_request_on_five_routes(self, s4_client):
+        client, stats = s4_client
+        for path in self.ROUTES:
+            stats.update(lease=0, other=0, closed_lease=0, closed_other=0)
+            r = client.get(path)
+            assert r.status_code == 200, f"{path} -> {r.status_code}"
+            assert stats["lease"] == 1, (
+                f"{path}: expected exactly one research open, saw {stats['lease']} "
+                f"(other funnel opens: {stats['other']})"
+            )
+            assert stats["closed_lease"] == stats["lease"], (
+                f"{path}: teardown closed {stats['closed_lease']} of {stats['lease']} leased conns"
+            )
+
+    def test_no_lease_leak_over_200_requests(self, s4_client):
+        client, stats = s4_client
+        for _ in range(200):
+            assert client.get("/api/graph/neighbors/HDFC Bank").status_code == 200
+        assert stats["lease"] == 200
+        assert stats["closed_lease"] == stats["lease"], "teardown must close every leased conn"
+
+
+# ----- S5/S6: generation-keyed header memos (sql_read_path_followups_2026_12_12) ----- #
+
+
+class TestS5S6HeaderMemos:
+    """S5/S6 (sql_read_path_followups_2026_12_12): the suggestions projection
+    and the stats header are pure functions of the store + request params,
+    so both are memoized keyed on the generation stamp + params with a short
+    TTL backstop, and cleared by _reset_graph_connection() (the primitive
+    the POST /api/graph/refresh route invokes — so a refresh invalidates).
+    Acceptance item 5: a memo hit returns a payload equal to the uncached
+    one; a refresh request invalidates; the TTL expires."""
+
+    @staticmethod
+    def _fake_suggestions(monkeypatch):
+        import helpers.graph.suggest_relations as sr
+
+        calls = {"n": 0}
+
+        class FakeSuggestion:
+            source, target = "CEAT", "Apollo Tyres"
+            score, method, edition = 0.61, "jaccard", "link-prediction/jaccard/x"
+
+        def fake_suggest(con, **kw):
+            calls["n"] += 1
+            return [FakeSuggestion()]
+
+        monkeypatch.setattr(sr, "suggest_relations", fake_suggest)
+        monkeypatch.setattr(A, "get_graph_connection", lambda: object())
+        return calls
+
+    @staticmethod
+    def _counting_stats_header(monkeypatch):
+        calls = {"n": 0}
+        real = A._compute_stats_header
+
+        def counting(conn):
+            calls["n"] += 1
+            return real(conn)
+
+        monkeypatch.setattr(A, "_compute_stats_header", counting)
+        return calls
+
+    def test_s5_memo_hit_and_param_isolation(self, unit_client, monkeypatch):
+        calls = self._fake_suggestions(monkeypatch)
+        r1 = unit_client.get("/api/graph/suggestions?top=5")
+        r2 = unit_client.get("/api/graph/suggestions?top=5")
+        assert r1.status_code == r2.status_code == 200
+        assert calls["n"] == 1, "the second identical request must be a memo hit"
+        assert r1.data == r2.data, "a memo hit returns the uncached payload"
+        r3 = unit_client.get("/api/graph/suggestions?top=7")
+        assert r3.status_code == 200
+        assert calls["n"] == 2, "different params are a different memo key"
+
+    def test_s5_refresh_invalidates(self, unit_client, monkeypatch):
+        calls = self._fake_suggestions(monkeypatch)
+        assert unit_client.get("/api/graph/suggestions?top=5").status_code == 200
+        assert calls["n"] == 1
+        r = unit_client.post("/api/graph/refresh")
+        assert r.status_code == 200, r.get_json()
+        assert unit_client.get("/api/graph/suggestions?top=5").status_code == 200
+        assert calls["n"] == 2, "a refresh request must invalidate the memo"
+
+    def test_s6_memo_hit_payload_equal(self, unit_client, monkeypatch):
+        calls = self._counting_stats_header(monkeypatch)
+        r1 = unit_client.get("/api/graph/stats")
+        r2 = unit_client.get("/api/graph/stats")
+        assert r1.status_code == r2.status_code == 200
+        assert calls["n"] == 1, "the second request must be a memo hit"
+        assert r1.data == r2.data, "a memo hit returns the uncached payload"
+
+    def test_s6_ttl_expires(self, unit_client, monkeypatch):
+        monkeypatch.setattr(A, "_HEADER_MEMO_TTL_S", 30.0)
+        # Drive the clock the route reads (app.py's `time`) instead of
+        # sleeping: a fixture request can easily outlast a sub-second TTL,
+        # so wall-clock gaps are not deterministic here.
+        class _Clock:
+            def __init__(self, mod):
+                self._mod = mod
+                self.offset = 0.0
+
+            def monotonic(self):
+                return self._mod.monotonic() + self.offset
+
+            def __getattr__(self, name):
+                return getattr(self._mod, name)
+
+        clock = _Clock(time)
+        monkeypatch.setattr(A, "time", clock)
+        calls = self._counting_stats_header(monkeypatch)
+        assert unit_client.get("/api/graph/stats").status_code == 200
+        assert calls["n"] == 1
+        assert unit_client.get("/api/graph/stats").status_code == 200
+        assert calls["n"] == 1, "inside the TTL the entry stays a hit"
+        clock.offset = 31.0
+        assert unit_client.get("/api/graph/stats").status_code == 200
+        assert calls["n"] == 2, "past the TTL the entry expires and recomputes"
+
+    def test_s6_refresh_invalidates(self, unit_client, monkeypatch):
+        calls = self._counting_stats_header(monkeypatch)
+        assert unit_client.get("/api/graph/stats").status_code == 200
+        assert calls["n"] == 1
+        r = unit_client.post("/api/graph/refresh")
+        assert r.status_code == 200, r.get_json()
+        assert unit_client.get("/api/graph/stats").status_code == 200
+        assert calls["n"] == 2, "a refresh request must invalidate the memo"

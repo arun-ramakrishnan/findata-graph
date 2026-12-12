@@ -17994,3 +17994,62 @@ archived to `doc/improvements/archive/graph/`.
   + scripts + logs); the 5.8 GB scratch store tree deleted after
   capture. No production store written by any probe (tripwire +
   scratch-read controls + mtimes).
+
+## 619. Read-path follow-ups 2026-12-12 — twelve slices over the read paths left by #618
+
+**Date:** hunted 2026-12-12, filed 2026-12-12, executed 2026-12-12 · **Area:**
+`app.py`, `helpers/core/`, `helpers/graph/`, `helpers/misc/`, `tests/`.
+
+Operator ask (2026-12-12), with #618 archived: "what else can we improve upon
+over this". A re-measure of 31 route walls after that arc, a per-route
+statement ledger that also sees the quack wire, and unfiltered profiles
+produced twelve slices (full numbers, deviations and rollbacks in
+`archive/database/sql_read_path_followups_2026_12_12.md`). Every wall below
+is a warm median on this box unless marked cold; none is a quiet-box claim.
+
+- **S1** `/api/search`: the one wide id fetch is the array form — hybrid on
+  1,717.6 -> 444.9 ms, hybrid off 1,405.2 -> 283.0 ms, parity exact.
+- **S2** positions: the warm path gates on a digest instead of building and
+  discarding the edge list — 554.9 -> 166.1 ms.
+- **S3** cloud: orjson serializes the 13.9 MB body — 145.5 -> 19.1 ms,
+  round-trip equal.
+- **S4** one research connection per request, closed on teardown — 2-3 opens
+  on five routes -> 1.
+- **S5/S6** suggestions and stats headers memoized on the store generation +
+  request params (60 s TTL, 16-entry cap) — 579.1 -> 2.2 ms and 170.9 ->
+  58.9 ms (measured at close).
+- **S7** integrity leg: seven wide fetches read raw tuples and one grouped
+  COUNT replaces eleven per-type lookups — report content equal before and
+  after; `check_integrity` 10.0 -> 4.4 s warm (upper bound).
+- **S8** `helpers/misc/sql_ledger.py`: the statement ledger now hooks the
+  funnel, the quack wire and sqlite, and prints NOT INSTRUMENTED instead of a
+  zero when it saw nothing. Not wired into the perf legs.
+- **S9** `gate_query refresh` auto-rotates a report past 32 MB (last 30 runs
+  kept live): the integrity report 73,621,471 -> 19,659,821 bytes, 85 runs
+  archived losslessly under `outputs/archives/database_integrity_report/`.
+- **S10** budgets, IN PART: `integrity_check` 12.0 -> 9.0 s and
+  `route_graph_stats` 7.5 -> 6.5 s. No gate ran (operator call), so the
+  samples are five direct runs of each leg on a box other sessions held at
+  load 3.3-3.8 on 4 cores: 3.33-6.41 s and 2.58-3.22 s. The ~3 s figure for
+  the stats-route harness is deferred to the next quiet-box gate.
+- **S11** derive_insights: raw tuples on the six wide fetch sites and a
+  frontmatter parse memo keyed by path + mtime + size, exact on the text —
+  2,976 -> 1,230 parses per run; wall-neutral within noise (9.3-10.5 s
+  before and after on the loaded box); dry-run output byte-identical.
+- **S12** bookkeeping: schema dump, the source index in the restore DDL, a
+  README section-boundary advisory, the archived Rec column, the probe's
+  seven bad routes.
+
+Disclosed rather than papered over: 92 coverage-ledger rows were re-reviewed
+as a delta of one mechanical edit (not 92 independent reviews);
+`findata/Misc/duckdb_research_swap_ddl_draft.sql` was left alone (a dated
+generated snapshot in the writer-owned vault). New backlog item:
+`/api/graph/personalized-pagerank` costs about 1.0 s on every warm call and
+has no memo.
+
+Targeted suites only (per the arc rule): 1,026 passed across the touched
+suites at the S1-S9 close, then 432 + 100 across the derive_insights,
+enrich, maint and db_engine suites after S11, and 76/77 in the perf-runner
+suite (`test_rss_floor_is_this_process_high_water_mark` failed once in the
+full file and passed alone). No full gate ran; ruff, md-lint and
+static_checks were clean at close.

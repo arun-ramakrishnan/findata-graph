@@ -33,13 +33,13 @@ lenses are recorded but not proposed (§6).
 | I1 | watcher touched-names IN-list | graph_scale_watch.py | 1,071 ms | 16 ms | 67× | DONE: relation subquery |
 | I2 | integrity prune-audit N+1 | derive_indices.py | 979 ms/run | 8.8–15 ms | 63–112× | DONE: one CTE-VALUES join |
 | I3 | snapshot table counts | snapshot_db.py | 1,026 ms (wire) | 35 ms | 29.6× | DONE: one UNION ALL |
-| I4 | stats cold = onager metrics | onager.py + app.py | 6.2–6.7 s/process | ~1.0 s or stamped | 6×+ | adopt |
+| I4 | stats cold = onager metrics | onager.py + app.py | 6.2–6.7 s/process | ~1.0 s or stamped | 6×+ | DONE: scipy kernel + stamp |
 | I5 | positions cache key | layout.py | 671 ms | 168 ms | 4× drop-in | DONE: SQL digest |
-| I6 | row-shim bulk routes | app.py ×3 routes | 624/435/548 ms | 346/208/193 ms | 1.8–2.8× | adopt + ORDER BY |
+| I6 | row-shim bulk routes | app.py ×3 routes | 624/435/548 ms | 346/208/193 ms | 1.8–2.8× | DONE: raw-tuple fetch + ORDER BY |
 | I7 | per-request connection churn | app.py + query.py | 174–186 ms/request | 46 ms kept | 4.9× (56× pin) | DONE: Tier 1 kept C-series handle |
-| I8 | big IN-list sites | repo-wide | 20 µs/element | 6–20× array form | targeted | law + I1 only |
-| I9 | static_checks double scan | static_checks.py | 2 × 6 s passes | one pass | ~40 % of leg | adopt |
-| I10 | graph_edges source index | research store | 4.14 ms by-source | 0.88 ms | 4.7× | optional |
+| I8 | big IN-list sites | repo-wide | 20 µs/element | 6–20× array form | targeted | DONE: law recorded; I1 only |
+| I9 | static_checks double scan | static_checks.py | 2 × 6 s passes | one pass | ~40 % of leg | DONE: single walk |
+| I10 | graph_edges source index | research store | 4.14 ms by-source | 0.88 ms | 4.7× | DONE: index re-added |
 
 ## 2. Evidence
 

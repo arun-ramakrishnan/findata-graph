@@ -1805,3 +1805,58 @@ class TestCheckNoteTickerSync:
 
             r = checker.check_note_ticker_sync()
             assert r["errors"] == 0  # null note ticker and the body line never count
+
+
+# ===========================================================================
+# S7 (sql_read_path_followups_2026_12_12) — batched edge-expectation parity
+# ===========================================================================
+
+
+class TestS7ExpectedEdgeCounts:
+    """The batched expectation map must equal the per-type method for
+    every registry shape: plain counts, the invested_in forced kinds, a
+    spec kind pair, and zero-count etypes (absent from the GROUP BY, so
+    callers read ``.get(etype, 0)``)."""
+
+    def test_batch_equals_per_type(self, tmp_path):
+        from helpers.graph.query import EDGE_REGISTRY
+
+        with _make_rich_db(tmp_path) as (db_path, checker):
+            conn = sqlite3.connect(db_path)
+            conn.executemany(
+                "INSERT INTO entities VALUES (?,?,?,?,?,?)",
+                [
+                    ("Alpha", "company", "x", "Alpha", "X", "A.NS"),
+                    ("Beta", "company", "x", "Beta", "X", "B.NS"),
+                    ("Hldr", "institution", "x", "Hldr", "X", None),
+                    ("Kmp", "person", "x", "Kmp", "X", None),
+                ],
+            )
+            conn.executemany(
+                "INSERT INTO graph_edges VALUES (?,?,?,?,?,?)",
+                [
+                    ("Alpha", "Beta", "same_group", None, None, "{}"),
+                    ("Alpha", "Beta", "competes_with", None, None, "{}"),
+                    # invested_in forced kinds admit institution AND person
+                    # holders despite any singular spec kinds (2026-11-03).
+                    ("Hldr", "Alpha", "invested_in", None, None, "{}"),
+                    ("Kmp", "Alpha", "invested_in", None, None, "{}"),
+                    ("Alpha", "Beta", "supplier_to", None, None, "{}"),
+                    ("Alpha", "Beta", "ghost_type", None, None, "{}"),
+                ],
+            )
+            conn.commit()
+            conn.close()
+
+            per_type = {e: checker._expected_edge_count(e, s) for e, s in EDGE_REGISTRY.items()}
+            batched = checker._expected_edge_counts(EDGE_REGISTRY)
+            assert {e: batched.get(e, 0) for e in per_type} == per_type
+            assert set(batched) <= set(per_type), "no spurious keys"
+            assert per_type["invested_in"] == 2  # institution + person holders
+            assert batched.get("co_mentioned_in", 0) == 0  # zero-count → default
+
+    def test_batch_empty_store_gives_empty_map(self, tmp_path):
+        from helpers.graph.query import EDGE_REGISTRY
+
+        with _make_rich_db(tmp_path) as (_, checker):
+            assert checker._expected_edge_counts(EDGE_REGISTRY) == {}

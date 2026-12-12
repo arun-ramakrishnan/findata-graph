@@ -1983,3 +1983,125 @@ def test_tests_group_by_file_class_worker(corpus):
     across = _groups(con, None, "file", last=1, gate="qa")
     assert sum(g["tests"] for g in across) == 4
     con.close()
+
+
+# --------------------------------------------------------------------------- #
+# S9 (sql_read_path_followups_2026_12_12) — auto-rotation on APPLY refresh
+# --------------------------------------------------------------------------- #
+def _seed_runs(rep, n):
+    """n gate blocks with DISTINCT timestamps (day rolls every 24)."""
+    for h in range(n):
+        g = f"2026-09-{1 + h // 24:02d} {h % 24:02d}:00:00"
+        _write(rep, _gate_block(g, g))
+
+
+def test_auto_rotate_below_ceiling_is_a_no_op(corpus):
+    rep = corpus / "qa_report.md"
+    _seed_runs(rep, 40)
+    size = rep.stat().st_size
+    con = gq.connect()
+    out = gq.cmd_refresh(con, SimpleNamespace(check=False, full=False))
+    assert "AUTO-ROTATED" not in out
+    assert rep.stat().st_size == size
+    assert not (corpus / "archives").exists()
+    con.close()
+
+
+def test_auto_rotate_past_ceiling_on_apply_refresh(corpus, monkeypatch):
+    """A report past the runaway ceiling is rotated by the APPLY refresh
+    itself, through the manual rotate path: last 30 runs stay live, the
+    prefix is archived, and the incremental index follows (a second
+    refresh re-parses nothing and the run count is unchanged)."""
+    monkeypatch.setenv("GATE_QUERY_AUTO_ROTATE_MB", "0.000001")
+    rep = corpus / "database_integrity_report.md"
+    _seed_runs(rep, 40)
+    size = rep.stat().st_size
+    con = gq.connect()
+    out = gq.cmd_refresh(con, SimpleNamespace(check=False, full=False))
+    assert "AUTO-ROTATED" in out and "database_integrity_report.md" in out
+    assert 0 < rep.stat().st_size < size
+    live = rep.read_text()
+    assert "2026-09-01 00:00:00" not in live  # run 0 archived
+    assert "2026-09-02 10:00:00" in live and "2026-09-02 15:00:00" in live  # runs 34, 39
+    archs = list((corpus / "archives").rglob("*.zst"))
+    assert len(archs) == 1
+    n_live = one(con, "SELECT COUNT(*) FROM runs WHERE arch_path IS NULL")[0]
+    n_arch = one(con, "SELECT COUNT(*) FROM runs WHERE arch_path IS NOT NULL")[0]
+    assert (n_live, n_arch) == (30, 10)
+    # the index follows: survivors' offsets point inside the new file
+    size_after = rep.stat().st_size
+    raw = rep.read_bytes()
+    for run_id, off in con.execute(
+        "SELECT run_id, header_offset FROM runs WHERE arch_path IS NULL"
+    ).fetchall():
+        assert 0 <= off < size_after
+        assert b"make qa" in raw[off : off + 400]
+    counts = gq.refresh(con)
+    assert counts["runs"] == 0
+    assert one(con, "SELECT COUNT(*) FROM runs")[0] == 40
+    con.close()
+
+
+def test_auto_rotate_never_fires_on_check(corpus, monkeypatch):
+    monkeypatch.setenv("GATE_QUERY_AUTO_ROTATE_MB", "0.000001")
+    rep = corpus / "qa_report.md"
+    _seed_runs(rep, 40)
+    con = gq.connect()
+    gq.refresh(con)
+    size = rep.stat().st_size
+    gq.cmd_refresh(con, SimpleNamespace(check=True, full=False))
+    assert rep.stat().st_size == size
+    assert not (corpus / "archives").exists()
+    con.close()
+
+
+def test_auto_rotate_disabled_by_env(corpus, monkeypatch):
+    monkeypatch.setenv("GATE_QUERY_AUTO_ROTATE_MB", "0.000001")
+    monkeypatch.setenv("GATE_QUERY_NO_AUTO_ROTATE", "1")
+    rep = corpus / "qa_report.md"
+    _seed_runs(rep, 40)
+    size = rep.stat().st_size
+    con = gq.connect()
+    out = gq.cmd_refresh(con, SimpleNamespace(check=False, full=False))
+    assert "AUTO-ROTATED" not in out
+    assert rep.stat().st_size == size
+    con.close()
+
+
+def test_auto_rotate_skipped_while_a_gate_lane_is_alive(corpus, monkeypatch):
+    """A lane mid-append would lose its tail to an in-place rewrite."""
+    import os
+
+    monkeypatch.setenv("GATE_QUERY_AUTO_ROTATE_MB", "0.000001")
+    rep = corpus / "qa_report.md"
+    _seed_runs(rep, 40)
+    size = rep.stat().st_size
+    (corpus / ".gate_active").write_text(json.dumps({"pid": os.getpid(), "lane": "qa"}))
+    con = gq.connect()
+    out = gq.cmd_refresh(con, SimpleNamespace(check=False, full=False))
+    assert "AUTO-ROTATED" not in out
+    assert "auto-rotate skipped" in out and "gate lane qa active" in out
+    assert rep.stat().st_size == size
+    assert not (corpus / "archives").exists()
+    con.close()
+
+
+def test_auto_rotate_ignores_a_dead_lanes_stale_heartbeat(corpus, monkeypatch):
+    import os
+
+    monkeypatch.setenv("GATE_QUERY_AUTO_ROTATE_MB", "0.000001")
+    rep = corpus / "qa_report.md"
+    _seed_runs(rep, 40)
+    # a pid that cannot be live: pid 2**22-1 (above any pid_max on this box)
+    dead = 2**22 - 1
+    try:
+        os.kill(dead, 0)
+    except OSError:
+        pass
+    else:
+        pytest.skip("pid {dead} is live on this box")
+    (corpus / ".gate_active").write_text(json.dumps({"pid": dead, "lane": "qa"}))
+    con = gq.connect()
+    out = gq.cmd_refresh(con, SimpleNamespace(check=False, full=False))
+    assert "AUTO-ROTATED" in out
+    con.close()

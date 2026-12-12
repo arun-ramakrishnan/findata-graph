@@ -40,6 +40,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from helpers.core.db import DEFAULT_DB_PATH, connect, utc_now  # noqa: E402
+from helpers.core.db_engine import positional_rows  # noqa: E402  # S7 unwrap
 from helpers.core.db_engine import is_duckdb_conn  # noqa: E402
 from helpers.core import duckdb_shared as ds  # noqa: E402
 from helpers.graph import derive_cli as dcli  # noqa: E402  # S6 shared CLI scaffold
@@ -240,11 +241,13 @@ def plan_close(  # noqa: C901 — vintage close planning is one pass over the ce
     if own:
         conn = connect()
     try:
-        rows = conn.execute(
-            "SELECT source, target, valid_from, properties FROM graph_edges "
-            "WHERE edge_type = ? ORDER BY target, source",
-            (EDGE_TYPE,),
-        ).fetchall()
+        rows = positional_rows(
+            conn.execute(
+                "SELECT source, target, valid_from, properties FROM graph_edges "
+                "WHERE edge_type = ? ORDER BY target, source",
+                (EDGE_TYPE,),
+            )
+        )
     finally:
         if own:
             conn.close()

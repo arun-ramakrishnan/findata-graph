@@ -3616,8 +3616,7 @@ class TestPeersBlock:
         from helpers.core.db import connect  # noqa: PLC0415
 
         scon = self._conn(tmp_path)
-        # funnel conn (not raw duckdb.connect) — _display_names reads rows
-        # by column NAME, which only the wrapper's DuckDBRow provides
+        # funnel conn (not raw duckdb.connect) — the production face
         db = tmp_path / "face.duckdb"
         dcon = connect(db)
         # ENTITIES_MINIMAL alone: the sqlite schema's AUTOINCREMENT DDL is
@@ -3898,3 +3897,135 @@ class TestBackfillLabelReversion:
         assert doc is not None, "backfill_metric_labels module docstring missing"
         assert "REVERSION WARNING" in doc
         assert "stable_prefix_replace" in doc
+
+
+class TestFrontmatterMemo:
+    """S11 (sql_read_path_followups_2026_12_12): _load_frontmatter_path memoises
+    the per-note parse by (path, mtime_ns, size), exact on the text."""
+
+    TEXT = _note_with_fm("derive_insights.py/v1", "2026-08-16T00:00:00Z", [("Ed1", "2026-08-15")])
+
+    def _path(self, tmp_path, text=TEXT):
+        p = tmp_path / "Marico.md"
+        p.write_text(text, encoding="utf-8")
+        di._reset_gate_snapshot()
+        return p
+
+    def _counted(self, monkeypatch):
+        calls = []
+        real = di._load_frontmatter
+
+        def spy(text):
+            calls.append(text)
+            return real(text)
+
+        monkeypatch.setattr(di, "_load_frontmatter", spy)
+        return calls
+
+    def test_second_lookup_is_a_hit(self, tmp_path, monkeypatch):
+        p = self._path(tmp_path)
+        calls = self._counted(monkeypatch)
+        text = p.read_text(encoding="utf-8")
+        first = di._load_frontmatter_path(p, text)
+        # a fresh, equal string object — the hit path compares content
+        second = di._load_frontmatter_path(p, str(text))
+        assert second is first
+        assert len(calls) == 1
+
+    def test_changed_text_reparses_even_on_an_untouched_stat(self, tmp_path, monkeypatch):
+        # the stat key only narrows the lookup: equal stat + different text
+        # (a write inside one mtime tick) must never serve the old parse
+        p = self._path(tmp_path)
+        calls = self._counted(monkeypatch)
+        before = os.stat(p)
+        before_text = p.read_text(encoding="utf-8")
+        di._load_frontmatter_path(p, before_text)
+        # same-length rewrite: the size half of the key holds too
+        p.write_text(
+            _note_with_fm("derive_insights.py/v2", "2026-08-16T00:00:00Z", [("Ed2", "2026-08-15")]),
+            encoding="utf-8",
+        )
+        os.utime(p, ns=(before.st_atime_ns, before.st_mtime_ns))
+        assert os.stat(p).st_size == before.st_size
+        assert os.stat(p).st_mtime_ns == before.st_mtime_ns
+        got = di._load_frontmatter_path(p, p.read_text(encoding="utf-8"))
+        assert got["generated"]["by"] == "derive_insights.py/v2"
+        assert len(calls) == 2
+
+    def test_new_stat_reparses(self, tmp_path, monkeypatch):
+        p = self._path(tmp_path)
+        calls = self._counted(monkeypatch)
+        text = p.read_text(encoding="utf-8")
+        di._load_frontmatter_path(p, text)
+        os.utime(p, ns=(1, 1))
+        di._load_frontmatter_path(p, text)
+        assert len(calls) == 2
+
+    def test_no_frontmatter_is_memoised_as_none(self, tmp_path, monkeypatch):
+        p = self._path(tmp_path, "# No frontmatter\n")
+        calls = self._counted(monkeypatch)
+        assert di._load_frontmatter_path(p, "# No frontmatter\n") is None
+        assert di._load_frontmatter_path(p, "# No frontmatter\n") is None
+        assert len(calls) == 1
+
+    def test_missing_path_falls_back_to_a_plain_parse(self, tmp_path, monkeypatch):
+        di._reset_gate_snapshot()
+        calls = self._counted(monkeypatch)
+        got = di._load_frontmatter_path(tmp_path / "gone.md", self.TEXT)
+        assert got["title"] == "Marico"
+        assert len(calls) == 1
+
+    def test_splice_never_mutates_the_memo_entry(self, tmp_path, monkeypatch):
+        vault, index = _splice_vault(tmp_path, monkeypatch)
+        p = self._path(
+            tmp_path,
+            _note_with_fm(
+                "derive_insights.py/v1",
+                "2026-08-16T00:00:00Z",
+                [("My_Edition", "2026-08-15")],
+                body="# Marico\n\n## The Chatter — My Edition\n",
+            ),
+        )
+        text = p.read_text(encoding="utf-8")
+        cached = di._load_frontmatter_path(p, text)
+        assert di._splice_sources(text, index, vault, fm=cached)[1] is True
+        # the splice assigned sources[] on its own copy
+        assert [s["id"] for s in cached["sources"]] == ["My_Edition"]
+        assert di._load_frontmatter_path(p, text) is cached
+
+    def test_reset_clears_the_memo(self, tmp_path, monkeypatch):
+        p = self._path(tmp_path)
+        calls = self._counted(monkeypatch)
+        di._load_frontmatter_path(p, p.read_text(encoding="utf-8"))
+        di._reset_gate_snapshot()
+        di._load_frontmatter_path(p, p.read_text(encoding="utf-8"))
+        assert len(calls) == 2
+
+    def test_metrics_from_db_duck_face_reads_positionally(self, tmp_path):
+        pytest.importorskip("duckdb")
+        from helpers.core.db import connect  # noqa: PLC0415
+
+        dcon = connect(tmp_path / "metrics.duckdb")
+        dcon.execute(
+            "CREATE TABLE company_metrics(id INTEGER, entity TEXT, metric_label TEXT,"
+            " value_raw TEXT, value_num DOUBLE, unit TEXT, period TEXT,"
+            " as_of_edition TEXT, source_quote TEXT)"
+        )
+        dcon.execute(
+            "INSERT INTO company_metrics VALUES (1,'MRF Ltd','Market Cap','50,000 Cr',"
+            "500000.0,'Cr',NULL,'Q3 FY25','MRF is big')"
+        )
+        got = di._metrics_from_db(dcon, ["MRF Ltd"])
+        (m,) = got["MRF Ltd"]
+        assert (m.entity, m.metric_label, m.value_raw, m.value_num) == (
+            "MRF Ltd",
+            "Market Cap",
+            "50,000 Cr",
+            500000.0,
+        )
+        assert (m.unit, m.period, m.as_of_edition, m.source_quote) == (
+            "Cr",
+            None,
+            "Q3 FY25",
+            "MRF is big",
+        )

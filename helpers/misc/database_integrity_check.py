@@ -306,6 +306,7 @@ def _registry_hygiene(cur: sqlite3.Cursor) -> dict[str, int]:
 
 
 from helpers.core import db_engine  # noqa: E402  # engine-agnostic introspection (S4)
+from helpers.core.db_engine import positional_rows  # noqa: E402  # S7 unwrap
 
 
 class DatabaseIntegrityChecker:
@@ -388,7 +389,7 @@ class DatabaseIntegrityChecker:
         columns = [description[0] for description in cursor.description]
         entities = []
 
-        for row in cursor.fetchall():
+        for row in positional_rows(cursor):
             entity = dict(zip(columns, row))
             entities.append(entity)
 
@@ -1433,9 +1434,9 @@ class DatabaseIntegrityChecker:
 
         bad_format = []
         file_mismatches = []  # WARNING
-        for name, nn, fp, etype in cur.execute(
-            "SELECT name, normalized_name, file_path, entity_type FROM entities"
-        ).fetchall():
+        for name, nn, fp, etype in positional_rows(
+            cur.execute("SELECT name, normalized_name, file_path, entity_type FROM entities")
+        ):
             nn = nn or ""
             # Editions follow the OCR filename convention, not the entity-
             # naming one (5 live stems legitimately break PascalCase — same
@@ -1487,11 +1488,13 @@ class DatabaseIntegrityChecker:
         """
         conn = self.get_connection()
         cur = conn.cursor()
-        rows = cur.execute(
-            "SELECT ticker, name FROM entities "
-            "WHERE entity_type = 'company' AND ticker IS NOT NULL AND ticker <> '' "
-            "ORDER BY ticker, name"
-        ).fetchall()
+        rows = positional_rows(
+            cur.execute(
+                "SELECT ticker, name FROM entities "
+                "WHERE entity_type = 'company' AND ticker IS NOT NULL AND ticker <> '' "
+                "ORDER BY ticker, name"
+            )
+        )
 
         groups: dict[str, list[str]] = {}
         for ticker, name in rows:
@@ -1803,9 +1806,9 @@ class DatabaseIntegrityChecker:
         are suppressed via ``_FUZZY_SUPPRESSED`` so they don't re-appear after review.
         """
         conn = self.get_connection()
-        rows = conn.execute(
-            "SELECT name, ticker FROM entities WHERE entity_type = 'company'"
-        ).fetchall()
+        rows = positional_rows(
+            conn.execute("SELECT name, ticker FROM entities WHERE entity_type = 'company'")
+        )
 
         token_cache = self._fuzzy_token_cache(rows)
         by_token_set, _postings, supersets, subset_rows = self._fuzzy_supersets(token_cache)
@@ -2682,6 +2685,58 @@ class DatabaseIntegrityChecker:
             (etype,),
         ).fetchone()[0]
 
+    def _expected_edge_counts(self, specs: dict[str, dict]) -> dict[str, int]:
+        """Batched counterpart of :meth:`_expected_edge_count` (S7,
+        sql_read_path_followups_2026_12_12): one GROUP BY covers every
+        plain edge_type and one query per DISTINCT (src,dst) kind pair
+        covers the kind-filtered ones — instead of one query per edge type
+        (11 lookups ≈ 193 ms on the live store). Counts are identical to
+        the per-type method; entities.name is keyed so the joins cannot
+        fan out. etypes with zero rows are absent from the dict — callers
+        read ``.get(etype, 0)``.
+        """
+        conn = self.get_connection()
+        plain: list[str] = []
+        pairs: dict[tuple[str, str], list[str]] = {}
+        for etype, spec in specs.items():
+            if etype == "invested_in":
+                sk, dk = "institution,company,person", "company"
+            else:
+                sk = spec.get("src_kinds") or spec.get("src_kind") or ""
+                dk = spec.get("dst_kinds") or spec.get("dst_kind") or ""
+            if not sk or not dk:
+                plain.append(etype)
+            else:
+                pairs.setdefault((sk, dk), []).append(etype)
+        out: dict[str, int] = {}
+        if plain:
+            ph = ", ".join("?" * len(plain))
+            rows = positional_rows(
+                conn.execute(
+                    f"SELECT edge_type, COUNT(*) FROM graph_edges "  # noqa: S608  `?` placeholders only
+                    f"WHERE edge_type IN ({ph}) GROUP BY edge_type",
+                    plain,
+                )
+            )
+            out.update({r[0]: r[1] for r in rows})
+        for (sk, dk), etypes in pairs.items():
+            skl = ", ".join(f"'{k.strip()}'" for k in sk.split(","))
+            dkl = ", ".join(f"'{k.strip()}'" for k in dk.split(","))
+            ph = ", ".join("?" * len(etypes))
+            rows = positional_rows(
+                conn.execute(
+                    "SELECT e.edge_type, COUNT(*) FROM graph_edges e "  # noqa: S608  kinds from the EDGE_REGISTRY spec, not user input
+                    "JOIN entities es ON es.name = e.source "
+                    "JOIN entities et ON et.name = e.target "
+                    f"WHERE e.edge_type IN ({ph}) "
+                    f"AND es.entity_type IN ({skl}) AND et.entity_type IN ({dkl}) "
+                    "GROUP BY e.edge_type",
+                    etypes,
+                )
+            )
+            out.update({r[0]: r[1] for r in rows})
+        return out
+
     def _expected_comention_count(self) -> int:
         """SQLite-side expectation for the ``e_comention`` compatibility
         projection (S5 co_mentioned_in retirement, 2026-11-07).
@@ -2768,8 +2823,11 @@ class DatabaseIntegrityChecker:
             mismatches.append({"table": "v_node", "duckdb": duck_n, "sqlite": sqlite_n})
 
         # Each EDGE_REGISTRY edge table: DuckDB e_<x> count vs SQLite
-        # graph_edges WHERE edge_type='<key>'.
+        # graph_edges WHERE edge_type='<key>'. Expectations are batched
+        # (S7, sql_read_path_followups_2026_12_12): one GROUP BY + one
+        # query per distinct kind pair, not one lookup per edge type.
         ge_present = db_engine.table_exists(self.get_connection(), "graph_edges")
+        expected_edge_counts = self._expected_edge_counts(EDGE_REGISTRY) if ge_present else {}
         for etype, spec in EDGE_REGISTRY.items():
             try:
                 dn = duck_con.execute(
@@ -2783,7 +2841,7 @@ class DatabaseIntegrityChecker:
                 else (
                     self._expected_comention_count()
                     if etype == "co_mentioned_in"
-                    else (self._expected_edge_count(etype, spec) if ge_present else 0)
+                    else expected_edge_counts.get(etype, 0)
                 )
             )
             if dn is None or dn != sn:
@@ -2828,7 +2886,7 @@ class DatabaseIntegrityChecker:
 
     def _query(self, sql: str):
         conn = self.get_connection()
-        return conn.execute(sql).fetchall()
+        return positional_rows(conn.execute(sql))
 
     @staticmethod
     def _path_exempt(
@@ -2896,9 +2954,11 @@ class DatabaseIntegrityChecker:
         else:
             _rel_homed = {
                 row[0]
-                for row in _cur_h.execute(
-                    "SELECT DISTINCT source FROM relations UNION SELECT DISTINCT target FROM relations"  # noqa: S608  # fixed projection, no interpolation
-                ).fetchall()
+                for row in positional_rows(
+                    _cur_h.execute(
+                        "SELECT DISTINCT source FROM relations UNION SELECT DISTINCT target FROM relations"  # noqa: S608  # fixed projection, no interpolation
+                    )
+                )
             }
 
         # Sector-homed companies (2026-11-13 orphan homing): a company whose
@@ -2915,10 +2975,12 @@ class DatabaseIntegrityChecker:
         else:
             _sector_homed = {
                 row[0]
-                for row in _cur_h.execute(
-                    "SELECT DISTINCT hi.entity_name FROM hyper_incidences hi "
-                    "JOIN hyper_edges he ON he.id = hi.edge_id WHERE he.edge_type='sector'"  # noqa: S608  # fixed projection, no interpolation
-                ).fetchall()
+                for row in positional_rows(
+                    _cur_h.execute(
+                        "SELECT DISTINCT hi.entity_name FROM hyper_incidences hi "
+                        "JOIN hyper_edges he ON he.id = hi.edge_id WHERE he.edge_type='sector'"  # noqa: S608  # fixed projection, no interpolation
+                    )
+                )
             }
         print("📋 Analyzing entities...")
         for i, entity in enumerate(entities, 1):

@@ -211,8 +211,25 @@ class _DuckDBConnCursor:
     def fetchall(self) -> list[DuckDBRow]:
         return self._last.fetchall() if self._last is not None else []
 
+    def fetchall_tuples(self) -> list[tuple]:
+        """Bulk positional read off the last executed statement."""
+        return self._last.fetchall_tuples() if self._last is not None else []
+
     def __iter__(self):
         return iter(self.fetchall())
+
+
+def positional_rows(res: Any) -> list[tuple]:
+    """``fetchall`` without the DuckDBRow wrap when the handle offers it.
+
+    sqlite3 cursors already return plain tuples; the DuckDB branches wrap
+    every row in DuckDBRow unless the caller opts out via
+    ``fetchall_tuples`` (S7, sql_read_path_followups_2026_12_12 — the
+    integrity leg's wide fetches pay the wrap tax on 30k+-row scans).
+    Only for consumers that index positionally or unpack.
+    """
+    getter = getattr(res, "fetchall_tuples", None)
+    return getter() if getter is not None else res.fetchall()
 
 
 class _DuckDBConn:

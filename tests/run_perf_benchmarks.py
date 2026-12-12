@@ -241,12 +241,13 @@ _LOAD_RUN_CEIL = float(os.cpu_count() or 1)  # refusal bar: load1 vs cores ("unl
 #   snapshot_check           4.6 s       6.0     O(tables) verify; grew with
 #                                                S4's per-table zst
 #                                                roundtrip (58 tables)
-#   route_graph_stats         3.3-5.5 s   7.5     end-to-end Flask boot +
+#   route_graph_stats         2.6-3.2 s   6.5     end-to-end Flask boot +
 #                                                graph build + 4 routes;
 #                                                per-route 0.5 s bars live
 #                                                inside bench_routes.py
-#   integrity_check          4.2-5.0 s   12.0    O(entities+relations)
-#                                                (2026-12-09 re-measured);
+#   integrity_check          3.3-4.9 s    9.0    O(entities+relations)
+#                                                (2026-12-12, post-S7 raw
+#                                                tuples; 2026-12-09: 4.2-5.0);
 #                                                S6 cutover 2026-11-21: the
 #                                                leg reads the canonical
 #                                                store over the quack wire —
@@ -286,7 +287,12 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     # 12.0 since 2026-12-09 (engineering_hunt S3): three quiet samples read
     # 4.15 / 4.18 / 5.03 s -- x2 of the ~4.2 s median is 8.4; 12.0 keeps
     # headroom for the quack-wire variance while still catching a 3x move.
-    ("integrity_check", ["helpers/misc/database_integrity_check.py"], 12.0),
+    # 9.0 since 2026-12-12 (sql_read_path_followups S10, after the S7 raw
+    # tuple reads): five samples read 3.71 / 3.33 / 4.88 / 3.92 / 6.41 s
+    # -- x2 of the 3.92 s median is 7.8. NOT quiet-box samples: other
+    # sessions held the load average at 3.3-3.8 on 4 cores and no gate ran
+    # (operator call), so the 6.41 s outlier is contention, not the leg.
+    ("integrity_check", ["helpers/misc/database_integrity_check.py"], 9.0),
     ("verify_notes", ["helpers/validators/verify_notes.py"], 3.0),
     # --apply (2026-09-03): guard unification made the bare run a dry-run
     # report; the leg times the write path it has always timed (and the 2.0s
@@ -491,7 +497,13 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     # The route-level budgets that catch the AVAIL-1 class live INSIDE the
     # script (best-of-3 per route against a 0.5 s bar), so this outer
     # budget only guards the harness itself.
-    ("route_graph_stats", ["tests/bench_routes.py"], 7.5),
+    # 6.5 since 2026-12-12 (sql_read_path_followups S10, after the S5/S6
+    # stat + suggestion memos): five samples read 2.88 / 2.58 / 3.22 /
+    # 3.11 / 3.05 s, load average 3.3-3.8 on 4 cores from other sessions,
+    # no gate (operator call) -- x2 of the 3.22 s max is 6.4. The arc's
+    # ~3 s target needs a quiet sample near 1.5 s; none was taken, so it
+    # stays open for the next quiet-box gate.
+    ("route_graph_stats", ["tests/bench_routes.py"], 6.5),
     # sql_capability_unlocks B2 gate: BFS shortest_path steady-state
     # (<100ms on the default request AND the unreachable-dst full
     # component traversal, asserted inside the script).

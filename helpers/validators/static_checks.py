@@ -994,6 +994,47 @@ def _check_live_list_refs(
     _scan_live_bullets(section, _archived_proposal_names(archive_dir), fatal)
 
 
+def _check_readme_section_boundary(proposals_dir: Path, advisory: list[str]) -> None:
+    """ADVISORY (S12, sql_read_path_followups_2026_12_12): the proposals
+    README's live list keeps its section boundary. The 2026-12-12 arc
+    patch dropped both the ``*(none)*`` pointer and the ``## Archived
+    proposals`` heading and parked an archived bullet at the end of the
+    live list — and nothing caught it, because the fatal checks above
+    only look at bullet markers. Two structural rules, both advisory:
+
+    * a live list with no bullets needs its ``*(none ...)*`` pointer;
+    * a live list that holds real live bullets AND an ``*(archived ...)*``
+      bullet needs the ``## Archived proposals`` heading between them.
+    """
+    readme = proposals_dir / "README.md"
+    if not readme.is_file():
+        return
+    text = readme.read_text(encoding="utf-8", errors="replace")
+    if "## Current live proposals" not in text:
+        return
+    after = text.split("## Current live proposals", 1)[1]
+    live = re.split(r"^## ", after, maxsplit=1, flags=re.MULTILINE)[0]
+    bullets = [ln for ln in live.splitlines() if ln.startswith("- ")]
+    if not bullets:
+        if "*(none" not in live:
+            advisory.append(
+                "proposals/README live list is empty and carries no `*(none)*` pointer "
+                "— add one so an emptied list does not read as an unedited one"
+            )
+        return
+    if not any(ln.startswith("- *(archived") for ln in bullets):
+        return
+    if not any(not ln.startswith("- *(") for ln in bullets):
+        return  # a lone retired entry is the accepted house convention
+    tail = re.split(r"^## ", after, maxsplit=1, flags=re.MULTILINE)
+    has_heading = len(tail) > 1 and tail[1].startswith("Archived proposals")
+    if not has_heading:
+        advisory.append(
+            "proposals/README: an *(archived ...)* bullet sits inside the live list "
+            "with live bullets — add the `## Archived proposals` heading between them"
+        )
+
+
 def check_proposal_lifecycle() -> tuple[list[str], list[str]]:
     """P0 (corpus_uniformity S3): proposal frontmatter agrees with its
     directory and itself — every live proposals/*.md (README excluded)
@@ -1029,7 +1070,10 @@ def check_proposal_lifecycle() -> tuple[list[str], list[str]]:
 
     _check_live_list_refs(proposals_dir, live, fatal, archive_dir)
 
-    return fatal, []
+    advisory: list[str] = []
+    _check_readme_section_boundary(proposals_dir, advisory)
+
+    return fatal, advisory
 
 
 def check_okf_conformance_contract() -> tuple[list[str], list[str]]:
@@ -1112,6 +1156,12 @@ def check_sqlite_helper_usage(scope: set[Path] | None = None) -> list[str]:  # n
     allowlist_prefixes = (
         "helpers/core/db.py",
         "helpers/maintenance/db_maint.py",
+        # Statement ledger (S8, sql_read_path_followups_2026_12_12): it
+        # references sqlite3.connect only to WRAP the constructor with a
+        # recording proxy — it opens no store itself (its tests open
+        # :memory:). A house connect() here would be invisible to the
+        # raw-connection hook this module exists to provide.
+        "helpers/misc/sql_ledger.py",
         # Bench probes: mode=ro URI connections for measurement SELECTs plus
         # throwaway sandbox copies — diagnostics that must never take the
         # writer path (FK enforcement irrelevant, no production writes).
@@ -2394,7 +2444,7 @@ def _sql_string_literals(tree: ast.AST) -> list[ast.Constant]:
 
 def _residue_findings_from_src(
     py: Path, src: str, rel: str, literals: list[ast.Constant] | None
-) -> list[str]:  # noqa: C901
+) -> list[str]:
     """Residue findings from an already-read source + collected literals.
 
     ``literals is None`` means the file was not parsed (prefilter miss or
@@ -2628,7 +2678,7 @@ _DIALECT_TRAP_TRIGGER_SQLISH_RE = re.compile(
 )
 
 
-def _dialect_findings_from_src(rel: str, literals: list[ast.Constant]) -> list[str]:  # noqa: C901
+def _dialect_findings_from_src(rel: str, literals: list[ast.Constant]) -> list[str]:
     """Dialect-trap findings from already-collected literals (five rules)."""
     allowlist = _DIALECT_TRAP_ALLOWLIST.get(rel, ())
     out: list[str] = []

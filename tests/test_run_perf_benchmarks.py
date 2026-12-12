@@ -1359,10 +1359,16 @@ def test_rss_floor_is_this_process_high_water_mark() -> None:
 
     (2026-12-11 probe: a 315 MiB parent reports a bare 12 MiB child as
     314.9 MiB, even after the parent frees the memory. A slim runner keeps
-    the column the legs' own.)"""
+    the column the legs' own. The fold is APPROXIMATE at the sub-MiB scale:
+    the child's ru_maxrss lags the parent's VmHWM by page-accounting noise
+    that grows with the parent's allocation history — measured 2026-12-12,
+    214.8 -> 214.7 MiB on a fresh parent and 136.87 -> 136.23 in the full
+    pytest file (the 0.5 slack flaked there; gate_fixes 2026-12-12).)"""
     from tests import run_perf_benchmarks as rpb
 
     floor = rpb._rss_floor_mib()
     assert 5.0 < floor < 1_000_000.0, floor  # /proc present: a sane MiB figure
     _out, _err, _rc, rss = rpb._spawn_and_collect([sys.executable, "-c", "pass"])
-    assert rss >= floor - 0.5, (rss, floor)  # 0.5 MiB: rounding between the two reads
+    # 2.0 MiB: the fold's page-accounting lag (see docstring; the missing-fold
+    # signal this test pins is ~120 MiB, not sub-MiB)
+    assert rss >= floor - 2.0, (rss, floor)

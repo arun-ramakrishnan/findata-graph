@@ -239,6 +239,70 @@ class TestHashGate:
         conn.close()
 
 
+class TestS2DigestOnlyWarmPath:
+    """S2 (sql_read_path_followups_2026_12_12): the warm replay must gate on
+    the SQL digest alone — no edge_rows scan, no incident/edge build. Needs
+    a real DuckDB store: on SQLite fixtures the digest falls back to the
+    Python hash, which legitimately reads the rows."""
+
+    @staticmethod
+    def _duck_store():
+        import duckdb
+
+        from helpers.core import db_engine
+
+        con = db_engine._DuckDBConn(duckdb.connect(":memory:"))
+        con.execute(
+            "CREATE TABLE graph_edges(source VARCHAR, target VARCHAR, edge_type VARCHAR, "
+            "weight DOUBLE, source_ref VARCHAR)"
+        )
+        con.execute(
+            "CREATE TABLE hyper_edges(id BIGINT, label VARCHAR, edge_type VARCHAR, weight DOUBLE)"
+        )
+        con.execute(
+            "CREATE TABLE hyper_incidences(edge_id BIGINT, entity_name VARCHAR, weight DOUBLE)"
+        )
+        con.execute(
+            "INSERT INTO graph_edges VALUES "
+            "('Alpha','Beta','competes_with',1.0,'t'), ('Beta','Gamma','invested_in',1.0,'t')"
+        )
+        con.execute("INSERT INTO hyper_edges VALUES (1,'S1','sector',1.0)")
+        con.execute("INSERT INTO hyper_incidences VALUES (1,'Alpha',1.0)")
+        return con
+
+    def test_warm_replay_fetches_digest_only(self, tmp_path: Path):
+        con = self._duck_store()
+
+        class _Recording:
+            def __init__(self, inner):
+                self._inner = inner
+                self.statements: list[str] = []
+
+            def execute(self, sql, *a, **k):
+                self.statements.append(sql)
+                return self._inner.execute(sql, *a, **k)
+
+            def __getattr__(self, name):
+                return getattr(self._inner, name)
+
+        rec = _Recording(con)
+        sidecar = tmp_path / "layout.json"
+        first = load_or_compute_positions(rec, path=sidecar)
+        assert first["recomputed"] is True
+
+        rec.statements.clear()
+        second = load_or_compute_positions(rec, path=sidecar)
+        assert second["recomputed"] is False
+        assert second["edge_set_hash"] == first["edge_set_hash"]
+        assert second["positions"] == first["positions"]
+
+        digests = [s for s in rec.statements if "WITH e AS" in s]
+        edge_scans = [s for s in rec.statements if s.lstrip().startswith("SELECT source, target")]
+        assert digests, "warm replay must still verify the live digest"
+        assert not edge_scans, "warm replay must not run the edge_rows scan (digest-only gate)"
+        con.close()
+
+
 class TestPositionsEndpoint:
     def test_get_positions_shape_and_etag(self, tmp_path: Path, monkeypatch):
         import app as A

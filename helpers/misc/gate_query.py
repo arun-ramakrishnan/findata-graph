@@ -22,6 +22,7 @@ the two prompts actually ask:
     timing      per-leg timing history vs budget
     grep        keyword over failure text
     rotate      archive run prefixes to outputs/archives/*.zst (dry-run default;
+                also fired automatically past 32 MB by an APPLY refresh — S9;
                 keep policy: last 30 runs per report, rotate past 8 MB —
                 override with --keep-runs / --max-mb)
     refresh     force (re)index (--full rebuilds; default incremental;
@@ -2975,6 +2976,7 @@ def cmd_refresh(con, args) -> str:
         counts = refresh(con)  # incremental: only the rewound files re-read
     else:
         counts = refresh(con, full=args.full)
+    rotated = auto_rotate(con)
     warning = (
         ""
         if not counts.get("zero_block_files")
@@ -2984,9 +2986,79 @@ def cmd_refresh(con, args) -> str:
         )
     )
     return (
-        heal_note + f"indexed: {counts['files']} files, {counts['runs']} new runs, "
-        f"{counts['skipped_pending']} pending tails, {counts['parse_errors']} parse errors"
-    ) + warning
+        (
+            heal_note + f"indexed: {counts['files']} files, {counts['runs']} new runs, "
+            f"{counts['skipped_pending']} pending tails, {counts['parse_errors']} parse errors"
+        )
+        + warning
+        + ("\n" + "\n".join(rotated) if rotated else "")
+    )
+
+
+# ------------------------------------------------------------ auto-rotation
+# S9 (sql_read_path_followups_2026_12_12). The manual `rotate` policy is
+# 8 MB; this ceiling only catches runaway growth — outputs/
+# database_integrity_report.md reached 73,621,471 bytes / 115 runs, and
+# every gate_query call paid ~1.2 s to parse it. Fired ONLY by an APPLY
+# refresh (make gate-fresh), never by a query or a --check.
+AUTO_ROTATE_MB = 32.0
+AUTO_KEEP_RUNS = 30
+
+
+def _auto_rotate_mb() -> float:
+    raw = os.environ.get("GATE_QUERY_AUTO_ROTATE_MB")
+    try:
+        return float(raw) if raw else AUTO_ROTATE_MB
+    except ValueError:
+        return AUTO_ROTATE_MB
+
+
+def _gate_lane_alive(root: Path) -> str | None:
+    """A live gate lane's heartbeat, or None. Rotation rewrites report
+    files in place; a lane mid-append would lose its tail. pid-liveness
+    keeps a crashed lane's stale heartbeat from blocking forever."""
+    seen: set[Path] = set()
+    for base in (root / "outputs", root.parent / "outputs"):
+        if not base.is_dir():
+            continue
+        for beat in base.rglob(".gate_active"):
+            if beat in seen:
+                continue
+            seen.add(beat)
+            try:
+                raw = json.loads(beat.read_text())
+                pid = int(raw["pid"])
+                os.kill(pid, 0)
+            except PermissionError:
+                pass  # another user's lane: alive
+            except OSError, ValueError, KeyError, TypeError:
+                continue
+            return f"gate lane {raw.get('lane', '?')} active (pid {pid})"
+    return None
+
+
+def auto_rotate(con, *, root: Path | None = None) -> list[str]:
+    """Rotate reports past the runaway ceiling through the existing rotate
+    path (`_rotation_plan` + `_apply_rotation`: archive + truncate +
+    rebase, so the incremental index follows). Returns output lines for the
+    refresh message — empty when nothing is due. Disabled by
+    GATE_QUERY_NO_AUTO_ROTATE=1; skipped while a gate lane is alive."""
+    if os.environ.get("GATE_QUERY_NO_AUTO_ROTATE"):
+        return []
+    root = root or ROOT
+    lane = _gate_lane_alive(root)
+    if lane is not None:
+        return [f"auto-rotate skipped: {lane} (run `gate_query rotate --apply` when quiet)"]
+    mb = _auto_rotate_mb()
+    policy = argparse.Namespace(keep_runs=AUTO_KEEP_RUNS, max_mb=mb, apply=True)
+    plan = _rotation_plan(con, policy)
+    if not plan:
+        return []
+    out = _apply_rotation(con, policy, plan)
+    return [
+        f"AUTO-ROTATED: report(s) past the {mb:g} MB ceiling, last "
+        f"{AUTO_KEEP_RUNS} runs kept live (`gate_query rotate` lists the archives):"
+    ] + out
 
 
 # ---------------------------------------------------------------- main

@@ -429,8 +429,8 @@ class TestGateShapes:
 
         data = load_questions(DEFAULT_QUESTIONS)
         by_id = {q["id"]: q for q in data["questions"]}
-        # version tracks the roster; bumped by every rebaseline (v7 #506 metric pins → v8 uparent pins → v9 family anchors → v10/v11 re-pins → v12 canonical names → v13 family pins → v14 rebaseline → v15 group compact pins → v16 v6 family pins → v18 v7 family pins → v19 MNC pins → v20 relabels → v21 CIE reclassification → v22 exchange normalisation → v23 expanded_edge_followon S3 (hyperedge_roles shape) → v24 rebaseline)
-        assert data["version"] == 24
+        # version tracks the roster; bumped by every rebaseline (v7 #506 metric pins → v8 uparent pins → v9 family anchors → v10/v11 re-pins → v12 canonical names → v13 family pins → v14 rebaseline → v15 group compact pins → v16 v6 family pins → v18 v7 family pins → v19 MNC pins → v20 relabels → v21 CIE reclassification → v22 exchange normalisation → v23 expanded_edge_followon S3 (hyperedge_roles shape) → v24 rebaseline → v25 new_areas sweep S12 typed promoter_coalition roles, rebaselined 2026-12-11T05:00:04+00:00)
+        assert data["version"] == 25
         for qid, family in (
             ("hyper-merger-families", "merger"),
             ("hyper-demerger-families", "demerger"),

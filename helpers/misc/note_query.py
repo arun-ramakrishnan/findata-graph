@@ -233,11 +233,16 @@ def search_notes_duckdb(  # noqa: C901  # search: topk/macro/fallback ladder
         nids = [rid for rid, _ in rows_tk]
         rows: list[tuple] = []
         if nids:
-            ph = ", ".join("?" for _ in nids)
+            # Array form (sql_read_path_followups S1): the placeholder IN list
+            # re-scans the wide projection once per element (~1.1 ms/element on
+            # content+embedding rows; 1,024 ids -> 1.1 s); the unnest form is a
+            # hash semi-join and stays ~35 ms. Parity pinned in
+            # tests/test_note_query_duckdb.py.
             fetch_rows = conn.execute(
                 "SELECT id, doc_type, file_path, title, sector, embedding, content, "
-                f"section_title, anchor FROM note_search WHERE id IN ({ph})",  # noqa: S608  # ph is a computed ?, list
-                nids,
+                "section_title, anchor FROM note_search "
+                "WHERE id IN (SELECT unnest(?::BIGINT[]))",
+                [nids],
             ).fetchall()
             by_id = {r[0]: r for r in fetch_rows}
             score_of = dict(rows_tk)

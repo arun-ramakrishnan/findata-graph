@@ -441,28 +441,36 @@ def load_or_compute_positions(
     crashed compute never leaves a half-written sidecar behind.
     """
     sidecar = Path(path) if path is not None else POSITIONS_PATH
-    digest, incident, edges = edge_set_hash(conn)
     # The sidecar is stamped with the RESOLVED lane (:414), not the ENGINE
     # constant: in the default (unset LAYOUT_RUST) lane the Rust kernel is
     # selected when importable, and comparing against ENGINE made every
     # replay look stale (S2/E1 — 2nd call recomputed=True ~9.12 s).
     positions_engine, kernel = _fa2_kernel_lane()
 
-    stale = True
+    # S2 (sql_read_path_followups_2026_12_12): the warm replay gates on the
+    # SQL digest alone — edge_set_hash's incident/edge build (a full
+    # edge_rows scan plus Python sorts, the bulk of the 0.55 s warm call)
+    # runs only on the compute branch below. The Python-fallback hash
+    # (SQLite fixtures: no sha256/chr) needs the rows anyway, so it keeps
+    # its edge_set_hash warm check.
     stored: dict[str, Any] = {}
     if sidecar.exists():
         try:
             stored = jsonio.loads(sidecar.read_text())
-            stale = (
-                stored.get("edge_set_hash") != digest
-                or stored.get("engine") != positions_engine
-                or stored.get("engine_params") != (params or ENGINE_PARAMS)
-            )
         except jsonio.JSONDecodeError, OSError:
-            stale = True
-    if not stale:
-        return {**stored, "recomputed": False}
+            stored = {}
+        if stored:
+            digest = edge_set_digest(conn)
+            if digest is None:
+                digest, _incident, _edges = edge_set_hash(conn)
+            if (
+                stored.get("edge_set_hash") == digest
+                and stored.get("engine") == positions_engine
+                and stored.get("engine_params") == (params or ENGINE_PARAMS)
+            ):
+                return {**stored, "recomputed": False}
 
+    digest, incident, edges = edge_set_hash(conn)
     positions = compute_positions_fa2(incident, edges, engine=positions_engine, **(params or {}))
     payload = {
         "edge_set_hash": digest,

@@ -1053,8 +1053,15 @@ def test_cache_consistency_schema_version_drift(integrity_db, monkeypatch):  # n
                 def fetchone(self):
                     return self._row
 
+                def fetchall(self):
+                    # sqlite3 cursors always carry fetchall (S7 batched
+                    # expectations consume it via positional_rows).
+                    return [self._row] if self._row else []
+
             if "FROM sqlite_master" in sql:
                 return _R((1,))  # table exists (graph_edges / entities)
+            if "GROUP BY" in sql and "edge_type" in sql:
+                return _R(None)  # S7 batched expectations: no rows → empty map
             return _R((0,))  # every COUNT(*) -> 0
 
     # Inject the stubbed connection so _reconcile_cache's SQLite lookups

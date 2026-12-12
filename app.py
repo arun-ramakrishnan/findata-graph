@@ -88,10 +88,39 @@ def get_db_connection():
     cutover, ``sqlite`` = explicit rollback) decides the engine, and the
     SQLite branch still calls the unchanged ``helpers.core.db.connect`` —
     same FK/WAL pragmas and ``sqlite3.Row`` factory as before.
+
+    S4 (sql_read_path_followups_2026_12_12): inside a request the
+    connection is a per-request lease — opened once, stashed on flask.g,
+    shared by every helper in that request (a neighbors request used to
+    open the store three times, F4), closed by the teardown hook
+    ``_close_request_research_connection``. Callers release it with
+    :func:`_release_research_conn`, which is a no-op in-request. Outside a
+    request (direct callers, scripts) the old shape is unchanged: every
+    call opens and the caller closes.
     """
     from helpers.core.db_engine import connect_funnel
 
+    if has_request_context():
+        con = getattr(g, "_research_con", None)
+        if con is not None:
+            return con
+        con = connect_funnel(read_only=True)
+        g._research_con = con
+        return con
     return connect_funnel(read_only=True)
+
+
+def _release_research_conn(conn) -> None:
+    """Close a research-store connection only when the caller owns it.
+
+    Inside a request the connection is the request's shared lease
+    (get_db_connection stashes it on flask.g) and the teardown hook closes
+    it exactly once — a caller-level close there would hand the next
+    helper in the same request a dead connection. Outside a request
+    nothing is shared, so the caller still owns the close.
+    """
+    if not has_request_context():
+        conn.close()
 
 
 def _research_table_exists(conn, name: str) -> bool:
@@ -202,7 +231,7 @@ def _super_sector_hierarchy() -> list[dict]:
             result.append({"name": ss, "sectors": children})
         return result
     finally:
-        conn.close()
+        _release_research_conn(conn)
 
 
 # --------------------------------------------------------------------------- #
@@ -261,6 +290,44 @@ _NEAR_DUP_CACHE_MAX = 64
 # ≠ 1,186 paths). 10,000 paths ≈ 3.3 s projected GEMM (measured scaling),
 # parity with the positions ceiling posture: refuse rather than stall.
 _NEAR_DUP_MAX_PATHS = 10_000
+
+
+# S5/S6 (sql_read_path_followups_2026_12_12): generation-keyed header memos
+# for the two generation-pure computations the F5/F6 ledger flagged — the
+# stats header (7 statements, 118.6 ms of the 170.9 ms warm wall) and the
+# link-prediction suggestions projection (0.408 s kernel + 0.369 s pair
+# fetch + one research open of the 579.1 ms warm wall). Same posture as the
+# near-dup memo above: keyed on the store's generation stamp + the request
+# params, with a short TTL as the staleness backstop (a failed generation
+# read keys on None, and the TTL bounds how long that can serve), cleared by
+# _reset_graph_connection() so a refresh invalidates, and bounded so a
+# client-controlled param sweep cannot trade CPU cost for memory.
+_HEADER_MEMO_TTL_S = 60.0
+_HEADER_MEMO_MAX = 16
+_SUGGESTION_MEMO: dict[tuple, tuple[float, list[dict]]] = {}
+_STATS_HEADER_MEMO: dict[tuple, tuple[float, dict]] = {}
+
+
+def _memo_generation(con) -> str | None:
+    """Generation stamp for the S5/S6 header memos.
+
+    One db_meta read on a connection the caller already holds — never a
+    new open. Returns None when the store carries no generation (unit
+    fixtures) or the read fails; the memo then keys on None and the TTL
+    bounds staleness.
+    """
+    try:
+        from helpers.graph.query import _current_generation_for_cache
+
+        return _current_generation_for_cache(con=con)
+    except Exception:  # noqa: BLE001  # key degradation must never break a route
+        return None
+
+
+def _clear_header_memos() -> None:
+    """Drop the S5/S6 memo payloads (invoked from _reset_graph_connection)."""
+    _SUGGESTION_MEMO.clear()
+    _STATS_HEADER_MEMO.clear()
 
 
 # perf_followon item 2 (2026-11-24): per-worker lease pool for the request
@@ -516,6 +583,10 @@ def _reset_graph_connection() -> None:
         # recomputes against the rebuilt cache (a refresh is the only way
         # the generation key changes).
         _graph_near_dup_cache = OrderedDict()
+        # S5/S6 (sql_read_path_followups_2026_12_12): the stats-header and
+        # suggestions memos go with it — a refresh must never serve a
+        # pre-refresh header.
+        _clear_header_memos()
         # CONC-1: if a refresh runs inside a request that already opened its
         # own connection, drop that too — nothing stale may survive a reset.
         if has_request_context() and getattr(g, "_graph_con", None) is not None:
@@ -618,7 +689,7 @@ def _resolve_entity_with_type_or_404(name: str) -> tuple[str, str]:
             (name,),
         ).fetchone()
     finally:
-        conn.close()
+        _release_research_conn(conn)
     if row is None:
         abort(404, description=f"Entity not found: {name}")
     return row["name"], row["entity_type"]
@@ -775,7 +846,7 @@ def api_entities():
     cursor.execute(f"SELECT COUNT(*) FROM entities WHERE {where_clause}", params)  # noqa: S608  # parameterized; interpolated parts are `?`-clauses / schema-constant identifiers
     total_count = cursor.fetchone()[0]
 
-    conn.close()
+    _release_research_conn(conn)
 
     return jsonify(
         {
@@ -835,7 +906,7 @@ def api_resolve():
                     "matched": f"entity_identifiers.{row[1]}",
                 }
     finally:
-        conn.close()
+        _release_research_conn(conn)
 
     if entity is None:
         return jsonify({"identifier": identifier, "entity": None}), 404
@@ -1383,7 +1454,7 @@ def _search_legacy_fts5(
             }
         )
     finally:
-        conn.close()
+        _release_research_conn(conn)
 
 
 @app.route("/api/search")
@@ -1965,7 +2036,7 @@ def api_entity_detail(entity_path):
 
     row = cursor.fetchone()
     if not row:
-        conn.close()
+        _release_research_conn(conn)
         return jsonify({"error": "Entity not found"}), 404
 
     # Tags now live in the normalized entity_tags table.
@@ -1990,7 +2061,7 @@ def api_entity_detail(entity_path):
         "file_path": row[3],
     }
 
-    conn.close()
+    _release_research_conn(conn)
 
     # Read markdown content
     try:
@@ -2106,7 +2177,7 @@ def api_sectors():
                     )
             _SECTOR_ENTITY_CACHE = (sig, sector_entities)
 
-    conn.close()
+    _release_research_conn(conn)
 
     # Bundle M4: super-sector hierarchy. Returns the 9 super-sector groupings
     # with their child sectors, sourced from the belongs_to edges. Additive —
@@ -2160,7 +2231,7 @@ def api_stats():
     """)
     market_cap_counts = dict(cursor.fetchall())
 
-    conn.close()
+    _release_research_conn(conn)
 
     return jsonify(
         {
@@ -2202,6 +2273,27 @@ def _close_request_graph_connection(exc):  # noqa: ARG001  # Flask passes the ex
         _pool_close_quietly(con)
         return
     _pool_return(con)
+
+
+@app.teardown_request
+def _close_request_research_connection(exc):  # noqa: ARG001  # Flask passes the exception
+    """Close the request's shared research connection (S4,
+    sql_read_path_followups_2026_12_12).
+
+    get_db_connection leases one read-only connection per request on
+    flask.g; every helper in that request reuses it instead of reopening
+    the store. Closed here exactly once, on the error path too — a
+    connection this request broke is never re-served, and nothing is held
+    between requests (the same release-the-read-lock rule the graph pool's
+    teardown enforces).
+    """
+    con = g.pop("_research_con", None)
+    if con is None:
+        return
+    try:
+        con.close()
+    except Exception as e:  # noqa: BLE001  # teardown must never raise
+        app.logger.warning("research connection close failed: %s", e)
 
 
 @app.after_request
@@ -2276,7 +2368,7 @@ def _entity_file_path(name: str) -> str | None:
             (name,),
         ).fetchone()
     finally:
-        conn.close()
+        _release_research_conn(conn)
     return row["file_path"] if row else None
 
 
@@ -2489,7 +2581,7 @@ def _sub_sector_neighbors_bundle(sub_sector: str):
             (sub_sector,),
         ).fetchone()
         parent_name = parent[0] if parent else None
-        conn.close()
+        _release_research_conn(conn)
     except Exception as e:
         app.logger.exception("graph sub-sector-parent failed for %r", sub_sector)
         return jsonify({"error": f"graph query failed: {e}"}), 500
@@ -2536,7 +2628,7 @@ def api_events(name: str):
             params,
         ).fetchall()
     finally:
-        conn.close()
+        _release_research_conn(conn)
 
     events = [
         {
@@ -2946,33 +3038,45 @@ def api_graph_suggestions():
         "on",
     )
     try:
-        from helpers.graph.suggest_relations import suggest_relations
-
-        results = suggest_relations(
-            get_graph_connection(),
-            method=method,
-            top=top,
-            min_score=min_score,
-            companies_only=companies_only,
+        con = get_graph_connection()
+        # S5 (sql_read_path_followups_2026_12_12): the projection is a pure
+        # function of the graph cache + these four params, but recomputing
+        # it costs ~0.58 s (kernel 0.408 s, pair fetch 0.369 s, one research
+        # open) — memoize keyed on the cache generation + params, short TTL
+        # backstop, cleared by _reset_graph_connection on refresh.
+        memo_key = (
+            "suggestions",
+            _memo_generation(con),
+            method,
+            top,
+            round(min_score, 6),
+            companies_only,
         )
+        now = time.monotonic()
+        hit = _SUGGESTION_MEMO.get(memo_key)
+        if hit is not None and now < hit[0]:
+            suggestions = hit[1]
+        else:
+            from helpers.graph.suggest_relations import suggest_relations
+
+            if len(_SUGGESTION_MEMO) >= _HEADER_MEMO_MAX:
+                _SUGGESTION_MEMO.clear()
+            results = suggest_relations(
+                con,
+                method=method,
+                top=top,
+                min_score=min_score,
+                companies_only=companies_only,
+            )
+            suggestions = [
+                {"source": s.source, "target": s.target, "score": s.score, "edition": s.edition}
+                for s in results
+            ]
+            _SUGGESTION_MEMO[memo_key] = (time.monotonic() + _HEADER_MEMO_TTL_S, suggestions)
     except Exception as e:
         app.logger.exception("graph suggestions failed")
         return jsonify({"error": f"graph query failed: {e}"}), 500
-    return jsonify(
-        {
-            "method": method,
-            "top": top,
-            "suggestions": [
-                {
-                    "source": s.source,
-                    "target": s.target,
-                    "score": s.score,
-                    "edition": s.edition,
-                }
-                for s in results
-            ],
-        }
-    )
+    return jsonify({"method": method, "top": top, "suggestions": suggestions})
 
 
 @app.route("/api/analytics/<name>")
@@ -3053,7 +3157,7 @@ def api_graph_sector(name: str):
             ).fetchone()
         )
     finally:
-        conn.close()
+        _release_research_conn(conn)
     if sector_row is None and company_row is None:
         abort(404, description=f"Entity not found: {name}")
     try:
@@ -3097,115 +3201,165 @@ _STATS_STRUCTURE_KEYS = (
 )
 
 
+def _compute_stats_header(conn):
+    """(S6, sql_read_path_followups_2026_12_12) The seven-statement header:
+    entity/edge/sector counts, the graph-health CTE and the staleness bits —
+    a pure function of the research store. Returns plain dict/tuple
+    payloads (no sqlite Row objects) so a cached entry stays safe to
+    reuse.
+    """
+    entity_counts = dict(
+        conn.execute("SELECT entity_type, COUNT(*) FROM entities GROUP BY entity_type").fetchall()
+    )
+    # part_of/has_company retirement (2026-10-19): count the PROJECTED set,
+    # not the raw store, so the header total matches what the canvas and
+    # every other dyadic reader sees.
+    edge_rows = conn.execute(
+        f"SELECT edge_type, COUNT(*) FROM ({_sqlite_edge_union_sql(conn)}) "  # noqa: S608
+        "GROUP BY edge_type ORDER BY COUNT(*) DESC"
+    ).fetchall()
+    edges_by_type = {row["edge_type"]: row[1] for row in edge_rows}
+    total_edges = sum(edges_by_type.values())
+    # Sector-size distribution across company-bearing sectors.
+    sector_sizes = conn.execute(
+        "SELECT sector_classification, COUNT(*) AS n FROM entities "
+        "WHERE entity_type = 'company' AND sector_classification IS NOT NULL "
+        "GROUP BY sector_classification ORDER BY n DESC"
+    ).fetchall()
+    sizes = [row["n"] for row in sector_sizes]
+    # C6: single "graph health" CTE — one WITH block, one round-trip.
+    # Named CTEs share table scans (companies, edges, tags) and add a
+    # conflicting_market_cap counter that didn't exist before (companies
+    # with >1 distinct market_cap tag — the latent A1/A2 trigger).
+    #
+    # part_of/has_company retirement (2026-10-19): membership is canonical
+    # in the sector hyperedges. _hyper_present() keeps a pre-retirement
+    # restore (or a minimal fixture) on the old dyad predicate instead of
+    # erroring on a missing table.
+    membership_probe = (
+        "SELECT 1 FROM hyper_incidences hi "
+        "JOIN hyper_edges he ON he.id = hi.edge_id "
+        "WHERE he.edge_type = 'sector' AND hi.entity_name = entities.name"
+        if _hyper_present(conn)
+        else "SELECT 1 FROM graph_edges ge WHERE ge.edge_type = 'part_of' "
+        "AND ge.source = entities.name"
+    )
+    row = conn.execute(
+        f"""
+        WITH
+        mc_conflicts AS (
+            SELECT COUNT(*) AS n FROM (
+                SELECT entity_name
+                FROM entity_tags
+                WHERE tag LIKE 'market_cap/%'
+                GROUP BY entity_name
+                HAVING COUNT(DISTINCT tag) > 1
+            )
+        ),
+        edge_issues AS (
+            SELECT
+                SUM(CASE WHEN source = target THEN 1 ELSE 0 END) AS self_loops,
+                SUM(CASE WHEN NOT EXISTS (
+                            SELECT 1 FROM entities e WHERE e.name = graph_edges.source)
+                        OR NOT EXISTS (
+                            SELECT 1 FROM entities e WHERE e.name = graph_edges.target)
+                        THEN 1 ELSE 0 END) AS orphan_edges
+            FROM graph_edges
+        ),
+        company_issues AS (
+            SELECT
+                SUM(CASE WHEN (ticker IS NULL OR ticker = '') THEN 1 ELSE 0 END) AS no_ticker,
+                SUM(CASE WHEN NOT EXISTS (
+                            {membership_probe})
+                        THEN 1 ELSE 0 END) AS orphan_companies
+            FROM entities
+            WHERE entity_type = 'company'
+              -- Orphan counting is scoped to NOTE-BACKED companies: a
+              -- company with a note must have a part_of home (that is
+              -- the hygiene signal). Fileless companies are by-design
+              -- intake classes exempted wholesale — D19 listings
+              -- (2026-09-16, pathless + ticker'd) and the ~25K VIGIL
+              -- counter-party companies (related_party_groups_vigil,
+              -- 2026-09-22, homed by same_group/subsidiary_of/jv/
+              -- supplier relations instead of notes); mirrors the
+              -- integrity checker's scope exactly.
+              AND file_path IS NOT NULL
+        )
+        SELECT
+            ci.orphan_companies,
+            ci.no_ticker,
+            ei.self_loops,
+            ei.orphan_edges,
+            mc.n AS conflicting_market_cap,
+            (SELECT MAX(last_updated) FROM entities) AS most_recent_entity,
+            (SELECT MAX(computed_at) FROM graph_analytics) AS most_recent_analytics
+        FROM company_issues ci, edge_issues ei, mc_conflicts mc
+        """  # noqa: S608  # constant CTE; membership_probe is a fixed literal pair
+    ).fetchone()
+    orphan_companies = row["orphan_companies"]
+    no_ticker = row["no_ticker"]
+    self_loops = row["self_loops"]
+    orphan_edges = row["orphan_edges"]
+    conflicting_market_cap = row["conflicting_market_cap"]
+    most_recent_entity = row["most_recent_entity"]
+    most_recent_analytics = row["most_recent_analytics"]
+    sector_sizes = [(row["sector_classification"], row["n"]) for row in sector_sizes]
+    sizes = [n for _sector, n in sector_sizes]
+    stale = bool(
+        most_recent_entity and most_recent_analytics and most_recent_entity > most_recent_analytics
+    )
+    return {
+        "entity_counts": entity_counts,
+        "edges_by_type": edges_by_type,
+        "total_edges": total_edges,
+        "sector_sizes": sector_sizes,
+        "sizes": sizes,
+        "hygiene": {
+            "orphan_companies": orphan_companies,
+            "no_ticker": no_ticker,
+            "self_loops": self_loops,
+            "orphan_edges": orphan_edges,
+            "conflicting_market_cap": conflicting_market_cap,
+        },
+        "stale": stale,
+        "most_recent_entity": most_recent_entity,
+        "most_recent_analytics": most_recent_analytics,
+    }
+
+
 @app.route("/api/graph/stats")
 def api_graph_stats():
     """Graph-wide stats mirroring helpers/graph/stats.py.
 
-    All-SQLite (no DuckDB needed). Used by the Graph tab's header summary."""
+    All-SQLite (no DuckDB needed). Used by the Graph tab's header summary.
+    S6 (sql_read_path_followups_2026_12_12): the generation-pure header is
+    memoized (see _STATS_HEADER_MEMO); the structure block below stays
+    uncached — it degrades through stamp -> kernel and is cheap when the
+    stamp answers.
+    """
     conn = get_db_connection()
     try:
-        entity_counts = dict(
-            conn.execute(
-                "SELECT entity_type, COUNT(*) FROM entities GROUP BY entity_type"
-            ).fetchall()
-        )
-        # part_of/has_company retirement (2026-10-19): count the PROJECTED set,
-        # not the raw store, so the header total matches what the canvas and
-        # every other dyadic reader sees.
-        edge_rows = conn.execute(
-            f"SELECT edge_type, COUNT(*) FROM ({_sqlite_edge_union_sql(conn)}) "  # noqa: S608
-            "GROUP BY edge_type ORDER BY COUNT(*) DESC"
-        ).fetchall()
-        edges_by_type = {row["edge_type"]: row[1] for row in edge_rows}
-        total_edges = sum(edges_by_type.values())
-        # Sector-size distribution across company-bearing sectors.
-        sector_sizes = conn.execute(
-            "SELECT sector_classification, COUNT(*) AS n FROM entities "
-            "WHERE entity_type = 'company' AND sector_classification IS NOT NULL "
-            "GROUP BY sector_classification ORDER BY n DESC"
-        ).fetchall()
-        sizes = [row["n"] for row in sector_sizes]
-        # C6: single "graph health" CTE — one WITH block, one round-trip.
-        # Named CTEs share table scans (companies, edges, tags) and add a
-        # conflicting_market_cap counter that didn't exist before (companies
-        # with >1 distinct market_cap tag — the latent A1/A2 trigger).
-        #
-        # part_of/has_company retirement (2026-10-19): membership is canonical
-        # in the sector hyperedges. _hyper_present() keeps a pre-retirement
-        # restore (or a minimal fixture) on the old dyad predicate instead of
-        # erroring on a missing table.
-        membership_probe = (
-            "SELECT 1 FROM hyper_incidences hi "
-            "JOIN hyper_edges he ON he.id = hi.edge_id "
-            "WHERE he.edge_type = 'sector' AND hi.entity_name = entities.name"
-            if _hyper_present(conn)
-            else "SELECT 1 FROM graph_edges ge WHERE ge.edge_type = 'part_of' "
-            "AND ge.source = entities.name"
-        )
-        row = conn.execute(
-            f"""
-            WITH
-            mc_conflicts AS (
-                SELECT COUNT(*) AS n FROM (
-                    SELECT entity_name
-                    FROM entity_tags
-                    WHERE tag LIKE 'market_cap/%'
-                    GROUP BY entity_name
-                    HAVING COUNT(DISTINCT tag) > 1
-                )
-            ),
-            edge_issues AS (
-                SELECT
-                    SUM(CASE WHEN source = target THEN 1 ELSE 0 END) AS self_loops,
-                    SUM(CASE WHEN NOT EXISTS (
-                                SELECT 1 FROM entities e WHERE e.name = graph_edges.source)
-                            OR NOT EXISTS (
-                                SELECT 1 FROM entities e WHERE e.name = graph_edges.target)
-                            THEN 1 ELSE 0 END) AS orphan_edges
-                FROM graph_edges
-            ),
-            company_issues AS (
-                SELECT
-                    SUM(CASE WHEN (ticker IS NULL OR ticker = '') THEN 1 ELSE 0 END) AS no_ticker,
-                    SUM(CASE WHEN NOT EXISTS (
-                                {membership_probe})
-                            THEN 1 ELSE 0 END) AS orphan_companies
-                FROM entities
-                WHERE entity_type = 'company'
-                  -- Orphan counting is scoped to NOTE-BACKED companies: a
-                  -- company with a note must have a part_of home (that is
-                  -- the hygiene signal). Fileless companies are by-design
-                  -- intake classes exempted wholesale — D19 listings
-                  -- (2026-09-16, pathless + ticker'd) and the ~25K VIGIL
-                  -- counter-party companies (related_party_groups_vigil,
-                  -- 2026-09-22, homed by same_group/subsidiary_of/jv/
-                  -- supplier relations instead of notes); mirrors the
-                  -- integrity checker's scope exactly.
-                  AND file_path IS NOT NULL
-            )
-            SELECT
-                ci.orphan_companies,
-                ci.no_ticker,
-                ei.self_loops,
-                ei.orphan_edges,
-                mc.n AS conflicting_market_cap,
-                (SELECT MAX(last_updated) FROM entities) AS most_recent_entity,
-                (SELECT MAX(computed_at) FROM graph_analytics) AS most_recent_analytics
-            FROM company_issues ci, edge_issues ei, mc_conflicts mc
-            """  # noqa: S608  # constant CTE; membership_probe is a fixed literal pair
-        ).fetchone()
-        orphan_companies = row["orphan_companies"]
-        no_ticker = row["no_ticker"]
-        self_loops = row["self_loops"]
-        orphan_edges = row["orphan_edges"]
-        conflicting_market_cap = row["conflicting_market_cap"]
-        most_recent_entity = row["most_recent_entity"]
-        most_recent_analytics = row["most_recent_analytics"]
+        memo_key = ("stats_header", _memo_generation(conn))
+        now = time.monotonic()
+        hit = _STATS_HEADER_MEMO.get(memo_key)
+        if hit is not None and now < hit[0]:
+            header = hit[1]
+        else:
+            if len(_STATS_HEADER_MEMO) >= _HEADER_MEMO_MAX:
+                _STATS_HEADER_MEMO.clear()
+            header = _compute_stats_header(conn)
+            _STATS_HEADER_MEMO[memo_key] = (time.monotonic() + _HEADER_MEMO_TTL_S, header)
     finally:
-        conn.close()
-    stale = bool(
-        most_recent_entity and most_recent_analytics and most_recent_entity > most_recent_analytics
-    )
+        _release_research_conn(conn)
+    entity_counts = header["entity_counts"]
+    edges_by_type = header["edges_by_type"]
+    total_edges = header["total_edges"]
+    sector_sizes = header["sector_sizes"]
+    sizes = header["sizes"]
+    hygiene = header["hygiene"]
+    stale = header["stale"]
+    most_recent_entity = header["most_recent_entity"]
+    most_recent_analytics = header["most_recent_analytics"]
 
     # Phase 2 (doc/improvements/archive/graph/graph_algos.txt): whole-graph
     # structural metrics via Onager on the app's cached graph connection.
@@ -3254,23 +3408,14 @@ def api_graph_stats():
             },
             "sectors": {
                 "count": len(sector_sizes),
-                "top": [
-                    {"sector": row["sector_classification"], "n": row["n"]}
-                    for row in sector_sizes[:10]
-                ],
+                "top": [{"sector": s, "n": n} for s, n in sector_sizes[:10]],
                 "size_distribution": {
                     "min": min(sizes) if sizes else 0,
                     "max": max(sizes) if sizes else 0,
                     "mean": round(sum(sizes) / len(sizes), 1) if sizes else 0,
                 },
             },
-            "hygiene": {
-                "orphan_companies": orphan_companies,
-                "no_ticker": no_ticker,
-                "self_loops": self_loops,
-                "orphan_edges": orphan_edges,
-                "conflicting_market_cap": conflicting_market_cap,
-            },
+            "hygiene": hygiene,
             "staleness": {
                 "stale": stale,
                 "most_recent_entity_update": most_recent_entity,
@@ -3545,7 +3690,7 @@ def api_graph_hyper_structure():
             }
         )
     finally:
-        conn.close()
+        _release_research_conn(conn)
 
 
 @app.route("/api/graph/hyper/edge/<edge_type>/<path:label>")
@@ -3591,7 +3736,7 @@ def api_graph_hyper_edge(edge_type: str, label: str):
             )
         return jsonify({"edge_type": edge_type, "label": label, "members": members})
     finally:
-        conn.close()
+        _release_research_conn(conn)
 
 
 def _hyper_neighbors_set_view(conn, canonical: str, min_k: int) -> dict:
@@ -3675,7 +3820,7 @@ def api_graph_hyper_neighbors(name: str):
         ]
         return jsonify({"entity": canonical, "hyperedges": edges, "co_members": co})
     finally:
-        conn.close()
+        _release_research_conn(conn)
 
 
 def _core_periphery_of(conn, name: str) -> float | None:
@@ -3734,7 +3879,7 @@ def _hyper_features(company: str, names: list[str], *, min_k: int = 1) -> dict:
     except Exception as e:  # noqa: BLE001  # annotation fields degrade; never 500 the host route
         app.logger.exception("hyper features unavailable for %r: %s", company, e)
     finally:
-        conn.close()
+        _release_research_conn(conn)
     return features
 
 
@@ -3801,7 +3946,7 @@ def api_graph_cloud():
             )
         )
     finally:
-        conn.close()
+        _release_research_conn(conn)
 
     entity_types = {row[0]: row[1] for row in entity_rows}
 
@@ -3836,14 +3981,24 @@ def api_graph_cloud():
         for row in count_rows
     ]
 
-    return jsonify(
-        {
-            "nodes": nodes,
-            "edges": edges,
-            "relationship_types": relationship_types,
-            "total_nodes": len(nodes),
-            "total_edges": len(edges),
-        }
+    payload = {
+        "nodes": nodes,
+        "edges": edges,
+        "relationship_types": relationship_types,
+        "total_nodes": len(nodes),
+        "total_edges": len(edges),
+    }
+    # S3 (sql_read_path_followups_2026_12_12): the 14 MiB body serializes
+    # orjson-side with sorted keys (145.5 -> 19.1 ms measured; same parsed
+    # body, same key order as jsonify's sort_keys default, same
+    # application/json content type). The only orjson dumps site in the
+    # app — every other dumps stays stdlib per db_scaling_tuning §6.3.
+    # make_response over app.response_class: ty binds the latter to the
+    # werkzeug sansio base whose __init__ has no `response` slot (the
+    # bytes body lands on `status` — gate_fixes 2026-12-12).
+    return make_response(
+        jsonio.dumps_bytes(payload, sort_keys=True),
+        {"Content-Type": "application/json"},
     )
 
 
@@ -3881,7 +4036,7 @@ def api_graph_positions():
         app.logger.exception("graph positions failed")
         return jsonify({"error": f"graph positions failed: {e}", "positions": None}), 500
     finally:
-        conn.close()
+        _release_research_conn(conn)
     return jsonify(payload)
 
 
@@ -4179,7 +4334,7 @@ def api_graph_metrics(metric: str):  # noqa: C901
                 payload["modularity"] = modularity
             return jsonify(payload)
     finally:
-        conn.close()
+        _release_research_conn(conn)
 
 
 @app.route("/api/graph/co-mentions")
@@ -4204,7 +4359,7 @@ def api_graph_co_mentions():
     try:
         return jsonify({"ranked": co_mention_top(top, conn=conn)})
     finally:
-        conn.close()
+        _release_research_conn(conn)
 
 
 @app.route("/api/graph/bridges")
@@ -4220,7 +4375,7 @@ def api_graph_bridges():
     try:
         return jsonify({"bridges": cross_sector_bridges(conn=conn)})
     finally:
-        conn.close()
+        _release_research_conn(conn)
 
 
 @app.route("/api/graph/edges-by-year")
@@ -4235,7 +4390,7 @@ def api_graph_edges_by_year():
     try:
         return jsonify({"timeline": edges_by_year(conn=conn)})
     finally:
-        conn.close()
+        _release_research_conn(conn)
 
 
 @app.route("/api/graph/personalized-pagerank")
@@ -4290,7 +4445,7 @@ def api_graph_personalized_pagerank():
         except ValueError as e:
             return jsonify({"error": str(e)}), 400
     finally:
-        conn.close()
+        _release_research_conn(conn)
     ranked = sorted(result.items(), key=lambda kv: (-kv[1], kv[0]))[:top]
     return jsonify(
         {
@@ -4369,7 +4524,7 @@ def api_graph_refresh():
         try:
             payload = load_or_compute_positions(_conn)
         finally:
-            _conn.close()
+            _release_research_conn(_conn)
         layout_note = (
             f"; layout positions {'recomputed' if payload.get('recomputed') else 'reused'}"
         )

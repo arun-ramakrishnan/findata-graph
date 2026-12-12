@@ -417,3 +417,120 @@ class TestLegacyRollback:
         res = nq.search(db_path, "shrimp", limit=3)
         assert res["results"]
         assert res["mode"] in ("hybrid", "bm25")
+
+
+class TestS1ArrayFetchParity:
+    """S1 (sql_read_path_followups_2026_12_12): the topk id fetch switched
+    from a placeholder IN list to the array form
+    ``WHERE id IN (SELECT unnest(?::BIGINT[]))`` — the placeholder form
+    re-scans the wide projection once per element (~1.1 ms/element on
+    content+embedding rows) while the array form is a hash semi-join.
+
+    Pins, per the proposal's acceptance item 1:
+    - contract parity against the legacy placeholder form for three
+      queries, hybrid on AND off (source-level A/B — a connection proxy
+      degrades the hybrid cosine leg silently, so the legacy form is
+      restored by source recompilation, never by wrapping the connection);
+    - the statement shape (one array-form fetch, one list parameter, no
+      comma-placeholder IN).
+    """
+
+    _QUERIES = ("shrimp", "fish feed", "cattle shrimp")
+
+    @staticmethod
+    def _placeholder_variant():
+        """Recompile search_notes_duckdb with ONLY the fetch statement
+        restored to the legacy placeholder form."""
+        import inspect
+
+        new_block = (
+            '"section_title, anchor FROM note_search "\n'
+            '                "WHERE id IN (SELECT unnest(?::BIGINT[]))",\n'
+            "                [nids],"
+        )
+        old_block = (
+            '"section_title, anchor FROM note_search "\n'
+            '                f"WHERE id IN ({ph})",\n'
+            "                nids,"
+        )
+        src = inspect.getsource(nq.search_notes_duckdb)
+        assert new_block in src, "array-form fetch snippet not found — the pin is stale"
+        src = src.replace(new_block, old_block)
+        src = src.replace(
+            "            fetch_rows = conn.execute(",
+            '            ph = ", ".join("?" for _ in nids)\n'
+            "            fetch_rows = conn.execute(",
+            1,
+        )
+        ns = dict(vars(nq))
+        exec(compile(src, "<s1-placeholder-variant>", "exec"), ns)
+        return ns["search_notes_duckdb"]
+
+    def test_contract_parity_hybrid_off(self, sidecar):
+        variant = self._placeholder_variant()
+        conn = _open(sidecar)
+        try:
+            for q in self._QUERIES:
+                rows_new, total_new = nq.search_notes_duckdb(conn, q, limit=10, offset=0)
+                rows_old, total_old = variant(conn, q, limit=10, offset=0)
+                assert total_new == total_old
+                assert rows_new == rows_old
+        finally:
+            conn.close()
+
+    def test_contract_parity_hybrid_on(self, sidecar, fake_local):
+        """The hybrid fusion consumes the same candidate rows on both
+        forms — identical similarity/rank output."""
+        import app as A
+
+        variant = self._placeholder_variant()
+        conn = _open(sidecar)
+        try:
+            for q in self._QUERIES:
+                rows_new, _ = nq.search_notes_duckdb(conn, q, limit=10, offset=0)
+                rows_old, _ = variant(conn, q, limit=10, offset=0)
+                hybrid_new = A._hybrid_search_results(conn, rows_new, q, limit=10, offset=0)
+                hybrid_old = A._hybrid_search_results(conn, rows_old, q, limit=10, offset=0)
+                assert hybrid_new == hybrid_old
+        finally:
+            conn.close()
+
+    def test_fetch_statement_shape(self, sidecar):
+        """The id fetch is one array-form statement bound to a single list
+        parameter — never a comma-placeholder IN."""
+
+        class _Recording:
+            def __init__(self, conn):
+                self._conn = conn
+                self.statements: list[str] = []
+                self.params: list = []
+
+            def execute(self, sql, params=None):
+                self.statements.append(sql)
+                self.params.append(params)
+                if params is None:
+                    return self._conn.execute(sql)
+                return self._conn.execute(sql, params)
+
+            def __getattr__(self, name):
+                return getattr(self._conn, name)
+
+        conn = _open(sidecar)
+        rec = _Recording(conn)
+        try:
+            rows, total = nq.search_notes_duckdb(rec, "shrimp", limit=10, offset=0)
+            assert rows and total >= 1
+            fetches = [
+                (s, p)
+                for s, p in zip(rec.statements, rec.params)
+                if "FROM note_search" in s and "WHERE id IN" in s
+            ]
+            assert len(fetches) == 1
+            sql, params = fetches[0]
+            assert "WHERE id IN (SELECT unnest(?::BIGINT[]))" in sql
+            assert "IN (?" not in sql
+            assert isinstance(params, list) and len(params) == 1
+            ids = params[0]
+            assert isinstance(ids, list) and ids and all(isinstance(i, int) for i in ids)
+        finally:
+            conn.close()

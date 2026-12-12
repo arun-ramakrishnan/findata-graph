@@ -120,7 +120,7 @@ except ImportError:  # pragma: no cover
 
 from helpers.core import jsonio  # noqa: E402  (orjson parse cutover; dumps stay stdlib per db_scaling_tuning §6.3 criteria)
 from helpers.core.db import connect  # noqa: E402
-from helpers.core.db_engine import is_duckdb_conn  # noqa: E402
+from helpers.core.db_engine import is_duckdb_conn, positional_rows  # noqa: E402
 from helpers.core.stable_write import (  # noqa: E402
     ReplaceResult,
     stable_prefix_diff,
@@ -204,6 +204,36 @@ def _load_frontmatter(text: str) -> dict | None:
     except yaml.YAMLError:
         return None
     return fm if isinstance(fm, dict) else None
+
+
+_FM_MEMO: dict[tuple[str, int, int], tuple[str, dict | None]] = {}
+
+
+def _load_frontmatter_path(path: Path, text: str) -> dict | None:
+    """``_load_frontmatter`` memoised per ``(path, mtime_ns, size)`` (S11,
+    sql_read_path_followups_2026_12_12).
+
+    The three render passes (chatter, key figures, peers) each parse the
+    same note's frontmatter — 2 parses per note at the current corpus,
+    ≈0.5 ms each. A hit ALSO requires the cached text to equal ``text``:
+    the stat key only narrows the lookup, so a write landing inside one
+    mtime tick can never serve a pre-write parse.
+
+    The returned dict is SHARED (like the ``_gate_fm`` snapshot it feeds):
+    ``_splice_sources`` copies before it assigns ``sources``; callers that
+    mutate must do the same.
+    """
+    try:
+        st = os.stat(path)
+    except OSError:
+        return _load_frontmatter(text)
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    hit = _FM_MEMO.get(key)
+    if hit is not None and hit[0] == text:
+        return hit[1]
+    fm = _load_frontmatter(text)
+    _FM_MEMO[key] = (text, fm)
+    return fm
 
 
 def _stale_only_skip(
@@ -292,6 +322,9 @@ def _reset_gate_snapshot() -> None:
     otherwise the second run gates on the first run's pre-write state.
     """
     _GATE_FM_SNAPSHOT.clear()
+    # S11: the frontmatter memo is per-run for the same reason — a second
+    # run in this process must parse the text as it is now.
+    _FM_MEMO.clear()
 
 
 def _scanned_stems(editions, index: dict, memo: dict[str, str | None]) -> frozenset[str]:
@@ -341,6 +374,7 @@ def _splice_sources(
         fm = _load_frontmatter(text)
     if not isinstance(fm, dict):
         return (text, False)
+    fm = dict(fm)  # S11: the parse may be a shared memo entry — never assign into it
     merged = merged_sources(fm, text, index, vault, memo)
     have = {e.get("id") for e in merged if isinstance(e, dict)}
     for stem in sorted(extra_stems - have):
@@ -2523,23 +2557,25 @@ def _paths_by_entity(conn, entities: list[str]) -> dict[str, str]:
     if not entities:
         return {}
     placeholders = ",".join("?" for _ in entities)
-    rows = conn.execute(
-        f"SELECT name, file_path FROM entities WHERE name IN ({placeholders}) "  # noqa: S608  # parameterized; interpolated parts are `?`-clauses / schema-constant identifiers
-        f"AND file_path IS NOT NULL",
-        tuple(entities),
-    ).fetchall()
+    rows = positional_rows(
+        conn.execute(
+            f"SELECT name, file_path FROM entities WHERE name IN ({placeholders}) "  # noqa: S608  # parameterized; interpolated parts are `?`-clauses / schema-constant identifiers
+            f"AND file_path IS NOT NULL",
+            tuple(entities),
+        )
+    )
     vault = (PROJECT_ROOT / "findata").resolve()
     paths: dict[str, str] = {}
     for r in rows:
-        rel: str = r["file_path"]
+        name, rel = r[0], r[1]
         if not (PROJECT_ROOT / rel).resolve().is_relative_to(vault):
             print(
-                f"WARNING: skipping {r['name']!r}: entities.file_path "
+                f"WARNING: skipping {name!r}: entities.file_path "
                 f"{rel!r} resolves outside findata/ (tampered row?)",
                 file=sys.stderr,
             )
             continue
-        paths[r["name"]] = rel
+        paths[name] = rel
     return paths
 
 
@@ -2602,7 +2638,7 @@ def render_notes(  # noqa: C901
             original_text = text
             # One frontmatter parse per note, shared by gate + splice
             # (invariant: block ops below never touch the FM region).
-            fm_once = _load_frontmatter(text)
+            fm_once = _load_frontmatter_path(p, text)
             # --stale-only gate: one decision per NOTE (covers all its
             # edition blocks — the evidence basis is note-level sources[]).
             # Merged stems across all entities sharing this path match the
@@ -2980,14 +3016,12 @@ class _PeersPlan:
 def _display_names(conn) -> dict[str, str]:
     """Display-name resolution: name itself + space-folded normalized_name."""
     names: dict[str, str] = {}
-    for r in conn.execute("SELECT name, normalized_name FROM entities").fetchall():
-        if r["name"]:
-            names[r["name"]] = r["name"]
-        if r["normalized_name"]:
-            names.setdefault(
-                r["normalized_name"].replace("_", " "),
-                r["name"] or r["normalized_name"],
-            )
+    for r in positional_rows(conn.execute("SELECT name, normalized_name FROM entities")):
+        name, norm = r
+        if name:
+            names[name] = name
+        if norm:
+            names.setdefault(norm.replace("_", " "), name or norm)
     return names
 
 
@@ -3020,17 +3054,13 @@ def _peer_candidates(
         score = float(sk) if sk is not None and kind == "semantic" else float(r[3] or 0.0)
         return [(a, b, kind, score) for a, b in ((s, t), (t, s))]
     try:
-        props = jsonio.loads(r["properties"]) if r["properties"] else {}
+        props = jsonio.loads(r[4]) if r[4] else {}
     except TypeError, ValueError:
         props = {}
-    if r["edge_type"] == "invested_in":
+    if r[2] == "invested_in":
         return [(t, s, "holder", float(props.get("pctHeld", 0.0)))]
-    kind = "peer" if r["edge_type"] == "competes_with" else "semantic"
-    score = (
-        float(props.get("cosine", r["weight"] or 0.0))
-        if kind == "semantic"
-        else float(r["weight"] or 0.0)
-    )
+    kind = "peer" if r[2] == "competes_with" else "semantic"
+    score = float(props.get("cosine", r[3] or 0.0)) if kind == "semantic" else float(r[3] or 0.0)
     return [(a, b, kind, score) for a, b in ((s, t), (t, s))]
 
 
@@ -3067,7 +3097,7 @@ def _peers_from_db(conn) -> dict[str, list[tuple[str, str, float]]]:
             "WHERE edge_type IN ('competes_with', 'semantic_peer', 'invested_in')"
         )
     try:
-        rows = conn.execute(sql).fetchall()
+        rows = positional_rows(conn.execute(sql))
     except sqlite3.OperationalError:
         # DB predating the relation layer (test fixtures, early stores) —
         # no peer evidence, render nothing.
@@ -3111,7 +3141,7 @@ def _render_one_peers_note(
     is invisible to it).
     """
     text = p.read_text(encoding="utf-8", errors="replace")
-    fm_once = _load_frontmatter(text)
+    fm_once = _load_frontmatter_path(p, text)
     original_text = text
     plan = _PeersPlan(text)
     changed = False
@@ -3223,7 +3253,7 @@ def _render_metric_note(
     merged_stems: set[str] = set()
     for _, ms in entities:
         merged_stems.update(_scanned_stems({m.as_of_edition for m in ms}, index, stem_memo))
-    fm_once = _load_frontmatter(text)
+    fm_once = _load_frontmatter_path(p, text)
     original_text = text
     # S2: the KF plan searches the note once; entities apply block-locally
     # on the same text (last-entity-wins KF content byte-for-byte).
@@ -3340,23 +3370,25 @@ def _metrics_from_db(conn, entities: list[str]) -> dict[str, list[Metric]]:
         return {}
     out: dict[str, list[Metric]] = {}
     placeholders = ",".join("?" for _ in entities)
-    rows = conn.execute(
-        f"SELECT entity, metric_label, value_raw, value_num, unit, period, "  # noqa: S608  # parameterized; interpolated part is a `?`-clause
-        f"as_of_edition, source_quote FROM company_metrics "
-        f"WHERE entity IN ({placeholders}) ORDER BY id",
-        tuple(entities),
-    ).fetchall()
+    rows = positional_rows(
+        conn.execute(
+            f"SELECT entity, metric_label, value_raw, value_num, unit, period, "  # noqa: S608  # parameterized; interpolated part is a `?`-clause
+            f"as_of_edition, source_quote FROM company_metrics "
+            f"WHERE entity IN ({placeholders}) ORDER BY id",
+            tuple(entities),
+        )
+    )
     for r in rows:
-        out.setdefault(r["entity"], []).append(
+        out.setdefault(r[0], []).append(
             Metric(
-                entity=r["entity"],
-                value_raw=r["value_raw"],
-                metric_label=r["metric_label"],
-                value_num=r["value_num"],
-                unit=r["unit"],
-                period=r["period"],
-                as_of_edition=r["as_of_edition"],
-                source_quote=r["source_quote"],
+                entity=r[0],
+                metric_label=r[1],
+                value_raw=r[2],
+                value_num=r[3],
+                unit=r[4],
+                period=r[5],
+                as_of_edition=r[6],
+                source_quote=r[7],
             )
         )
     return out
@@ -3445,15 +3477,15 @@ class _ResolverMap(dict):
 
 def _build_resolver_map(conn) -> dict[str, str]:
     """One DB round-trip: company name + normalized_name -> canonical db name (lowercased keys)."""
-    rows = conn.execute(
-        "SELECT name, normalized_name FROM entities WHERE entity_type='company'"
-    ).fetchall()
+    rows = positional_rows(
+        conn.execute("SELECT name, normalized_name FROM entities WHERE entity_type='company'")
+    )
     m = _ResolverMap()
     m._fz_index = None
     m._qv_index = None
     for r in rows:
-        name = r["name"]
-        norm = r["normalized_name"]
+        name = r[0]
+        norm = r[1]
         if name:
             m[name.lower()] = name
         if norm and norm.lower() not in m:
@@ -4527,9 +4559,11 @@ def _cli(argv: list[str] | None = None) -> int:  # noqa: C901
             for m in metrics:
                 metrics_by_entity.setdefault(m.entity, []).append(m)
             db_entities = [
-                r["entity"]
-                for r in conn.execute("SELECT DISTINCT entity FROM company_metrics").fetchall()
-                if r["entity"] not in metrics_by_entity
+                r[0]
+                for r in positional_rows(
+                    conn.execute("SELECT DISTINCT entity FROM company_metrics")
+                )
+                if r[0] not in metrics_by_entity
             ]
             for i in range(0, len(db_entities), 500):
                 metrics_by_entity.update(_metrics_from_db(conn, db_entities[i : i + 500]))

@@ -38,6 +38,23 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
+*(none)*
+
+## Archived proposals
+
+- *(archived 2026-12-12)* — `sql_read_path_followups_2026_12_12` (database/,
+  filed 2026-12-12, executed 2026-12-12, completed.md #619 — twelve slices
+  over the read paths left by #618: `/api/search` array-form id fetch
+  (1,717 → 445 ms — S1), positions digest-only warm path (555 → 166 ms —
+  S2), orjson cloud body (145 → 19 ms — S3), one research connection per
+  request (S4), memoized suggestions / stats headers (579 → 2.2 ms,
+  171 → 59 ms — S5/S6), integrity-leg raw tuples + grouped count
+  (check_integrity 10.0 → 4.4 s — S7), `helpers/misc/sql_ledger.py` (S8),
+  integrity-report auto-rotation 73.6 → 19.7 MB (S9), budgets
+  `integrity_check` 12.0 → 9.0 s and `route_graph_stats` 7.5 → 6.5 s from
+  loaded-box samples, the ~3 s figure deferred (S10), derive_insights
+  frontmatter parse memo (S11) and bookkeeping (S12); artifacts in
+  bench_data/sql_read_path_2026_12/)
 - *(archived 2026-12-12)* — `sql_rust_duckdb_items_2026_12_11` (database/,
   filed 2026-12-12, executed 2026-12-12, completed.md #618 — ten measured
   read-path items: watcher IN-list 67x, integrity prune-audit N+1 set-based,

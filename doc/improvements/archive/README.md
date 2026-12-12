@@ -413,6 +413,7 @@ commit, referenced by nothing). Entry numbers point at
   vault_scaling ladder rewrite (capability+p95 walls drive, counts are
   guardrails) — completed.md #441
 - [`sql_rust_duckdb_items_2026_12_11.md`](database/sql_rust_duckdb_items_2026_12_11.md) — SQL / DuckDB read-path items: ten measured wins (watcher IN-list 1,071→50 ms, prune-audit 0.971→0.017 s, snapshot counts 0.268→0.017 s, stats scalars from an edge-centric kernel served from the stamp (cold route 9.0 s→0.19-0.37 s), positions SQL digest, row-shim bulk routes, kept C-series connection 283-352→49-99 ms, static_checks single walk, `ge_source_idx` 5.8×); each adopted only after measurement with exact parity, and the IN-list law re-measured with no new adoption — completed.md #618
+- [`sql_read_path_followups_2026_12_12.md`](database/sql_read_path_followups_2026_12_12.md) — read-path follow-ups to #618: search array-form id fetch 1,717→445 ms, positions digest warm path 555→166 ms, orjson cloud body 145→19 ms, one research connection per request, memoized suggestions/stats headers 579→2.2 / 171→59 ms, integrity-leg raw tuples (check_integrity 10.0→4.4 s), `sql_ledger.py`, integrity-report auto-rotation 73.6→19.7 MB, budgets `integrity_check` 12.0→9.0 s + `route_graph_stats` 7.5→6.5 s (3 s figure deferred), derive_insights frontmatter parse memo — completed.md #619
 - [`scale_ladder_2026_12_11.md`](graph/scale_ladder_2026_12_11.md) —
   Proactive k1..k16 wall census (k4 = the T1 definition): rebuild
   two-lane walls (noop linear 1.2→4.4 s; +1-entity full-closure

@@ -2084,6 +2084,52 @@ def test_live_list_marker_on_one_bullet_does_not_excuse_another(tmp_path, monkey
     assert "still advertises second_topic" in fatal[0]
 
 
+def _readme_section_bullet_cases() -> list[tuple[str, str, list[str]]]:
+    """(name, README live-section text, expected advisory substrings)."""
+    live = "## Current live proposals\n"
+    return [
+        (
+            "live_plus_archived_no_heading",
+            live + "- `topic_a` — live.\n- *(archived 2026-12-11)* — `old_x` #618.\n",
+            ["## Archived proposals"],
+        ),
+        (
+            "live_plus_archived_with_heading",
+            live
+            + "- `topic_a` — live.\n\n## Archived proposals\n\n- *(archived 2026-12-11)* — `old_x` #618.\n",
+            [],
+        ),
+        (
+            "lone_retired_entry_is_convention",
+            live + "- *(archived 2026-12-11)* — `old_x` #618.\n",
+            [],
+        ),
+        ("empty_without_pointer", live + "\n", ["*(none)*"]),
+        ("empty_with_pointer", live + "- *(none)* — nothing live.\n", []),
+    ]
+
+
+@pytest.mark.parametrize(("name", "text", "want"), _readme_section_bullet_cases())
+def test_readme_section_boundary_advisory(tmp_path, monkeypatch, name, text, want):
+    """S12 (sql_read_path_followups_2026_12_12): the README boundary rules
+    are ADVISORY — never fatal — and fire on exactly the 2026-12-12 shape."""
+    _seed_proposals(monkeypatch, tmp_path, text.split("## Current live proposals\n", 1)[1])
+    readme = tmp_path / "doc" / "improvements" / "proposals" / "README.md"
+    readme.write_text(text, encoding="utf-8")
+    fatal, advisory = sc.check_proposal_lifecycle()
+    assert fatal == [], fatal
+    for sub in want:
+        assert any(sub in line for line in advisory), (name, advisory)
+    if not want:
+        assert advisory == [], (name, advisory)
+
+
+def test_readme_section_boundary_live_repo_is_clean():
+    """The real README keeps its pointer / heading (the arc defect)."""
+    _, advisory = sc.check_proposal_lifecycle()
+    assert not any("proposals/README" in line for line in advisory), advisory
+
+
 # --------------------------------------------------------------------------- #
 # Loop-invariant recomputation (ladder_indexing arc, 2026-11-11)              #
 # --------------------------------------------------------------------------- #
