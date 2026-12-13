@@ -57,7 +57,7 @@ export PATH := $(CURDIR)/.venv/bin:$(PATH)
 export TMPDIR ?= $(shell test -d /mnt/data/tmp && { mkdir -p /mnt/data/tmp/findata; echo /mnt/data/tmp/findata; } || echo /tmp)
 
 
-.PHONY: help qa test live-invariants perf cover fuzz integration snapshot snapshot-check snapshot-restore archify-validate archify-render archify-install archify-syncsqlite sync-tags sync-coverage-tags sync-sector-links static-checks license-check tmp-sweep install-dev triage-quotes gate-fresh graph-smoke graph-stats graph-algos graph-matching graph-mst graph-rebuild graph-rebuild-bench update-extensions recompute-graph recompute-hyper search-fresh convo-fresh embed-gc search-tui signal-sweep signal-sweep-smoke tier-nudge tier-watch derive-relations derive-co-mentions derive-org-membership derive-event-participants derive-merger-hyperedges dup-census person-census derive-themes derive-events derive-insights derive-indices quote-coverage derive-themes-rebuild derive-cited-in derive-cited-in-rebuild derive-hyperedges derive-relational-insights derive-all refresh-indices refresh-vigil refresh-shp rust-clippy rust-format rust-install rust-test rust-deny frontend frontend-check desktop-contract fold-identifiers format maint maint-full md-lint metrics-rebuild mojo-bench mojo-parity mojo-build mojo-test mojo-format relations-enrich lint types types-tests lint-audit deptry advisory ocr-version-check onager-build secret-scan cargo-audit script-search-rebuild memory-search-rebuild triage-relations teleocr-server embgemma-server granite-server llamacpp-build llamacpp-health quack-start quack-stop quack-status quack-restart quack-health hyper-star-centrality hyper-spectral-check hyper-predict-bank hyper-check hyper-fresh hyper-core-periphery-check csr csr-check csr-rebuild convo-search-rebuild convo-search-check analytics-parquet analytics-fresh app-server schema-check schema-dump bili-status bili-monitor bili-stop-monitor bili-report bili-snap bili-watch-event bili-thresh-replay cosupply-score answerability-probe answerability-router answerability-coverage write-census
+.PHONY: help qa test live-invariants perf cover fuzz integration snapshot snapshot-check snapshot-restore archify-validate archify-render archify-install archify-syncsqlite sync-tags sync-coverage-tags sync-sector-links static-checks license-check tmp-sweep install-dev triage-quotes gate-fresh graph-smoke graph-stats graph-algos graph-matching graph-mst graph-rebuild graph-rebuild-bench update-extensions recompute-graph recompute-hyper search-fresh convo-fresh embed-gc search-tui signal-sweep signal-sweep-smoke tier-nudge tier-watch derive-relations derive-co-mentions derive-org-membership derive-event-participants derive-merger-hyperedges dup-census person-census derive-themes derive-events derive-insights derive-indices quote-coverage derive-themes-rebuild derive-cited-in derive-cited-in-rebuild derive-hyperedges derive-relational-insights derive-all refresh-indices refresh-vigil refresh-shp rust-clippy rust-format rust-install rust-test rust-deny frontend frontend-check desktop-contract fold-identifiers format maint maint-full md-lint metrics-rebuild mojo-bench mojo-parity mojo-build mojo-test mojo-format relations-enrich lint types types-tests lint-audit deptry advisory ocr-version-check onager-build secret-scan cargo-audit script-search-rebuild memory-search-rebuild triage-relations teleocr-server embgemma-server granite-server llamacpp-build llamacpp-health llamacpp-start llamacpp-stop llamacpp-status llamacpp-restart quack-start quack-stop quack-status quack-restart quack-health hyper-star-centrality hyper-spectral-check hyper-predict-bank hyper-check hyper-fresh hyper-core-periphery-check csr csr-check csr-rebuild convo-search-rebuild convo-search-check analytics-parquet analytics-fresh app-server schema-check schema-dump bili-status bili-monitor bili-stop-monitor bili-report bili-snap bili-watch-event bili-thresh-replay cosupply-score answerability-probe answerability-router answerability-coverage write-census
 
 help:           ## Show available targets (alphabetical; entries generated from the ## annotations — keep both in sync)
 > @echo "FinData targets (alphabetical):"
@@ -140,6 +140,10 @@ help:           ## Show available targets (alphabetical; entries generated from 
 > @echo "  live-invariants          Run ONLY the live-marked invariant tests (-m live, xdist -n auto; skip-safe on pristine clone)"
 > @echo "  llamacpp-build           Build the unified llama-server into models/llamacpp/bin (vendor/llamacpp recipe: pinned llama.cpp + qwen2vl patch — one binary serves embgemma :8732 AND teleocr :8731)"
 > @echo "  llamacpp-health          One-shot probe of the always-on legs: :8732 embgemma (identity + 768d) and :8733 granite (identity + 384d); teleocr :8731 opt-in (llamacpp_health.py --ocr)"
+> @echo "  llamacpp-start           Daemon-start the always-on pair (embgemma :8732 + granite :8733) via llama_servers.sh — idempotent (a bound port skips), health-waits, logs $${TMPDIR:-/mnt/data/tmp}/<target>.log (rotated to .prev); TELEOCR=1 adds teleocr :8731"
+> @echo "  llamacpp-stop            Stop all llama-server legs (exact port-holder TERM + port-free wait; teleocr included)"
+> @echo "  llamacpp-status          Per-leg pids + :8731/:8732/:8733 health"
+> @echo "  llamacpp-restart         Stop then start (same leg set unless TELEOCR=1 given)"
 > @echo "  maint                    Routine maintenance: db_maint + snapshot + graph-rebuild + stamp-centrality + csr-rebuild (always-safe)"
 > @echo "  maint-full               Post-ingest re-derivation: PRE_FULL index refresh (sync-tags, note-search) + maint + TIER2_STEPS (sector gates, company-embeddings, doc-search, analytics, insights, events, re-snapshot)"
 > @echo "  md-lint                  Markdown lint via pinned markdownlint-cli2 — doc/ prose base + findata Tier-1 defect rules (qa-gated; needs Node, SKIP without; proposal: markdown_lint_adoption)"
@@ -672,6 +676,18 @@ llamacpp-build:  ## Build the unified llama-server into models/llamacpp/bin (ven
 
 llamacpp-health:  ## One-shot probe of the always-on legs (:8732 embgemma identity + 768d, :8733 granite identity + 384d); teleocr :8731 via helpers/misc/llamacpp_health.py --ocr
 > @python3 helpers/misc/llamacpp_health.py
+
+llamacpp-start:  ## Daemon-start the always-on pair (embgemma :8732 + granite :8733) via llama_servers.sh — idempotent per leg (a bound port skips), health-waits, logs $${TMPDIR:-/mnt/data/tmp}/<target>.log (rotated to .prev); TELEOCR=1 adds teleocr :8731
+> @bash helpers/misc/llama_servers.sh start $(if $(TELEOCR),--teleocr,)
+
+llamacpp-stop:  ## Stop all llama-server legs (exact port-holder TERM -> port-free wait; teleocr included)
+> @bash helpers/misc/llama_servers.sh stop
+
+llamacpp-status:  ## Per-leg pids + :8731/:8732/:8733 health
+> @bash helpers/misc/llama_servers.sh status
+
+llamacpp-restart:  ## Stop then start (same leg set unless TELEOCR=1 given)
+> @bash helpers/misc/llama_servers.sh restart $(if $(TELEOCR),--teleocr,)
 
 app-server:      ## Start the findata Flask app (app.py, 127.0.0.1:$${FLASK_PORT:-5200}) under jemalloc — resident RSS −10-12% measured (#471); Ctrl-C to stop; FLASK_HOST/FLASK_PORT/FLASK_DEBUG pass through
 > @echo "app-server: Flask on 127.0.0.1:$${FLASK_PORT:-5200} (jemalloc-preloaded; Ctrl-C to stop)"; \

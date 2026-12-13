@@ -56,6 +56,17 @@ ROOTS = [
 ]
 DASHBOARD_URLS = ["http://127.0.0.1:18787/__bili"]
 
+# The harness shell exports http_proxy=127.0.0.1:<bili port> (and no no_proxy),
+# so a bare urlopen() routes these LOOPBACK dashboard calls through the busy
+# bili proxy — an extra event-loop hop exactly when it is CPU-starved under
+# embed load, and dead ports come back as 200-wrapped `{"error": ...}` bodies
+# instead of connection errors. Dashboards are loopback: never proxy them.
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+# The `/sessions` list payload is ~0.5 MB and took 1.1 s at load 4.9 (measured
+# 2026-12-13); the default 2 s expires whenever the box is saturated, and the
+# silent skip rendered every dashboard column stale/zero.
+_DASHBOARD_TIMEOUT_S = 10
+
 
 @functools.lru_cache(maxsize=1)
 def _dashboard_urls() -> tuple[str, ...]:
@@ -84,12 +95,35 @@ def _dashboard_urls() -> tuple[str, ...]:
 @functools.lru_cache(maxsize=1)
 def _fetch_sessions() -> tuple[dict, ...]:
     collected: list[dict] = []
-    for base in _dashboard_urls():
+    urls = _dashboard_urls()
+    saw_error_body = False
+    for base in urls:
         try:
-            with urllib.request.urlopen(f"{base}/sessions", timeout=2) as r:  # noqa: S310
-                collected.extend(json.load(r).get("sessions", []))
+            with _OPENER.open(f"{base}/sessions", timeout=_DASHBOARD_TIMEOUT_S) as r:  # noqa: S310
+                body = json.load(r)
+            if isinstance(body, dict) and body.get("error"):
+                # A fronting proxy answered FOR the dashboard (connect-refused
+                # wrapped in HTTP 200): treating it as an empty list would
+                # silently render stale/zero rows.
+                saw_error_body = True
+                continue
+            collected.extend(body.get("sessions", []))
         except Exception:  # noqa: S112  # best-effort; an absent/unreachable proxy must not break the table
             continue
+    if not collected and saw_error_body:
+        print(  # noqa: T201  # CLI surface; stderr keeps the table clean
+            "bili_sessions: dashboard answered with an error body — "
+            "stats columns are stale, not zero-traffic",
+            file=sys.stderr,
+        )
+    elif not collected and len(urls) > 1:
+        # A billion-context process was discovered via /proc but no URL
+        # answered — say so instead of silently dropping to log-only rows.
+        print(  # noqa: T201
+            f"bili_sessions: {len(urls) - 1} discovered dashboard(s) unreachable "
+            "— stats columns are stale, not zero-traffic",
+            file=sys.stderr,
+        )
     # de-dup by id, keeping the entry with the newest lastSeen (different proxies
     # can expose the same session id with conflicting stale state)
     by_id: dict[str, dict] = {}
@@ -132,8 +166,10 @@ def _fetch_detail(sid: str) -> dict:
     best = None
     for base in _dashboard_urls():
         try:
-            with urllib.request.urlopen(f"{base}/sessions/{sid}/detail", timeout=2) as r:  # noqa: S310
+            with _OPENER.open(f"{base}/sessions/{sid}/detail", timeout=_DASHBOARD_TIMEOUT_S) as r:  # noqa: S310
                 d = json.load(r)
+            if isinstance(d, dict) and d.get("error"):
+                continue  # fronted error body, not a session ledger
             if best is None or str(d.get("lastSeen", "")) > str(best.get("lastSeen", "")):
                 best = d
         except Exception:  # noqa: S112  # best-effort; an absent/unreachable proxy must not break the table
@@ -152,8 +188,11 @@ def _compress_config() -> dict:
     """
     for base in _dashboard_urls():
         try:
-            with urllib.request.urlopen(f"{base}/config", timeout=2) as r:  # noqa: S310
-                return json.load(r).get("compress", {}) or {}
+            with _OPENER.open(f"{base}/config", timeout=_DASHBOARD_TIMEOUT_S) as r:  # noqa: S310
+                body = json.load(r)
+            if isinstance(body, dict) and body.get("error"):
+                continue  # fronted error body, not a config payload
+            return body.get("compress", {}) or {}
         except Exception:  # noqa: S112  # best-effort; an absent proxy must not break the table
             continue
     return {}
@@ -294,8 +333,10 @@ def dashboard_stats_map() -> dict[str, dict]:
     out: dict[str, dict] = {}
     for base in _dashboard_urls():
         try:
-            with urllib.request.urlopen(f"{base}/stats", timeout=2) as r:  # noqa: S310
+            with _OPENER.open(f"{base}/stats", timeout=_DASHBOARD_TIMEOUT_S) as r:  # noqa: S310
                 data = json.load(r)
+            if isinstance(data, dict) and data.get("error"):
+                continue  # fronted error body, not a stats payload
             for s in data.get("sessions", []):
                 sid = s.get("id")
                 if sid is None:
