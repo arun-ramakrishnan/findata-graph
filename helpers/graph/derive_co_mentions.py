@@ -462,17 +462,25 @@ def apply_edition_sets(
                 ).fetchall()
             }
             return sum(1 for row in rows if (row[0], row[1]) not in staged)
-        inserted = 0
+        staged = {
+            (r[0], r[1])
+            for r in conn.execute(
+                "SELECT edition_title, entity_name FROM co_mention_editions"
+            ).fetchall()
+        }
+        todo = [row for row in rows if (row[0], row[1]) not in staged]
+        # Counted from the pre-read, not ``conn.total_changes``: the DuckDB
+        # research store (S6 cutover) has no such attribute, and the apply
+        # leg crashed on it 2026-12-13 while the dry-run had been reporting
+        # fine. INSERT OR IGNORE still guards a concurrent stage.
         with conn:
-            before = conn.total_changes
             conn.executemany(
                 "INSERT OR IGNORE INTO co_mention_editions "
                 "(edition_title, entity_name, newsletter, source_ref) "
                 "VALUES (?, ?, ?, ?)",
-                rows,
+                todo,
             )
-            inserted = conn.total_changes - before
-        return int(inserted)
+        return len(todo)
     finally:
         if own:
             conn.close()

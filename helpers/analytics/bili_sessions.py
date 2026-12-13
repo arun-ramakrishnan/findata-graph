@@ -653,6 +653,13 @@ def run_for_sid(sid: str, only: frozenset[str] | None = None) -> dict:
 
     row = {
         "session": bare,
+        # Lineage: the dashboard's parentSessionId. opencode subagents are
+        # real sessions that otherwise look top-level in the table —
+        # 2026-12-13: ses_d91cbd8a… read as a stale GLM-5.3 session when it
+        # was actually a muse-ember subagent of ses_d9276a7…. The [P]/[C]
+        # cell prefix is stamped in main() once all rows exist; --json
+        # carries the raw id.
+        "parent": d.get("parentSessionId") or "",
         "title": d.get("title") or st.get("title"),
         "client": d.get("clientHint") or st.get("clientHint", ""),
         "protocol": d.get("protocol") or st.get("protocol", ""),
@@ -1088,6 +1095,19 @@ def main(argv: list[str]) -> int:  # noqa: C901
         only = frozenset(s.removeprefix("session-") for s in kept_sids)
     rows = [run_for_sid(s, only) for s in kept_sids]
 
+    # Stamp the [P]/[C] lineage markers now that every row exists. Parents
+    # come from the FULL dashboard map, not just the kept rows, so a child
+    # hidden by --since still marks its parent; a session that is both a
+    # parent and a child renders [PC].
+    _parents = {
+        str(v.get("parentSessionId") or "").removeprefix("session-")
+        for v in dashboard_sessions_map().values()
+        if v.get("parentSessionId")
+    }
+    for r in rows:
+        _pid = str(r.get("parent") or "").removeprefix("session-")
+        r["role"] = ("P" if r["session"] in _parents else "") + ("C" if _pid else "")
+
     rows.sort(key=lambda r: r.get("last_seen") or "", reverse=True)
 
     if since_cutoff is not None and not meta_sessions:
@@ -1149,6 +1169,7 @@ def main(argv: list[str]) -> int:  # noqa: C901
             ("model", "model"),
             ("protocol", "protocol"),
             ("upstream", "upstream"),
+            ("parent", "parent"),
         ):
             print(f"  {label:<16}: {row.get(key) or '-'}")
         print(f"  {'requests':<16}: {row.get('requests', 0)}")
@@ -1512,6 +1533,13 @@ def _natural(row: dict, key: str) -> str:  # noqa: C901  # natural-key sort: num
     if key in ("context_now", "cum_input"):
         # fmtW like the page and the saved column: 112.6k / 447.0M / 4.26B.
         return _fmt_w(row.get(key))
+    if key == "session":
+        # `[P] `/`[C] `/`[PC] ` lineage prefix (role stamped in main());
+        # standalone rows stay bare. The prefix can push a 51-char zcode id
+        # past the 55 cap — it truncates with `…` like any over-long id.
+        role = row.get("role") or ""
+        s = str(row.get(key, ""))
+        return f"[{role}] {s}" if role else s
     v = row.get(key, 0 if key in _COUNTERS else "")
     if v is None:
         return ""

@@ -255,8 +255,11 @@ _LOAD_RUN_CEIL = float(os.cpu_count() or 1)  # refusal bar: load1 vs cores ("unl
 #                                                quiet box, budget re-baselined
 #                                                to 20.0 (ceiling, rollback to
 #                                                sqlite would only get faster)
-#   shortest_path_bfs        ~3.2 s      8.0     inner per-route asserts are
+#   shortest_path_bfs        ~3.2 s      16.0    inner per-route asserts are
 #                                                the real gate (1/81 ms);
+#                                                16.0 since 2026-12-13
+#                                                (operator 2x "for now",
+#                                                was 8.0);
 #                                                +2 s operator boost 09-26;
 #                                                2026-11-19: _unreachable_dst
 #                                                CTE -> python BFS over one
@@ -385,7 +388,9 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     (
         "graph_eigenvector",
         ["helpers/graph/algorithms.py", "eigenvector", "--top", "10", "--compute"],
-        2.0,
+        # 4.0 since 2026-12-13 (operator: 2x "for now" under the resident
+        # bge-m3 embed load; was 2.0 -- best-of-3 read 1.94 s at psi 20-36%)
+        4.0,
     ),
     # GREEN since 2026-09-23 (graph_perf_l1 S3): scoring moved from the
     # Onager all-pairs extension (~485M pairs, 57-62s) to a SQL 2-hop
@@ -518,7 +523,9 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     # so x2 of the ~3.2 s median is 6.4 -- 8.0 keeps the operator's 12.0-era
     # intent (the inner 100ms/250ms per-case bars are the real gate) with a
     # ceiling that still catches a 2x regression.
-    ("shortest_path_bfs", ["tests/bench_shortest_path.py"], 8.0),
+    # 16.0 since 2026-12-13 (operator: 2x "for now" under the resident
+    # bge-m3 embed load; was 8.0).
+    ("shortest_path_bfs", ["tests/bench_shortest_path.py"], 16.0),
     # 10.0s since 2026-11-28 (SQL write-path arc): quiet-box steady state
     # sat AT the 5.0 budget with no code change — 5.00 exactly on the
     # 2026-11-25 battery (37/39, its one budget fail), 5.30 on the
@@ -651,7 +658,9 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
             "--limit",
             "100",
         ],
-        7.0,
+        # 14.0 since 2026-12-13 (operator: 2x "for now" under the resident
+        # bge-m3 embed load; was 7.0)
+        14.0,
     ),
     (
         "near_duplicates_wide",
@@ -748,7 +757,9 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
         ["helpers/graph/hyper_trails.py", "--sources", "200", "--limit", "40"],
         2.0,
     ),
-    ("context_pack", ["helpers/graph/context_pack.py", "INFY.NS"], 2.6),
+    # 5.2 since 2026-12-13 (operator: 2x "for now" under the resident bge-m3
+    # embed load; was 2.6)
+    ("context_pack", ["helpers/graph/context_pack.py", "INFY.NS"], 5.2),
     # new_areas_sweep_2026_12_10 S4 (2026-12-11): the search front door,
     # full seven-leg fan-out over a live query, post-S1/S2/S3 (the 425MB
     # model-hash tax and the 70MB integrity slurp are out of the number).

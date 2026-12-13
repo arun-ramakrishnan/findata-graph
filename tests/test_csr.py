@@ -13,6 +13,7 @@ caching, and the `src == dst` contract the SQL path pins.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 import sys
@@ -481,3 +482,78 @@ class TestMojoBfsParity:
             else:
                 mojo_ids = [int(x) for x in proc.stdout.splitlines()[0].split()]
                 assert mojo_ids == oracle, (s_name, t_name, mojo_ids, oracle)
+
+
+def test_non_edge_generation_drift_is_restamped_in_place(csr_db: Path, tmp_path: Path, caplog):
+    """2026-12-13: the freshness key is the STORE generation but the
+    substrate is a function of the edge set only. A company-embedding
+    refresh bumped 1145758 -> 1145759 without touching an edge and stranded
+    the lane on the SQL BFS until a manual rebuild. A same-checksum drift
+    must be re-keyed by the lane itself -- bins byte-identical, one notice."""
+    out = tmp_path / "csr"
+    csr.build(csr_db, out)
+    before = {f.name: f.read_bytes() for f in out.iterdir()}
+    con_db = sqlite3.connect(str(csr_db))
+    con_db.execute("UPDATE db_meta SET value='43' WHERE key='generation'")
+    con_db.commit()
+    con_db.close()
+    con = _StubCon(generation="43", v_node={"a", "b", "c", "d", "e"})
+    with caplog.at_level(logging.WARNING, logger="helpers.graph.csr"):
+        result, fresh = csr.try_shortest_path(con, "a", "c", 5, out_dir=out, db_path=csr_db)
+        again, fresh2 = csr.try_shortest_path(con, "a", "c", 5, out_dir=out, db_path=csr_db)
+    assert fresh is True and result is not None, "an unchanged-edge drift must stay on the lane"
+    assert fresh2 is True and again == result
+    after = {f.name: f.read_bytes() for f in out.iterdir()}
+    assert set(after) == set(before)
+    assert after["csr_offsets.bin"] == before["csr_offsets.bin"]
+    assert after["csr_neighbors.bin"] == before["csr_neighbors.bin"]
+    assert after["csr_names.json"] == before["csr_names.json"]
+    assert json.loads(after["csr_manifest.json"])["generation"] == "43"
+    assert (
+        json.loads(after["csr_manifest.json"])["checksum"]
+        == json.loads(before["csr_manifest.json"])["checksum"]
+    )
+    notices = [r for r in caplog.records if "restamped" in r.getMessage()]
+    assert len(notices) == 1, "one notice per drift, never per call"
+
+
+def test_edge_change_drift_is_never_restamped(csr_db: Path, tmp_path: Path, caplog):
+    """The other side of the heal: when an edge really changed the fresh
+    substrate hashes differently, so nothing is written and the loud SQL
+    fallback holds until make csr-rebuild."""
+    out = tmp_path / "csr"
+    csr.build(csr_db, out)
+    manifest_before = (out / "csr_manifest.json").read_bytes()
+    con_db = sqlite3.connect(str(csr_db))
+    con_db.execute("INSERT INTO graph_edges VALUES ('a', 'd', 1.0)")
+    con_db.execute("UPDATE db_meta SET value='43' WHERE key='generation'")
+    con_db.commit()
+    con_db.close()
+    con = _StubCon(generation="43", v_node={"a", "b", "c", "d", "e"})
+    with caplog.at_level(logging.WARNING, logger="helpers.graph.csr"):
+        result, fresh = csr.try_shortest_path(con, "a", "d", 5, out_dir=out, db_path=csr_db)
+    assert result is None and fresh is False
+    assert (out / "csr_manifest.json").read_bytes() == manifest_before
+    assert any("STALE" in r.getMessage() for r in caplog.records)
+    assert not any("restamped" in r.getMessage() for r in caplog.records)
+
+
+def test_production_shape_heals_against_the_connection_generation(
+    csr_db: Path, tmp_path: Path, monkeypatch
+):
+    """`query.shortest_path` passes NO db_path: the only store key on that
+    call shape is the connection's `_build_meta.generation`. The heal must
+    read the default research store for the proof and still land."""
+    out = tmp_path / "csr"
+    csr.build(csr_db, out)
+    monkeypatch.setattr(csr, "_DEFAULT_RESEARCH_DB", csr_db)
+    con_db = sqlite3.connect(str(csr_db))
+    con_db.execute("UPDATE db_meta SET value='43' WHERE key='generation'")
+    con_db.commit()
+    con_db.close()
+    con = _StubCon(generation="43", v_node={"a", "b", "c", "d", "e"})
+    result, fresh = csr.try_shortest_path(con, "a", "c", 5, out_dir=out)
+    assert fresh is True and result is not None
+    assert json.loads((out / "csr_manifest.json").read_text())["generation"] == "43"
+    # warm: served from the memoised substrate, no second proof
+    assert csr.try_shortest_path(con, "a", "c", 5, out_dir=out)[1] is True

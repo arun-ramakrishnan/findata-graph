@@ -135,8 +135,23 @@ line (bridge count) only if the mode lands clean.
    semantics (S2 removes rows no query should have been serving; S3
    defaults are decided, not auto-flipped).
 
-## 5. Unmet-trigger register (STAYS GATED — frozen 2026-10-31; re-swept 2026-11-30, 2026-12-02 and 2026-12-08 — T3 closed, no other trigger flipped)
+## 5. Unmet-trigger register (STAYS GATED — frozen 2026-10-31; re-swept 2026-11-30, 2026-12-02, 2026-12-08 and 2026-12-13 — T3 closed, no other trigger flipped)
 
+> 2026-12-13 sweep outcome: **no trigger flipped.** Environment unchanged
+> (duckdb 2.0.1). Store census: `convo_search.duckdb` 1.54 GB vs the
+> 3 GB trigger, `embed_cache` 276,241 rows vs the 500k triggers, live
+> `note_search_vec` 19,441 × 512 vs the 10^5 GEMM trigger, cosine top-10
+> 110.6 ms cold / 38–42 ms warm, `hyper_incidences` 113,008 (down from
+> 117,399 on 12-11), layout 34,620 of 50,000 nodes (69 %, the S9 WARN
+> line is 80 %). Scale watch quiet on all four axes. T3's raw shape is
+> unchanged (1,154 investors × 177 targets, 2,128 edges); the per-sector
+> assignment itself was NOT re-run. The graph store was lock-held by
+> another process (PID 1104372), so graph-side figures come from the
+> watch and the research store, not a direct read. The 2026-12-12 perf
+> run (5226) went 1/39 with four `FAIL(contended)` legs — box under an
+> external embed stream, not a lane regression; no leg was re-timed
+> because the box was still loaded at sweep time.
+>
 > 2026-12-08 sweep outcome: **one row FLIPPED (T3)**, one measurement
 > refreshed (P2.2), the rest unchanged (duckdb 2.0.1, onager 0.5.0
 > community build, convo index 1.49 GB vs the 3 GB trigger, `embed_cache`
@@ -226,7 +241,7 @@ line (bridge count) only if the mode lands clean.
 | numba Phase C backend | ≥500k-row production matrix | 259k closest-ever (2026-11-30); not there |
 | HGX core-periphery / MMSBM disagreement study | a consumer for block-disagreement QA | consumerless, stay-gated (#439 register) |
 | T3 `min_weight_full_bipartite_matching` | CLOSED 2026-12-08 — per-sector cut landed 2026-10-16 (#401) and the trigger is met again; reopen only if a consumer needs the raw un-partitioned matching (the 2 Hall exclusions) or per-sector coverage regresses | raw: 1,154 investors × 177 targets, 175 assigned / 2 excluded (Mitsubishi Chemical Group, Sodexo); per-sector: 177/177 assigned, 0 excluded, 32 sectors |
-| P2.2 incremental DuckDB materialization | mirror leg busts perf budget or grows >10× | `graph_rebuild` 5.70 s on 2026-12-08 (5.56 s on 2026-12-06; 4.2–4.5 s earlier) vs the 5.0 s line — but `graph_pending.md:50` retires that line as a reopen criterion (T(R) ≈ 2.28 s + 3.0 µs·R, ~87% fixed overhead): watch, do not reopen on the 5 s line alone |
+| P2.2 incremental DuckDB materialization | mirror leg busts perf budget or grows >10× | `graph_rebuild` 6.45 s on 2026-12-12 (perf run 5226, CONTENDED-tagged, budget 10.0 s), 5.70 s on 2026-12-08 (5.56 s on 2026-12-06; 4.2–4.5 s earlier) vs the 5.0 s line — but `graph_pending.md:50` retires that line as a reopen criterion (T(R) ≈ 2.28 s + 3.0 µs·R, ~87% fixed overhead): watch, do not reopen on the 5 s line alone |
 | Security Phase 4 (deploy-time) | the app deploys | not deployed |
 | Mojo disposition | operator ruling on freeze-vs-retire | **FROZEN 2026-12-03 (operator ruling)** — bench-side only, no new ports; reopen only on an explicit operator call |
 | U5 SQL-native motif census (S5; row added 2026-10-31 post-archival audit — S5 items had no trigger) | a hypergraph-structure consumer appears (e.g. the MMSBM block-disagreement row above) — run the census first; one GROUP BY over `hyper_incidences`, 100% incidence coverage | **MEASURED + REJECTED 2026-11-20** at 50.2–100% visibility: 1,258,775 distinct 3-node motifs, 17.0% cross-edge multiplicity ≥2; edition's 77.1% is period-panel duplication, partition families (industry/sub_sector/sector) are definitional zeros (`harvest_promotions_and_census_writeup.md` §2.1–2.4). Clique-expansion reopen half FIRED 2026-11-30, also no signal (`hgx_unlock_shelf_probe.md` Lane 1). Remaining trigger = a consumer needing motif/overlap QA on a **deduplicated** panel — not another census |

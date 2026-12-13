@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import sys
 import time
@@ -44,6 +45,8 @@ from pathlib import Path
 import numpy as np
 
 SCHEMA_VERSION = 1
+log = logging.getLogger(__name__)
+
 DEFAULT_OUT_DIR = Path(__file__).resolve().parents[2] / "memory" / "csr"
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -65,6 +68,10 @@ from helpers.graph.edge_projection import pairs  # noqa: E402  # needs the shim 
 # stale entry is never served (drift -> fresh=False -> SQL fallback, the
 # same loud fallback doctrine the manifest gate already enforces). Only the
 # derived artefacts (mmaps + names + pos) are memoised.
+# The lane's heal proof (_restamp) reads the research store; a bare
+# research.db path is routed to the canonical store by the engine selector.
+_DEFAULT_RESEARCH_DB = _PROJECT_ROOT / "memory" / "research.db"
+
 _CACHE: dict[
     tuple[str, str | None],
     tuple[dict, np.ndarray, np.ndarray, list[str], dict[str, int]],
@@ -105,18 +112,33 @@ def build(db_path: str | Path, out_dir: str | Path = DEFAULT_OUT_DIR) -> dict:
     Deterministic: sorted node ids, sorted neighbor slices, fixed dtypes.
     Returns the manifest dict that was written.
     """
+    names, offsets_bin, neighbors_bin, checksum, n_edges, generation = _substrate(db_path)
+    clear_cache()  # the bins below are rewritten under any live memmap
+    manifest = _manifest(
+        nodes=len(names),
+        directed_rows=len(neighbors_bin) // 4,
+        edges=n_edges,
+        checksum=checksum,
+        generation=generation,
+    )
+    _write(out_dir, names, offsets_bin, neighbors_bin, manifest, rewrite_bins=True)
+    return manifest
+
+
+def _substrate(db_path: str | Path) -> tuple[list[str], bytes, bytes, str, int, str | None]:
+    """The deterministic substrate in memory: ``(names, offsets_bin,
+    neighbors_bin, checksum, n_edges, live generation)``. Shared by
+    :func:`build` and :func:`_restamp` so both hash the same bytes."""
     edges = _read_edges(db_path)
     names = sorted({s for s, _ in edges} | {t for _, t in edges})
     pos = {n: i for i, n in enumerate(names)}
     n = len(names)
-    clear_cache()  # the bins below are rewritten under any live memmap
     r = np.fromiter((pos[s] for s, _ in edges), dtype=np.int64, count=len(edges))
     c = np.fromiter((pos[t] for _, t in edges), dtype=np.int64, count=len(edges))
     both_r = np.concatenate([r, c])
     both_c = np.concatenate([c, r])
     order = np.lexsort((both_c, both_r))  # row-major, neighbors ascending
     both_r, both_c = both_r[order], both_c[order]
-    m = both_r.size
     offsets = np.zeros(n + 1, dtype=np.int32)
     np.add.at(offsets, both_r + 1, 1)
     np.cumsum(offsets, out=offsets)
@@ -124,16 +146,33 @@ def build(db_path: str | Path, out_dir: str | Path = DEFAULT_OUT_DIR) -> dict:
     neighbors_bin = both_c.astype(np.int32).tobytes()
     checksum = hashlib.sha256(offsets_bin + neighbors_bin).hexdigest()
     generation = _live_generation(db_path)
-    manifest = {
+    return names, offsets_bin, neighbors_bin, checksum, len(edges), generation
+
+
+def _manifest(
+    *, nodes: int, directed_rows: int, edges: int, checksum: str, generation: str | None
+) -> dict:
+    return {
         "schema_version": SCHEMA_VERSION,
-        "nodes": n,
-        "directed_rows": int(m),
-        "edges": len(edges),
+        "nodes": nodes,
+        "directed_rows": directed_rows,
+        "edges": edges,
         "checksum": checksum,
         "generation": generation,
         "built_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
-    out = Path(out_dir)
+
+
+def _write(
+    out: Path,
+    names: list[str],
+    offsets_bin: bytes,
+    neighbors_bin: bytes,
+    manifest: dict,
+    *,
+    rewrite_bins: bool,
+) -> None:
+    out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     # S4/M1 (range review): stage to tmp + os.replace. In-place truncate+write
     # under a live memmap reader risks SIGBUS, and a kill mid-write left torn
@@ -141,12 +180,18 @@ def build(db_path: str | Path, out_dir: str | Path = DEFAULT_OUT_DIR) -> dict:
     # manifest goes LAST as the commit point: a crash mid-swap leaves new bins
     # + old manifest, which the now-default checksum in load() detects.
     stage: list[tuple[Path, Path, bytes]] = [
-        (out / "csr_offsets.bin", out / ".csr_offsets.bin.tmp", offsets_bin),
-        (out / "csr_neighbors.bin", out / ".csr_neighbors.bin.tmp", neighbors_bin),
-        (
-            out / "csr_names.json",
-            out / ".csr_names.json.tmp",
-            json.dumps(names, ensure_ascii=False).encode("utf-8"),
+        *(
+            [
+                (out / "csr_offsets.bin", out / ".csr_offsets.bin.tmp", offsets_bin),
+                (out / "csr_neighbors.bin", out / ".csr_neighbors.bin.tmp", neighbors_bin),
+                (
+                    out / "csr_names.json",
+                    out / ".csr_names.json.tmp",
+                    json.dumps(names, ensure_ascii=False).encode("utf-8"),
+                ),
+            ]
+            if rewrite_bins
+            else []
         ),
         (
             out / "csr_manifest.json",
@@ -213,14 +258,34 @@ def _claim_parents(
     tree rather than on scan order.
     """
     claims: dict[int, int] = {}
-    for u in frontier:
-        for v in neighbors[int(offsets[u]) : int(offsets[u + 1])]:
-            v = int(v)
-            if parent[v] != -1:
-                continue
-            prev = claims.get(v)
-            if prev is None or u < prev:
-                claims[v] = u
+    # Vectorised (2026-12-13): one gather for the whole level. The
+    # per-element loop paid a memmap scalar read per incidence -- 364,618
+    # of them to exhaust the live component (~220 ms wall), while this
+    # reads each slice once (~ms). Same rule: among unvisited targets the
+    # minimum discoverer wins, independent of frontier order.
+    f = np.asarray(frontier, dtype=np.int64)
+    lo = np.asarray(offsets[f], dtype=np.int64)
+    lens = np.asarray(offsets[f + 1], dtype=np.int64) - lo
+    total = int(lens.sum())
+    if total == 0:
+        return claims
+    starts = np.repeat(lo, lens)
+    within = np.arange(total, dtype=np.int64) - np.repeat(
+        np.concatenate(([0], np.cumsum(lens)[:-1])), lens
+    )
+    v_all = np.asarray(neighbors[starts + within], dtype=np.int64)
+    u_all = np.repeat(f, lens)
+    unvisited = parent[v_all] == -1
+    v_all, u_all = v_all[unvisited], u_all[unvisited]
+    if v_all.size == 0:
+        return claims
+    order = np.lexsort((u_all, v_all))
+    v_all, u_all = v_all[order], u_all[order]
+    first = np.empty(v_all.size, dtype=bool)
+    first[0] = True
+    if v_all.size > 1:
+        first[1:] = v_all[1:] != v_all[:-1]
+    claims = dict(zip(v_all[first].tolist(), u_all[first].tolist(), strict=True))
     return claims
 
 
@@ -311,6 +376,34 @@ def _cache_lookup(
     return manifest, offsets, neighbors, names, pos
 
 
+_STALE_ANNOUNCED: set[tuple[str, str | None]] = set()
+
+
+def _announce_stale(cache_key: tuple[str, str | None], generation: str | None) -> None:
+    """Say so, once per (out_dir, generation): the module docstring promises
+    a LOUD fallback and the lane used to go quiet for a whole day."""
+    if cache_key in _STALE_ANNOUNCED:
+        return
+    _STALE_ANNOUNCED.add(cache_key)
+    log.warning(
+        "csr lane: substrate STALE (manifest gen=%s) -- SQL fallback on every unfiltered "
+        "shortest path; run make csr-rebuild",
+        generation,
+    )
+
+
+def _connection_generation(duckdb_con) -> str | None:
+    """The graph cache's own ``_build_meta.generation`` -- the only store
+    key available on the production call shape (``db_path=None``)."""
+    try:
+        row = duckdb_con.execute(
+            "SELECT value FROM _build_meta WHERE key = 'generation'"
+        ).fetchone()
+    except Exception:  # noqa: BLE001  # tmp-fixture con -> no key, no heal
+        return None
+    return None if row is None else str(row[0])
+
+
 def _generation_ok(duckdb_con, manifest: dict) -> bool:
     """The DuckDB-side safety gate: this connection must have been built
     from the same edge set the CSR manifest was."""
@@ -322,6 +415,74 @@ def _generation_ok(duckdb_con, manifest: dict) -> bool:
         return False
     if row is None or str(row[0]) != str(manifest.get("generation")):
         return False
+    return True
+
+
+# One restamp attempt and one stale notice per (out_dir, target generation):
+# the proof reads the whole edge set (~0.4 s live), so a substrate that
+# stays stale must not pay it on every call, and the log must not flood.
+_RESTAMP_TRIED: set[tuple[str, str | None]] = set()
+
+
+def _restamp(out: Path, db_path: str | Path, generation: str | None) -> bool:
+    """Re-key the manifest to ``generation`` when the edge set is provably
+    unchanged; True when the manifest was rewritten.
+
+    Why (2026-12-13): freshness is keyed on the store-wide
+    ``db_meta.generation``, but the substrate is a function of the edge
+    set only. A company-embedding refresh (``embeddings.py`` B4 bump)
+    moved 1145758 -> 1145759 without touching one edge and stranded the
+    lane on the SQL BFS (~55 ms/hop vs ~10 ms) until someone ran
+    ``make csr-rebuild``. The checksum covers offsets + neighbors, which
+    are a pure function of the endpoint names and edge multiset, so an
+    equal checksum is an equal substrate and only the key needs moving.
+
+    Proof chain, all three or no write: the bins on disk still hash to
+    the manifest's checksum (not torn); the live edge set hashes to the
+    same checksum (no edge changed); the live generation is still the
+    target (the store did not move again under the read). A racing full
+    rebuild interleaves to new bins + this manifest, which ``load``
+    rejects on the checksum -- stale again, never wrong -- and the next
+    call re-proves it.
+    """
+    key = (str(out), generation)
+    if key in _RESTAMP_TRIED:
+        return False
+    _RESTAMP_TRIED.add(key)
+    try:
+        manifest = jsonio.loads((out / "csr_manifest.json").read_text())
+        disk = manifest.get("checksum")
+        if disk is None or manifest.get("schema_version") != SCHEMA_VERSION:
+            return False
+        bins = (out / "csr_offsets.bin").read_bytes() + (out / "csr_neighbors.bin").read_bytes()
+        if hashlib.sha256(bins).hexdigest() != disk:
+            return False
+        _names, _ob, _nb, checksum, n_edges, live = _substrate(db_path)
+        if checksum != disk or live != generation:
+            return False
+        clear_cache()  # the memoised entry still carries the old key
+        _write(
+            out,
+            [],
+            b"",
+            b"",
+            _manifest(
+                nodes=manifest["nodes"],
+                directed_rows=manifest["directed_rows"],
+                edges=n_edges,
+                checksum=checksum,
+                generation=generation,
+            ),
+            rewrite_bins=False,
+        )
+    except Exception:  # noqa: BLE001  # advisory lane; the SQL fallback never blocks
+        return False
+    log.warning(
+        "csr lane: generation moved %s -> %s with an UNCHANGED edge set -- manifest restamped "
+        "(no rebuild needed); make csr-check is green again",
+        manifest.get("generation"),
+        generation,
+    )
     return True
 
 
@@ -351,12 +512,24 @@ def try_shortest_path(
     # a rebuild lands on a fresh key and the stale substrate is never served.
     live_gen = _live_generation(db_path) if db_path is not None else None
     cache_key = (str(out), live_gen)
-    entry = _cache_lookup(cache_key, out, db_path, live_gen)
-    if entry is None:
-        return None, False
+    # The one store key available on each call shape: the live generation
+    # when a db_path was given, else the connection's own _build_meta value.
+    target = live_gen if live_gen is not None else _connection_generation(duckdb_con)
+    entry: tuple[dict, np.ndarray, np.ndarray, list[str], dict[str, int]] | None = None
+    for attempt in range(2):
+        entry = _cache_lookup(cache_key, out, db_path, live_gen)
+        if entry is not None and _generation_ok(duckdb_con, entry[0]):
+            break
+        # Stranded by a non-edge writer: heal when the edge set is provably
+        # unchanged (see _restamp), else fall back once per generation.
+        # A memoised entry is dropped on the way out -- nothing stays keyed
+        # on a generation this connection cannot vouch for.
+        _CACHE.pop(cache_key, None)
+        if attempt or target is None or not _restamp(out, db_path or _DEFAULT_RESEARCH_DB, target):
+            _announce_stale(cache_key, entry[0].get("generation") if entry else target)
+            return None, False
+    assert entry is not None
     manifest, offsets, neighbors, names, pos = entry
-    if not _generation_ok(duckdb_con, manifest):
-        return None, False
     if src == dst:
         # CSR universe is edge ENDPOINTS, so a known-but-edgeless entity is
         # absent from ``pos`` and would read as "unreachable". The SQL path

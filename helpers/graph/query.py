@@ -4168,12 +4168,15 @@ def _shortest_path_bfs(
 ) -> list[tuple[str, int]] | None:
     """BFS over ``e_all_und`` — the primary shortest-path implementation.
 
-    Mechanics (pinned by the sql_capability_unlocks review): temp tables
-    for frontier/visited/parents (visited reaches ~1.2k nodes, so an
-    ``?``-list bind is the wrong shape — ``NOT EXISTS`` against a temp
-    table scales and stays in SQL); each discovered node's parent is
-    picked deterministically (``MIN(a_id)``) so path reconstruction is
-    stable across runs; the frontier seeds from ``v_node`` by name.
+    Mechanics (pinned by the sql_capability_unlocks review): ONE temp
+    table, ``_bfs_parents``, carries every discovered node with its BFS
+    level (visited reaches ~1.2k nodes, so a ``?``-list bind is the
+    wrong shape — ``NOT EXISTS`` against a temp table scales and stays
+    in SQL); it is the visited set AND its newest level is the frontier,
+    so a hop costs two statements -- on a served store each statement is
+    a wire round trip. Each discovered node's parent is picked
+    deterministically (``MIN(a_id)``) so path reconstruction is stable
+    across runs; level 0 expands src, resolved from ``v_node`` by name.
 
     Contract pins mirroring the old CTE: ``src == dst`` → ``[(src, 0)]``
     when src is known; unknown src/dst → None; unreachable dst → None (a
@@ -4188,14 +4191,15 @@ def _shortest_path_bfs(
     if hops < 0:
         raise ValueError("max_hops must be >= 0")
 
-    row = con.execute("SELECT id, name FROM v_node WHERE name = ?", [src]).fetchone()
-    if row is None:
+    # One lookup for both endpoints (a served store pays a wire round trip
+    # per statement, ~10 ms).
+    ids = dict(
+        con.execute("SELECT name, id FROM v_node WHERE name IN (?, ?)", [src, dst]).fetchall()
+    )
+    src_id, dst_id = ids.get(src), ids.get(dst)
+    if src_id is None or dst_id is None:
         return None
-    src_id, src_name = row
-    row = con.execute("SELECT id, name FROM v_node WHERE name = ?", [dst]).fetchone()
-    if row is None:
-        return None
-    dst_id, dst_name = row
+    src_name, dst_name = src, dst
 
     if src_id == dst_id:
         return [(src_name, 0)]
@@ -4204,45 +4208,52 @@ def _shortest_path_bfs(
 
     step_where, params = _bfs_step_where(edge_label, as_of)
 
+    # ONE temp table (2026-12-13, served-store round-trip cut): the parents
+    # tree carries the BFS level, so it IS the visited set (``NOT EXISTS``
+    # against it) and its newest level IS the frontier. Two statements per
+    # hop (insert the level, read its size + dst hit) where the old shape
+    # issued six across four tables -- 58 statements -> 19 on the bench's
+    # 8-hop unreachable case, all of them wire round trips.
     try:
         con.execute(
-            "CREATE OR REPLACE TEMP TABLE _bfs_frontier AS SELECT ?::BIGINT AS id",
-            [src_id],
+            "CREATE OR REPLACE TEMP TABLE _bfs_parents "
+            "(id BIGINT PRIMARY KEY, parent BIGINT, level INTEGER NOT NULL)"
         )
-        con.execute(
-            "CREATE OR REPLACE TEMP TABLE _bfs_visited AS SELECT ?::BIGINT AS id",
-            [src_id],
-        )
-        con.execute(
-            "CREATE OR REPLACE TEMP TABLE _bfs_parents (id BIGINT PRIMARY KEY, parent BIGINT)"
-        )
-        for _level in range(hops):
+        for level in range(hops):
+            # level 0 expands src alone (src keeps no parents row -- the
+            # reconstruction walk terminates on that); every later level
+            # expands the previous level, i.e. the frontier.
+            if level:
+                frontier, front_param = "(SELECT id FROM _bfs_parents WHERE level = ?)", level - 1
+            else:
+                frontier, front_param = "(SELECT ?::BIGINT AS id)", src_id
+            # ``e.b_id <> src``: src has no parents row (the walk terminator),
+            # so the NOT EXISTS gate cannot exclude it and its neighbours
+            # would re-discover it one level down -- a parent cycle.
             con.execute(
                 f"""
-                CREATE OR REPLACE TEMP TABLE _bfs_next AS
-                SELECT e.b_id AS id, MIN(e.a_id) AS parent
+                INSERT INTO _bfs_parents
+                SELECT e.b_id AS id, MIN(e.a_id) AS parent, ? AS level
                 FROM e_all_und e
-                WHERE e.a_id IN (SELECT id FROM _bfs_frontier)
-                  AND NOT EXISTS (SELECT 1 FROM _bfs_visited v
+                WHERE e.a_id IN {frontier}
+                  AND e.b_id <> ?
+                  AND NOT EXISTS (SELECT 1 FROM _bfs_parents v
                                   WHERE v.id = e.b_id){step_where}
                 GROUP BY e.b_id
                 """,  # noqa: S608  # ?-bound (adjudicated cluster, S13)
-                params,
+                [level, front_param, src_id, *params],
             )
-            found = (
-                con.execute("SELECT 1 FROM _bfs_next WHERE id = ? LIMIT 1", [dst_id]).fetchone()
-                is not None
-            )
-            con.execute("INSERT INTO _bfs_parents SELECT id, parent FROM _bfs_next")
-            con.execute("INSERT INTO _bfs_visited SELECT id FROM _bfs_next")
-            con.execute("CREATE OR REPLACE TEMP TABLE _bfs_frontier AS SELECT id FROM _bfs_next")
+            size, found = con.execute(
+                "SELECT count(*), coalesce(bool_or(id = ?), false) "
+                "FROM _bfs_parents WHERE level = ?",
+                [dst_id, level],
+            ).fetchone()
             if found:
                 return _bfs_reconstruct(con, src_name, dst_id, dst_name)
-            if con.execute("SELECT 1 FROM _bfs_frontier LIMIT 1").fetchone() is None:
+            if not size:
                 return None  # walk exhausted — no path exists
     finally:
-        for t in ("_bfs_frontier", "_bfs_visited", "_bfs_parents", "_bfs_next"):
-            con.execute(f"DROP TABLE IF EXISTS temp.{t}")
+        con.execute("DROP TABLE IF EXISTS temp._bfs_parents")
     return None
 
 
@@ -5707,7 +5718,10 @@ def _collapsed_note_matrix(
             acc[fp] = [title, len(acc)]
     P = len(acc)
     X = np.zeros((P, dim), dtype=np.float64)
-    emb_rows = np.array([[float(v) for v in emb] for _fp, _t, emb in rows])
+    # One conversion, not 12k nested Python float loops: np.asarray on the
+    # row tuples is bitwise-identical (f64 doubles in, f64 out; checked on
+    # the live 12,097 x 512 matrix 2026-12-13) and read 0.30 s vs 0.99 s.
+    emb_rows = np.asarray([emb for _fp, _t, emb in rows], dtype=np.float64)
     path_idx = np.array([acc[fp][1] for fp, _t, _emb in rows])
     np.add.at(X, path_idx, emb_rows)
     counts = np.bincount(path_idx, minlength=P).astype(np.float64)
