@@ -214,11 +214,60 @@ def _graph_store_served() -> bool:
         return False
 
 
+def _research_store_served() -> bool:
+    """True when memory/research.duckdb is attached to the local quack
+    server (same lazy-import + blanket-extract contract as above)."""
+    try:
+        from helpers.core.duckdb_shared import is_served
+
+        return is_served(PROJECT_ROOT / "memory" / "research.duckdb")
+    except Exception:  # pragma: no cover — defensive
+        return False
+
+
 # TIER1 steps that are file-lane only: they end in _rebuild_via_swap
 # (fresh build + os.replace) and a quack-served store refuses them by
 # design (split-brain guard, query.py assert_not_served). Stamp-centrality
 # looked wire-capable but its CLI is fresh=True + restamp — a swap too.
 _FILE_LANE_STEPS = ("graph-rebuild", "stamp-centrality")
+
+# Steps that WRITE the research duckdb and are unsafe in wire mode even
+# though they are not file-lane swaps: the research tables carry out-of-band
+# nextval() id defaults (hyper_edges/graph_edges/quotes/events/
+# company_metrics), and a wire client resolves the default's sequence name
+# against its OWN current catalog — never the attached store — so INSERT/UPDATE
+# binding fails with "Sequence with name ... does not exist" (2026-12-15 maint
+# run). File mode (quack stopped) resolves the default in the file's own
+# catalog and works, so the step skips with the quack-stop remediation instead.
+_WIRED_UNSAFE_STEPS = ("rederive-hyper",)
+
+
+def _served_wire_unsafe_skip(label: str, logger: logging.Logger) -> _StepResult | None:
+    """Skip result for research-writing steps while the store is quack-served.
+
+    Mirrors ``_served_file_lane_skip``: the step would crash on wire-mode
+    sequence-default resolution (see _WIRED_UNSAFE_STEPS), so skipping with
+    the remediation beats aborting the whole chain.
+    """
+    if label.split(" (")[0] not in _WIRED_UNSAFE_STEPS or not _research_store_served():
+        return None
+    reason = (
+        "skipped: memory/research.duckdb is served by the quack server and this "
+        "writer binds nextval() id defaults that wire mode cannot resolve; "
+        "stop it (`make quack-stop`) for the offline run"
+    )
+    logger.warning("skipping %s — %s", label, reason.removeprefix("skipped: "))
+    # Retain the reason under this step's log name too: a skipped step reads
+    # as OK in the index, and "no log at all" would look like a retention gap.
+    if _RUN_LOG_DIR is not None and _RUN_ID is not None:
+        gate_retain.write_step_log(
+            gate_retain.step_log_path(
+                gate_retain.artifacts_root_for(REPORT_PATH), "maint", _RUN_ID, label
+            ),
+            label,
+            f"{reason}\n",
+        )
+    return _StepResult(label, 0, 0.0, [reason], skip_reason="served store")
 
 
 def _served_file_lane_skip(label: str, logger: logging.Logger) -> _StepResult | None:
@@ -515,7 +564,7 @@ TIER1_STEPS: list[tuple[str, list[str]]] = [
             sys.executable,
             "helpers/graph/csr.py",
             "--db",
-            "memory/research.db",
+            "memory/research.duckdb",
             "--out",
             "memory/csr",
         ],
@@ -775,7 +824,7 @@ TIER2_STEPS: list[tuple[str, list[str]]] = [
             sys.executable,
             "helpers/graph/csr.py",
             "--db",
-            "memory/research.db",
+            "memory/research.duckdb",
             "--out",
             "memory/csr",
         ],
@@ -1026,7 +1075,7 @@ def _retain_run_artifacts() -> str | None:
     return gate_retain.artifact_meta_value(REPORT_PATH.parent, _RUN_LOG_DIR)
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:  # noqa: C901  # maintenance command dispatcher (one branch per subcommand)
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument(
         "--full",
@@ -1085,6 +1134,10 @@ def main(argv: list[str] | None = None) -> int:
     stamp_failed = False  # the recipe's own stamp step failed: do not retry it
     for label, cmd in steps:
         skipped = _served_file_lane_skip(label, logger)
+        if skipped is not None:
+            results.append(skipped)
+            continue
+        skipped = _served_wire_unsafe_skip(label, logger)
         if skipped is not None:
             results.append(skipped)
             continue

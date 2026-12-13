@@ -89,7 +89,7 @@ TICKER_SUFFIX_TO_EXCHANGE: dict[str, str] = {
     ".BK": "Stock Exchange of Thailand",
     ".VN": "Ho Chi Minh Stock Exchange",
 }
-assert set(TICKER_SUFFIX_TO_EXCHANGE) == set(TICKER_SUFFIX_TO_COUNTRY)
+assert set(TICKER_SUFFIX_TO_EXCHANGE) == set(TICKER_SUFFIX_TO_COUNTRY)  # noqa: S101  # module-import invariant, not runtime input validation
 
 # Exchange-master codes -> venue entity name. The master says WHICH venue a
 # plain (dotless) US symbol trades on; the map stays closed like the suffix

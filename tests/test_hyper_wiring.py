@@ -178,6 +178,42 @@ class TestApplyWritePath:
         # uniform 2-member edges: the eigen trio runs too (S15 gate)
         assert {"eigen_cec", "eigen_zec", "eigen_hec"} <= set(counts)
 
+    def test_centralities_apply_prunes_dropped_entities(self, tmp_path, monkeypatch):
+        """graph_analytics_integrity S1/S4 via the centralities lane: the
+        stored population of ho_pagerank / s_betweenness / s_closeness is
+        exactly the incoming keys, so --apply must prune rows for entities
+        that left the incidence population. Plain UPSERT stranded 115
+        orphans and made hyper-fresh-check DRIFTED (2026-12-15); the
+        sibling lanes already pass replace_population=True.
+        """
+        db = tmp_path / "cen_prune.db"
+        _build_db(db)
+        _redirect(monkeypatch, db)
+
+        assert hcen._cli(["--apply"]) == 0
+        # an entity known to the entity table but absent from the incidence
+        # population, carrying a stranded metric row (FK-honest orphan)
+        conn = sqlite3.connect(db)
+        conn.execute("INSERT INTO entities (name, entity_type) VALUES ('Ghost', 'company')")
+        conn.execute(
+            "INSERT INTO graph_analytics (entity_name, metric, value) "
+            "VALUES ('Ghost', 'ho_pagerank', '0.5')"
+        )
+        conn.commit()
+        conn.close()
+
+        assert hcen._cli(["--apply"]) == 0  # re-run over the same store
+        conn = sqlite3.connect(db)
+        names = [
+            r[0]
+            for r in conn.execute(
+                "SELECT entity_name FROM graph_analytics WHERE metric = 'ho_pagerank'"
+            ).fetchall()
+        ]
+        conn.close()
+        assert "Ghost" not in names, "dropped entity must be pruned by the replace-on-write"
+        assert sorted(names) == sorted(CO)
+
     def test_dry_run_writes_nothing(self, tmp_path, monkeypatch):
         db = tmp_path / "dry.db"
         _build_db(db)

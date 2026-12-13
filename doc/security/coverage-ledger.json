@@ -2732,65 +2732,117 @@
   "surface": "/api/graph/personalized-pagerank",
   "kind": "route",
   "attack_class": "injection",
-  "reviewed": "2026-12-12",
+  "reviewed": "2026-12-15",
   "method": "source",
-  "fingerprint": "9bedbb2303399191",
+  "fingerprint": "e31ac9311444f5d0",
   "verdict": "clean",
   "helpers": [
+   "_memo_generation",
    "_release_research_conn",
    "get_db_connection"
   ],
-  "helpers_fingerprint": "7aceadb50c9666e5",
-  "note": "re-review after S3-S6 of sql_read_path_followups_2026_12_12: delta is connection lifecycle (conn.close() -> _release_research_conn over a request-scoped read-only lease), a generation-keyed memo and, on /api/graph/cloud, orjson serialization of the same payload - no SQL text, parameter binding or input flow changed (staled by: HELPER CHANGED, STALE)"
+  "helpers_fingerprint": "17aa8ca2b378d20a",
+  "note": "re-review 2026-12-15 (index_and_read_path_reclaim S2): the handler gained a generation-keyed request memo - key (seed, alpha, sector, generation) via _memo_generation, value exact n + sorted top-100 slice, OrderedDict LRU cap 128 under a lock, cleared by _clear_header_memos on refresh; response gained an additive source: memo|compute field; the compute path itself is unchanged (compute(\"pagerank_personalized\", seed, alpha, sector_scope)), sector branches untouched; no SQL text or parameter flow changed"
  },
  {
   "scope": "app",
   "surface": "/api/graph/personalized-pagerank",
   "kind": "route",
   "attack_class": "web-protocol/auth",
-  "reviewed": "2026-12-12",
+  "reviewed": "2026-12-15",
   "method": "source",
-  "fingerprint": "9bedbb2303399191",
+  "fingerprint": "e31ac9311444f5d0",
   "verdict": "clean",
   "helpers": [
+   "_memo_generation",
    "_release_research_conn",
    "get_db_connection"
   ],
-  "helpers_fingerprint": "7aceadb50c9666e5",
-  "note": "re-review after S3-S6 of sql_read_path_followups_2026_12_12: GET shape, status codes and error envelopes are unchanged; no new input is accepted - the memo key is built from the already-validated params (staled by: HELPER CHANGED, STALE)"
+  "helpers_fingerprint": "17aa8ca2b378d20a",
+  "note": "re-review 2026-12-15 (index_and_read_path_reclaim S2): the handler gained a generation-keyed request memo - key (seed, alpha, sector, generation) via _memo_generation, value exact n + sorted top-100 slice, OrderedDict LRU cap 128 under a lock, cleared by _clear_header_memos on refresh; response gained an additive source: memo|compute field; the compute path itself is unchanged (compute(\"pagerank_personalized\", seed, alpha, sector_scope)), sector branches untouched; no SQL text or parameter flow changed"
  },
  {
   "scope": "app",
   "surface": "/api/graph/personalized-pagerank",
   "kind": "route",
   "attack_class": "availability",
-  "reviewed": "2026-12-12",
+  "reviewed": "2026-12-15",
   "method": "source",
-  "fingerprint": "9bedbb2303399191",
+  "fingerprint": "e31ac9311444f5d0",
   "verdict": "clean",
   "status": "out_of_scope",
-  "note": "re-review after S3-S6 of sql_read_path_followups_2026_12_12: the lease is closed by teardown_request on success and error paths; memo entries are plain dict ops with a TTL, a 16-entry bound and clear-on-refresh; the orjson body is pinned to the stdlib shape and returned 200 on the live 13.5 MB payload (staled by: HELPER CHANGED, STALE)",
+  "note": "re-review 2026-12-15 (index_and_read_path_reclaim S2): the handler gained a generation-keyed request memo - key (seed, alpha, sector, generation) via _memo_generation, value exact n + sorted top-100 slice, OrderedDict LRU cap 128 under a lock, cleared by _clear_header_memos on refresh; response gained an additive source: memo|compute field; the compute path itself is unchanged (compute(\"pagerank_personalized\", seed, alpha, sector_scope)), sector branches untouched; no SQL text or parameter flow changed",
   "helpers": [
+   "_memo_generation",
    "_release_research_conn",
    "get_db_connection"
   ],
-  "helpers_fingerprint": "7aceadb50c9666e5"
+  "helpers_fingerprint": "17aa8ca2b378d20a"
  },
  {
   "scope": "app",
   "surface": "/api/graph/personalized-pagerank",
   "kind": "route",
   "attack_class": "concurrency",
-  "reviewed": "2026-12-12",
+  "reviewed": "2026-12-15",
   "method": "source",
-  "fingerprint": "9bedbb2303399191",
+  "fingerprint": "e31ac9311444f5d0",
   "verdict": "clean",
   "status": "out_of_scope",
-  "note": "re-review after S3-S6 of sql_read_path_followups_2026_12_12: the lease lives on flask.g (context-local, never shared across threads); the memo dicts are module-level with atomic get/set/clear, worst case a recompute; no shared mutable state crosses requests (staled by: HELPER CHANGED, STALE)",
+  "note": "re-review 2026-12-15 (index_and_read_path_reclaim S2): the handler gained a generation-keyed request memo - key (seed, alpha, sector, generation) via _memo_generation, value exact n + sorted top-100 slice, OrderedDict LRU cap 128 under a lock, cleared by _clear_header_memos on refresh; response gained an additive source: memo|compute field; the compute path itself is unchanged (compute(\"pagerank_personalized\", seed, alpha, sector_scope)), sector branches untouched; no SQL text or parameter flow changed",
   "helpers": [
+   "_memo_generation",
    "_release_research_conn",
    "get_db_connection"
   ],
-  "helpers_fingerprint": "7aceadb50c9666e5"
+  "helpers_fingerprint": "17aa8ca2b378d20a"
+ },
+ {
+  "scope": "app",
+  "surface": "/api/graph/hyper/path",
+  "kind": "route",
+  "attack_class": "injection",
+  "reviewed": "2026-12-15",
+  "method": "source",
+  "fingerprint": "e6c9c678d1551d18",
+  "verdict": "clean",
+  "helpers": [],
+  "helpers_fingerprint": ""
+ },
+ {
+  "scope": "app",
+  "surface": "/api/graph/hyper/path",
+  "kind": "route",
+  "attack_class": "availability",
+  "reviewed": "2026-12-15",
+  "method": "source",
+  "fingerprint": "e6c9c678d1551d18",
+  "verdict": "clean",
+  "helpers": [],
+  "helpers_fingerprint": ""
+ },
+ {
+  "scope": "app",
+  "surface": "/api/graph/hyper/path",
+  "kind": "route",
+  "attack_class": "concurrency",
+  "reviewed": "2026-12-15",
+  "method": "source",
+  "fingerprint": "e6c9c678d1551d18",
+  "verdict": "clean",
+  "helpers": [],
+  "helpers_fingerprint": ""
+ },
+ {
+  "scope": "app",
+  "surface": "/api/graph/hyper/path",
+  "kind": "route",
+  "attack_class": "web-protocol/auth",
+  "reviewed": "2026-12-15",
+  "method": "source",
+  "fingerprint": "e6c9c678d1551d18",
+  "verdict": "clean",
+  "helpers": [],
+  "helpers_fingerprint": ""
  }
 ]

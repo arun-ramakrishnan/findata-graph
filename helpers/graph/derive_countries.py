@@ -104,7 +104,7 @@ def master_symbol_venues(conn) -> dict[str, str]:
         return {}
     try:
         conn.execute(f"ATTACH '{SOURCES_DB}' AS src_master (READ_ONLY)")
-    except Exception:  # noqa: BLE001  # already attached, or a non-DuckDB fixture
+    except Exception:  # noqa: BLE001, S110  # already attached, or a non-DuckDB fixture
         pass
     try:
         rows = conn.execute(
@@ -131,7 +131,7 @@ def _instrument_base(ticker: str | None) -> tuple[str, str] | tuple[None, None]:
 # curation docs.
 
 
-def derive_rows(conn) -> tuple[list, list, list, dict]:
+def derive_rows(conn) -> tuple[list, list, list, dict]:  # noqa: C901  # per-source fallback chain (master -> identifiers -> snapshot)
     """Classify every company entity.
 
     Returns ``(home_edges, venue_edges, worklist, country_counts)`` where

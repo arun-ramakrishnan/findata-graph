@@ -575,3 +575,116 @@ class TestHnswIndexSkip:
             assert q._hnsw_indexes_present(dcon) is False
         finally:
             dcon.close()
+
+
+class TestHnswIndexRecord:
+    """index_and_read_path_reclaim S1: the build records what the catalog
+    holds for the two HNSW indexes. Real indexes on a tiny in-memory
+    connection — TestHnswIndexSkip above monkeypatches both helpers away,
+    so no test had ever created one."""
+
+    @pytest.fixture()
+    def vec_con(self):
+        con = duckdb.connect(":memory:")
+        con.execute("LOAD vss")
+        for table, col, _idx in q._HNSW_SPECS:
+            con.execute(f"CREATE TABLE {table} (name VARCHAR, {col} FLOAT[8])")
+            con.execute(
+                f"INSERT INTO {table} VALUES ('a', [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]::FLOAT[8])"  # noqa: S608  # test fixture table/col constants
+            )
+        yield con
+        con.close()
+
+    def test_created_indexes_stamp_ok(self, vec_con):
+        outcomes = q._create_hnsw_indexes(vec_con)
+        assert outcomes == {"v_embeddings": "ok", "v_note_embeddings": "ok"}
+        assert q._hnsw_indexes_present(vec_con) is True
+        assert q._stamp_hnsw_indexes(vec_con, outcomes) == "ok"
+        row = vec_con.execute("SELECT value FROM _build_meta WHERE key='hnsw_indexes'").fetchone()
+        assert row == ("ok",)
+
+    def test_forced_create_failure_is_recorded_not_swallowed(self, vec_con, capfd):
+        """A VIEW named like the table passes every skip check and fails
+        only at CREATE INDEX — the path that used to end in a stderr line."""
+        vec_con.execute("DROP TABLE v_embeddings")
+        vec_con.execute(
+            "CREATE VIEW v_embeddings AS "
+            "SELECT name, emb::FLOAT[8] AS embedding FROM v_note_embeddings"
+        )
+        outcomes = q._create_hnsw_indexes(vec_con)
+        assert outcomes == {"v_embeddings": "failed:BinderException", "v_note_embeddings": "ok"}
+        assert "WARNING: HNSW index on v_embeddings skipped" in capfd.readouterr().err
+        assert q._stamp_hnsw_indexes(vec_con, outcomes) == "v_embeddings=failed:BinderException"
+
+    def test_skip_reasons_are_named(self, vec_con):
+        vec_con.execute("DROP TABLE v_embeddings")
+        vec_con.execute("DELETE FROM v_note_embeddings")
+        assert q._create_hnsw_indexes(vec_con) == {
+            "v_embeddings": "missing",
+            "v_note_embeddings": "empty",
+        }
+        vec_con.execute("DROP TABLE v_note_embeddings")
+        vec_con.execute(
+            "CREATE TABLE v_note_embeddings (name VARCHAR, emb DOUBLE[8])"
+        )  # not FLOAT[N]
+        vec_con.execute(
+            "INSERT INTO v_note_embeddings VALUES ('a', [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])"
+        )
+        assert q._create_hnsw_indexes(vec_con) == {
+            "v_embeddings": "missing",
+            "v_note_embeddings": "not-float",
+        }
+
+    def test_a_variable_size_list_is_refused_at_create_and_recorded(self, vec_con, capfd):
+        """FLOAT[] passes the fixed-size guard (its type name also starts
+        with ``FLOAT[``), so the refusal surfaces at CREATE INDEX."""
+        vec_con.execute("DROP TABLE v_note_embeddings")
+        vec_con.execute("CREATE TABLE v_note_embeddings (name VARCHAR, emb FLOAT[])")
+        vec_con.execute("INSERT INTO v_note_embeddings VALUES ('a', [1.0, 0.0])")
+        assert q._create_hnsw_indexes(vec_con)["v_note_embeddings"] == "failed:BinderException"
+        assert "HNSW index keys must be of type FLOAT[N]" in capfd.readouterr().err
+
+    def test_an_index_nobody_reported_skipping_reads_as_lost(self, vec_con):
+        q._create_hnsw_indexes(vec_con)
+        vec_con.execute("DROP INDEX idx_v_note_embeddings_emb")
+        assert q._stamp_hnsw_indexes(vec_con) == "v_note_embeddings=lost"
+        # a lane that believes it succeeded still reads the catalog
+        assert (
+            q._stamp_hnsw_indexes(vec_con, {"v_note_embeddings": "ok"}) == "v_note_embeddings=lost"
+        )
+
+    def test_persistence_pragma_failure_is_stamped(self, vec_con, capfd):
+        """S8 (index_and_read_path_reclaim): a pragma failure means the
+        indexes created here would not survive a reopen — recorded in the
+        same outcome map, not just stderr. The happy path keeps stamping
+        plain ``ok`` (no persistence component), so the format the
+        writer-lane replay asserts is unchanged. A proxy, not
+        monkeypatch: raw DuckDBPyConnection attributes are read-only."""
+
+        class _NoPersistenceSet:
+            def __init__(self, real):
+                self._real = real
+
+            def execute(self, sql, *a, **k):
+                if "hnsw_enable_experimental_persistence" in sql:
+                    raise duckdb.InvalidInputException("set blocked")
+                return self._real.execute(sql, *a, **k)
+
+        con = _NoPersistenceSet(vec_con)
+        outcomes = q._create_hnsw_indexes(con)
+        assert outcomes["persistence"] == "failed:InvalidInputException"
+        assert outcomes["v_embeddings"] == "ok" and outcomes["v_note_embeddings"] == "ok"
+        assert "WARNING: could not enable hnsw experimental persistence" in capfd.readouterr().err
+        # the stamp reads the catalog through the same con; the indexes
+        # exist in-process, so the persistence component carries the verdict
+        assert q._stamp_hnsw_indexes(con, outcomes) == "persistence=failed:InvalidInputException"
+
+    def test_both_writer_lanes_stamp_the_cache(self, unit_db):
+        con = q.connect(unit_db)
+        con.close()
+        full = _meta(unit_db, "hnsw_indexes")
+        # the unit store carries no vectors: the record says so, not "ok"
+        assert full == "v_embeddings=empty;v_note_embeddings=empty"
+        _bump_generation(unit_db)
+        q.rebuild(unit_db)  # the patch lane stamps too
+        assert _meta(unit_db, "hnsw_indexes") == full

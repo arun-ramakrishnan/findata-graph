@@ -860,8 +860,8 @@ def _fold_one(
     # the equity master must not flag the D16 debt/G-sec backfill rows that
     # still share segment `main` (7,862 spurious `gone` on 2026-12-04).
     atypes = sorted({r.get("asset_type") or "equity" for r in rows})
-    typed_sql = (  # noqa: S608  # placeholders only — constant SQL + ? segments / asset types
-        "select symbol, segment from exchange_listings where exchange = ?"
+    typed_sql = (
+        "select symbol, segment from exchange_listings where exchange = ?"  # noqa: S608  # placeholders only — constant SQL + ? segments / asset types
         + seg_sql
         + " and (asset_type in ("
         + ",".join("?" * len(atypes))

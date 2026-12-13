@@ -9,11 +9,11 @@
         "graphology": "^0.25.4",
         "graphology-layout-forceatlas2": "^0.10.1",
         "sigma": "^3.0.3",
-        "sugar-high": "^2.7.1",
+        "sugar-high": "^2.8.0",
       },
       "devDependencies": {
         "esbuild": "0.28.1",
-        "prettier": "^3.10.2",
+        "prettier": "^3.10.3",
         "typescript": "7.0.2",
         "valibot": "^1.6.0",
       },
@@ -128,11 +128,11 @@
 
     "obliterator": ["obliterator@2.0.5", "https://registry.npmmirror.com/obliterator/-/obliterator-2.0.5.tgz", {}, "sha512-42CPE9AhahZRsMNslczq0ctAEtqk8Eka26QofnqC346BZdHDySk3LWka23LI7ULIw11NmltpiLagIq8gBozxTw=="],
 
-    "prettier": ["prettier@3.10.2", "https://registry.npmmirror.com/prettier/-/prettier-3.10.2.tgz", { "bin": { "prettier": "bin/prettier.cjs" } }, "sha512-VQGIFOC0JNYLvfT57+Tre9wvgpc1Njx0JcnTDwRD6IFQGPTfPMghvi2A7gSwa/I0emKTK4KpBIN4mWYHyCDNDQ=="],
+    "prettier": ["prettier@3.10.3", "https://registry.npmmirror.com/prettier/-/prettier-3.10.3.tgz", { "bin": { "prettier": "bin/prettier.cjs" } }, "sha512-BTnIlluKDaNehpeqxmLdnGWzqQymkp9A7bk0oPcKBeXaTGreVa0Kc/Wmu/T1baKNCbxvDPBVCaRP4ZGCfL16QA=="],
 
     "sigma": ["sigma@3.0.3", "https://registry.npmmirror.com/sigma/-/sigma-3.0.3.tgz", { "dependencies": { "events": "^3.3.0", "graphology-utils": "^2.5.2" } }, "sha512-5H0zFlx6/NTQpqBg4Rm569ZOpnBOXMaS25UQThIWMU3XyzI5AhmorK/gnl87BvJBLhQd0tW4C0LIp3enWzMoNw=="],
 
-    "sugar-high": ["sugar-high@2.7.1", "https://registry.npmmirror.com/sugar-high/-/sugar-high-2.7.1.tgz", {}, "sha512-zAm12wQjl7Zx41MrOdX5qyFg2QH1y2GOk1K5sccVcStH5HKuCFxWoYEogptPEteF94RiHKBPXJ7CfuIc5IKv0w=="],
+    "sugar-high": ["sugar-high@2.8.0", "https://registry.npmmirror.com/sugar-high/-/sugar-high-2.8.0.tgz", {}, "sha512-tiuB19ISlqfAO0JiggnCuWhOC+IrB6Mh6bSTXY+BXQ42hGU8ArqSp+vNkC+lH0VrhyoW4c6dSJShbE94LOHoSg=="],
 
     "typescript": ["typescript@7.0.2", "https://registry.npmmirror.com/typescript/-/typescript-7.0.2.tgz", { "optionalDependencies": { "@typescript/typescript-aix-ppc64": "7.0.2", "@typescript/typescript-darwin-arm64": "7.0.2", "@typescript/typescript-darwin-x64": "7.0.2", "@typescript/typescript-freebsd-arm64": "7.0.2", "@typescript/typescript-freebsd-x64": "7.0.2", "@typescript/typescript-linux-arm": "7.0.2", "@typescript/typescript-linux-arm64": "7.0.2", "@typescript/typescript-linux-loong64": "7.0.2", "@typescript/typescript-linux-mips64el": "7.0.2", "@typescript/typescript-linux-ppc64": "7.0.2", "@typescript/typescript-linux-riscv64": "7.0.2", "@typescript/typescript-linux-s390x": "7.0.2", "@typescript/typescript-linux-x64": "7.0.2", "@typescript/typescript-netbsd-arm64": "7.0.2", "@typescript/typescript-netbsd-x64": "7.0.2", "@typescript/typescript-openbsd-arm64": "7.0.2", "@typescript/typescript-openbsd-x64": "7.0.2", "@typescript/typescript-sunos-x64": "7.0.2", "@typescript/typescript-win32-arm64": "7.0.2", "@typescript/typescript-win32-x64": "7.0.2" }, "bin": { "tsc": "bin/tsc" } }, "sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA=="],
 

@@ -330,7 +330,7 @@ GATES: dict[str, Gate] = {
                     "helpers/maintenance/group_discovery_growth_monitor.py",
                     "--check",
                     "--db",
-                    "memory/research.db",
+                    "memory/research.duckdb",
                 ),
             ),
             # tata_seed_coverage_invariant: filer-label maximality guard for

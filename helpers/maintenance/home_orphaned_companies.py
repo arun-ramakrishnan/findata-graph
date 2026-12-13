@@ -38,7 +38,7 @@ if str(_REPO_ROOT) not in sys.path:
 from helpers.core.db import connect  # noqa: E402
 
 REPO_ROOT = _REPO_ROOT
-DEFAULT_DB = REPO_ROOT / "memory" / "research.db"
+DEFAULT_DB = REPO_ROOT / "memory" / "research.duckdb"
 
 # Companies that are real legal entities but lacked a sector home. Sector
 # must be one of the 42 existing ``sector`` hyperedge labels.
@@ -71,7 +71,7 @@ SOURCE_REF = "orphan_homing:2026-11-13"
 
 
 def _connect(db: Path):
-    """Open research.db with FK enforcement (helpers.core.db.connect)."""
+    """Open research.duckdb with FK enforcement (helpers.core.db.connect)."""
     return connect(db_path=db, enable_fk=True)
 
 

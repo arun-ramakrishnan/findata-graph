@@ -135,7 +135,7 @@ def _ensure_agent(conn) -> None:
     )
 
 
-def apply_derivation(conn, facts: list[dict], *, dry_run: bool = True) -> dict:
+def apply_derivation(conn, facts: list[dict], *, dry_run: bool = True) -> dict:  # noqa: C901  # deal-family branch lattice (merger/acquisition/restructure legs)
     """Replace the family with ``facts``; return the change stats."""
     existing: dict[tuple[str, str], int] = {}
     for eid, edge_type, label in conn.execute(

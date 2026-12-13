@@ -1289,7 +1289,7 @@ def test_spawn_and_collect_reports_the_tallest_tree_member() -> None:
     def tree(grandchildren: int, grand: list[str]) -> float:
         spawn = [
             "import subprocess, sys",
-            *["subprocess.run(%r, check=True)" % (grand,)] * grandchildren,
+            *[f"subprocess.run({grand!r}, check=True)"] * grandchildren,
         ]
         out, err, rc, rss = rpb._spawn_and_collect([sys.executable, "-c", "\n".join(spawn)])
         assert rc == 0, err

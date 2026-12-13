@@ -516,7 +516,7 @@ class _KeptCSeriesLease:
                 pass
 
 
-def _c_series_kept_connection() -> tuple[Any, bool]:
+def _c_series_kept_connection() -> tuple[Any, bool]:  # noqa: C901  # wire/file-mode duality branches (quack vs direct attach)
     """Lease the kept C-series connection, opening when none is usable (I7).
 
     The handle is reused only when it is idle, younger than
@@ -1537,6 +1537,30 @@ def _compute_input_fingerprints(  # noqa: C901  # fingerprints: per-input-kind b
         fps["edges:@all"] = f"{fps.get('edges:@all', '0:0')}|{sec_fp}"
     except duckdb.Error:
         pass  # no hyper store: the two units stay empty-derived as before
+    # co_mentioned_in retirement S5: e_comention is projected from the
+    # edition family (newsletter co-mentions ∪ quote participation), so
+    # graph_edges carries zero co_mentioned_in rows and the GROUPING SETS
+    # pass above fingerprints it as a frozen empty count — a hyper-store
+    # change never dirtied the projection (2026-12-15 gate: e_comention
+    # 11863 stale vs 11933 expected). Derive the unit from its hyper
+    # source instead, same law as the S3 part_of/has_company block above;
+    # the walk substrate reads _comention_resolved too, so @all follows.
+    try:
+        com = con.execute(
+            """
+            SELECT COUNT(*), COALESCE(BIT_XOR(hash(he.id, hi.entity_name,
+                   he.label, hi.weight, he.valid_from, he.valid_to)), 0)
+            FROM fin.hyper_edges he
+            JOIN fin.hyper_incidences hi ON hi.edge_id = he.id
+            WHERE he.edge_type = 'edition'
+            """
+        ).fetchone()
+        assert com is not None  # noqa: S101  # ty narrowing; COUNT aggregate always returns one row
+        com_fp = f"edition:{int(com[0])}:{int(com[1])}"
+        fps["edges:co_mentioned_in"] = com_fp
+        fps["edges:@all"] = f"{fps.get('edges:@all', '0:0')}|{com_fp}"
+    except duckdb.Error:
+        pass  # no hyper store: the unit stays empty-derived as before
     # vertices: v_node reads entities (filtered kinds) plus the market_cap
     # tag slice of entity_tags (the correlated subselect in the CTAS).
     ent = con.execute(
@@ -1949,7 +1973,7 @@ def _patch_edge_tables(
     _materialise_walk_substrate(con)
 
 
-def _patch_dirty_tables(tmp_duckdb_path: Path, db_path: Path) -> bool:
+def _patch_dirty_tables(tmp_duckdb_path: Path, db_path: Path) -> bool:  # noqa: C901  # per-table patch legs over the swap-build dirty set
     """graph_rebuild_fast_path S1 core: patch a COPY of the warm cache.
 
     The caller has copied the live cache file to *tmp_duckdb_path*; this
@@ -2016,8 +2040,12 @@ def _patch_dirty_tables(tmp_duckdb_path: Path, db_path: Path) -> bool:
         # S2 narrows "vector input" further: a stable-id vertices change
         # leaves both vector tables bit-identical, so it no longer counts.
         vector_dirty = "embeddings" in dirty or "note_embeddings" in dirty or edge_force_all
+        outcomes = None
         if vector_dirty or not _hnsw_indexes_present(con):
-            _create_hnsw_indexes(con)
+            outcomes = _create_hnsw_indexes(con)
+        # index_and_read_path_reclaim S1: the record reads the catalog, so
+        # an index this lane believed present still reads as lost.
+        _stamp_hnsw_indexes(con, outcomes)
         if edge_force_all or any_edge_dirty:
             _drop_centrality_stamps(con)
         _mark_warm(con, db_path)
@@ -2089,7 +2117,9 @@ def _build_graph(
     _materialise_edges(con)
     _materialise_hyper(con)
     _materialise_note_embeddings(con)
-    _create_hnsw_indexes(con)
+    # index_and_read_path_reclaim S1: record what the catalog holds, right
+    # after the (best-effort) creation — a skipped table leaves a reason.
+    _stamp_hnsw_indexes(con, _create_hnsw_indexes(con))
     # centrality_rebuild_contract: last, on the fully materialised edge
     # set — but only on the explicit stamp lane. Data-only rebuilds
     # drop the stale stamp instead (see the docstring).
@@ -2951,19 +2981,46 @@ def _materialise_note_embeddings(con: duckdb.DuckDBPyConnection) -> int:
     return dims
 
 
-def _create_hnsw_indexes(con: duckdb.DuckDBPyConnection) -> None:
+#: The two persistent HNSW indexes (graph_hnsw_production S1), as
+#: (table, vector column, index name). ``_HNSW_INDEX_NAMES`` is the one
+#: spelling the freshness witness compares against;
+#: helpers/misc/quack_health.py repeats the names to keep its import light
+#: (pinned by tests/test_quack_health.py).
+_HNSW_SPECS: tuple[tuple[str, str, str], ...] = (
+    ("v_embeddings", "embedding", "idx_v_embeddings_emb"),
+    ("v_note_embeddings", "emb", "idx_v_note_embeddings_emb"),
+)
+_HNSW_INDEX_NAMES = frozenset(idx for _table, _col, idx in _HNSW_SPECS)
+_HNSW_META_KEY = "hnsw_indexes"  # build-meta stamp: what the catalog holds
+
+
+def _create_hnsw_indexes(con: duckdb.DuckDBPyConnection) -> dict[str, str]:
     """Create persistent HNSW indexes on the vector tables (graph_hnsw_production S1).
 
     Best-effort: skips tables that are missing or whose embedding column is
     not a fixed-size FLOAT[N] (HNSW refuses FLOAT[] lists). Sets the
     experimental-persistence flag first so the index survives reopen.
     Idempotent: DROP INDEX IF EXISTS then CREATE.
+
+    Returns a per-table outcome for :func:`_stamp_hnsw_indexes`: ``ok``, the
+    skip reason (``missing``, ``not-float``, ``empty``) or
+    ``failed:<exception class>``. A skip used to leave no trace beyond
+    stderr, and the served cache lost both indexes unnoticed
+    (index_and_read_path_reclaim S1). A persistence-pragma failure lands in
+    the same map as ``persistence=failed:<class>`` (S8 of
+    index_and_read_path_reclaim_2026_12_15): the indexes it creates would
+    not survive a reopen, and the quack-health witness only catches that
+    after a restart — the stamp catches it at build time. The happy path
+    keeps stamping plain ``ok`` (no ``persistence=ok`` component), so the
+    recorded format the writer-lane replay asserts is unchanged.
     """
+    outcomes: dict[str, str] = {}
     try:
         con.execute("SET hnsw_enable_experimental_persistence=true")
     except Exception as exc:  # noqa: BLE001
         print(f"WARNING: could not enable hnsw experimental persistence: {exc}", file=sys.stderr)
-    for table, col in (("v_embeddings", "embedding"), ("v_note_embeddings", "emb")):
+        outcomes["persistence"] = f"failed:{type(exc).__name__}"
+    for table, col, idx in _HNSW_SPECS:
         try:
             exists = con.execute(
                 "SELECT 1 FROM information_schema.tables "
@@ -2971,6 +3028,7 @@ def _create_hnsw_indexes(con: duckdb.DuckDBPyConnection) -> None:
                 [table],
             ).fetchone()
             if not exists:
+                outcomes[table] = "missing"
                 continue
             # fixed-size FLOAT[N] only
             typ = con.execute(
@@ -2979,15 +3037,74 @@ def _create_hnsw_indexes(con: duckdb.DuckDBPyConnection) -> None:
                 [table, col],
             ).fetchone()
             if not typ or not str(typ[0]).upper().startswith("FLOAT["):
+                outcomes[table] = "not-float"
                 continue
             n = con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]  # ty: ignore[not-subscriptable]
             if n == 0:
+                outcomes[table] = "empty"
                 continue
-            idx = f"idx_{table}_emb" if col in ("embedding", "emb") else f"idx_{table}_{col}_hnsw"
             con.execute(f"DROP INDEX IF EXISTS {idx}")
             con.execute(f"CREATE INDEX {idx} ON {table} USING HNSW ({col})")
         except Exception as exc:  # noqa: BLE001
             print(f"WARNING: HNSW index on {table} skipped: {exc}", file=sys.stderr)
+            outcomes[table] = f"failed:{type(exc).__name__}"
+        else:
+            outcomes[table] = "ok"
+    return outcomes
+
+
+def _hnsw_indexes_listed(con: duckdb.DuckDBPyConnection) -> set[str]:
+    """Names of the two HNSW indexes the catalog lists (empty when introspection fails)."""
+    try:
+        rows = con.execute(
+            "SELECT index_name FROM duckdb_indexes() "
+            "WHERE schema_name = 'main' "
+            "AND index_name IN ('idx_v_embeddings_emb', 'idx_v_note_embeddings_emb')"
+        ).fetchall()
+    except Exception:  # noqa: BLE001  # introspection failed: rebuild defensively
+        return set()
+    return {r[0] for r in rows}
+
+
+def _stamp_hnsw_indexes(
+    con: duckdb.DuckDBPyConnection, outcomes: dict[str, str] | None = None
+) -> str:
+    """Record what the catalog holds for the two HNSW indexes (index_and_read_path_reclaim S1).
+
+    Stamps ``_build_meta.hnsw_indexes``: ``ok`` when both names are listed,
+    else one ``<table>=<reason>`` pair per missing index. The reason is the
+    creating lane's outcome when it has one, else ``lost`` — the catalog
+    dropped an index nobody reported skipping. A ``persistence=failed:<class>``
+    component is appended when the creating lane could not set the
+    experimental-persistence pragma (S8, index_and_read_path_reclaim): the
+    indexes it created would not survive a reopen even though the catalog
+    lists them now, and the witness only catches that after a restart.
+    Both writer lanes call this
+    last, so a skip or a loss reads as such on the next rebuild, and
+    ``make quack-health`` prints the value when the served cache is missing
+    an index. Reading the catalog rather than the intent is the point.
+    """
+    listed = _hnsw_indexes_listed(con)
+    # an "ok" the creating lane reported is not a reason: the catalog is
+    # the authority, so a missing index reads as lost
+    reasons = {table: why for table, why in (outcomes or {}).items() if why != "ok"}
+    parts = [
+        f"{table}={reasons.get(table, 'lost')}"
+        for table, _col, idx in _HNSW_SPECS
+        if idx not in listed
+    ]
+    if "persistence" in reasons:
+        parts.append(f"persistence={reasons['persistence']}")
+    value = "ok" if not parts else ";".join(parts)
+    # a fresh build runs BEFORE the provenance stamp lane creates
+    # _build_meta — ensure the table (idempotent) first (the
+    # _adopt_id_registry idiom)
+    con.execute(_BUILD_META_DDL)
+    con.execute(
+        "INSERT OR REPLACE INTO _build_meta(key, value) VALUES (?, ?)",
+        (_HNSW_META_KEY, value),
+    )
+    return value
 
 
 def _hnsw_indexes_present(con: duckdb.DuckDBPyConnection) -> bool:
@@ -2998,15 +3115,7 @@ def _hnsw_indexes_present(con: duckdb.DuckDBPyConnection) -> bool:
     is the check; a missing index falls back to the idempotent recreation
     in :func:`_create_hnsw_indexes`.
     """
-    try:
-        rows = con.execute(
-            "SELECT index_name FROM duckdb_indexes() "
-            "WHERE schema_name = 'main' "
-            "AND index_name IN ('idx_v_embeddings_emb', 'idx_v_note_embeddings_emb')"
-        ).fetchall()
-    except Exception:  # noqa: BLE001  # introspection failed: rebuild defensively
-        return False
-    return {r[0] for r in rows} >= {"idx_v_embeddings_emb", "idx_v_note_embeddings_emb"}
+    return _hnsw_indexes_listed(con) >= _HNSW_INDEX_NAMES
 
 
 # centrality_rebuild_contract: the ten stamped tables. A data-only
@@ -4243,11 +4352,14 @@ def _shortest_path_bfs(
                 """,  # noqa: S608  # ?-bound (adjudicated cluster, S13)
                 [level, front_param, src_id, *params],
             )
-            size, found = con.execute(
+            row = con.execute(
                 "SELECT count(*), coalesce(bool_or(id = ?), false) "
                 "FROM _bfs_parents WHERE level = ?",
                 [dst_id, level],
             ).fetchone()
+            if row is None:  # aggregate always yields a row; guard for the Optional type
+                return None
+            size, found = row
             if found:
                 return _bfs_reconstruct(con, src_name, dst_id, dst_name)
             if not size:

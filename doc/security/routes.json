@@ -107,6 +107,12 @@
       ]
     },
     {
+      "path": "/api/graph/hyper/path",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
       "path": "/api/graph/hyper/structure",
       "methods": [
         "GET"

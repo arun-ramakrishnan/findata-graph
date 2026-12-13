@@ -2,7 +2,7 @@
 # Start/stop/status for the resident quack servers (duckdb_20_quack Slice B)
 # in the llama_servers.sh shape.
 #
-#   helpers/misc/quack_servers.sh start [store.duckdb ...]   # default: memory/graph.duckdb
+#   helpers/misc/quack_servers.sh start [store.duckdb ...]   # default: graph + research
 #   helpers/misc/quack_servers.sh stop                       # exact-PID TERM + discovery cleanup
 #   helpers/misc/quack_servers.sh status
 #   helpers/misc/quack_servers.sh restart [store.duckdb ...]
@@ -31,7 +31,7 @@ DISCOVERY="$REPO/memory/.quack.json"
 STOP_DIR="${TMPDIR:-/mnt/data/tmp}/quack-server.stops"
 CHILD="helpers/misc/quack_server_child.py"
 PY="${PYTHON:-$REPO/.venv/bin/python3}"
-DEFAULT_DBS=("memory/graph.duckdb")
+DEFAULT_DBS=("memory/graph.duckdb" "memory/research.duckdb")
 PORT_BASE="${QUACK_PORT_BASE:-9494}"
 
 # All pids currently registered in discovery (live ones only).
@@ -104,10 +104,20 @@ for e in (disc.values() if isinstance(disc, dict) else []):
     [ "${#todo[@]}" -eq 0 ] && { echo "quack-server: all requested stores already served"; return 0; }
     # Rotate the previous log: restarts never destroy failure evidence.
     if [ -f "$LOG" ]; then mv -f "$LOG" "$LOG.prev"; fi
-    local i=0
+    local db
     for db in "${todo[@]}"; do
-        local port=$((PORT_BASE + i))
-        i=$((i + 1))
+        # Port = the store's index in the REQUESTED set, not its position
+        # in the todo list: an incremental start (some stores already
+        # served) must not hand todo[0] the base port that a live server
+        # already owns (2026-12-15 — adding research while graph served
+        # shadow-bound 9494 and the child refused).
+        local idx=0
+        local cand
+        for cand in "${dbs[@]}"; do
+            [ "$cand" = "$db" ] && break
+            idx=$((idx + 1))
+        done
+        local port=$((PORT_BASE + idx))
         echo "starting quack server for $db on port $port (log $LOG) ..."
         setsid bash -c "cd \"$REPO\" && exec \"$PY\" $CHILD --db \"$db\" \
             --discovery \"$DISCOVERY\" --stop-file \"$STOP_DIR/$db.stop\" --port \"$port\" \
@@ -168,8 +178,12 @@ do_status() {
 import json
 disc = json.load(open('$DISCOVERY'))
 print(', '.join(f\"{a}={e['path']}\" for a, e in sorted(disc.items()) if isinstance(e, dict)))" 2>/dev/null || true)
-    local health="down"
-    if "$PY" "$HERE/quack_health.py" --discovery "$DISCOVERY" >/dev/null 2>&1; then health="ok"; fi
+    # quack_health exits 1 on a dead server AND on a live one missing the
+    # graph cache's HNSW indexes (index_and_read_path_reclaim S1) — report
+    # the second as degraded, not down.
+    local health="down" hout
+    if hout=$("$PY" "$HERE/quack_health.py" --discovery "$DISCOVERY" 2>&1); then health="ok"
+    elif [[ "$hout" == *"HNSW indexes missing"* ]]; then health="degraded"; fi
     echo "quack servers: pids [$pids] health=$health dbs=[$dbs]"
 }
 

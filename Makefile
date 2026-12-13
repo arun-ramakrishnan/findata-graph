@@ -140,10 +140,10 @@ help:           ## Show available targets (alphabetical; entries generated from 
 > @echo "  live-invariants          Run ONLY the live-marked invariant tests (-m live, xdist -n auto; skip-safe on pristine clone)"
 > @echo "  llamacpp-build           Build the unified llama-server into models/llamacpp/bin (vendor/llamacpp recipe: pinned llama.cpp + qwen2vl patch — one binary serves embgemma :8732 AND teleocr :8731)"
 > @echo "  llamacpp-health          One-shot probe of the always-on legs: :8732 embgemma (identity + 768d) and :8733 granite (identity + 384d); teleocr :8731 opt-in (llamacpp_health.py --ocr)"
-> @echo "  llamacpp-start           Daemon-start the always-on pair (embgemma :8732 + granite :8733) via llama_servers.sh — idempotent (a bound port skips), health-waits, logs $${TMPDIR:-/mnt/data/tmp}/<target>.log (rotated to .prev); TELEOCR=1 adds teleocr :8731"
-> @echo "  llamacpp-stop            Stop all llama-server legs (exact port-holder TERM + port-free wait; teleocr included)"
-> @echo "  llamacpp-status          Per-leg pids + :8731/:8732/:8733 health"
 > @echo "  llamacpp-restart         Stop then start (same leg set unless TELEOCR=1 given)"
+> @echo "  llamacpp-start           Daemon-start the always-on pair (embgemma :8732 + granite :8733) via llama_servers.sh — idempotent (a bound port skips), health-waits, logs $${TMPDIR:-/mnt/data/tmp}/<target>.log (rotated to .prev); TELEOCR=1 adds teleocr :8731"
+> @echo "  llamacpp-status          Per-leg pids + :8731/:8732/:8733 health"
+> @echo "  llamacpp-stop            Stop all llama-server legs (exact port-holder TERM + port-free wait; teleocr included)"
 > @echo "  maint                    Routine maintenance: db_maint + snapshot + graph-rebuild + stamp-centrality + csr-rebuild (always-safe)"
 > @echo "  maint-full               Post-ingest re-derivation: PRE_FULL index refresh (sync-tags, note-search) + maint + TIER2_STEPS (sector gates, company-embeddings, doc-search, analytics, insights, events, re-snapshot)"
 > @echo "  md-lint                  Markdown lint via pinned markdownlint-cli2 — doc/ prose base + findata Tier-1 defect rules (qa-gated; needs Node, SKIP without; proposal: markdown_lint_adoption)"
@@ -163,7 +163,7 @@ help:           ## Show available targets (alphabetical; entries generated from 
 > @echo "  qa                       Run lint + markdown lint + types + deptry + static + pytest + notes + integrity + schema-check + snapshot in PARALLEL (default 4 jobs; override: make qa -j N; run-all — failures reported at the end; appends outputs/qa_report.md)"
 > @echo "  quack-health             One-shot wire probe of every resident quack server: SELECT 1 + duckdb_tables resolution per store"
 > @echo "  quack-restart            Restart the resident quack servers (same store set unless QUACK_DBS given)"
-> @echo "  quack-start              Start resident quack servers, ONE PER STORE — default memory/graph.duckdb, or QUACK_DBS=\"memory/graph.duckdb memory/convo_search.duckdb\"; ports QUACK_PORT_BASE+i; file-mode writes to served stores are refused (split-brain guard)"
+> @echo "  quack-start              Start resident quack servers, ONE PER STORE — default memory/graph.duckdb + memory/research.duckdb, or QUACK_DBS=\"memory/graph.duckdb memory/convo_search.duckdb\"; ports QUACK_PORT_BASE+i; file-mode writes to served stores are refused (split-brain guard)"
 > @echo "  quack-status             Resident quack servers status: live pids + per-store wire probe"
 > @echo "  quack-stop               Stop all resident quack servers (exact-PID TERM→KILL each, discovery + stop files removed)"
 > @echo "  quote-coverage           S0 quote capture coverage audit (advisory, read-only; per-note 95% tripwire + watchlist + salvage measurement)"
@@ -513,15 +513,15 @@ stamp-centrality: ## Re-stamp v_centrality_* tables on the warm cache (lane-serv
 > @echo "✓ Centrality cache stamped (v_centrality_* tables warm; lane-served metrics skipped)"
 
 csr:             ## Build the CSR substrate (memory/csr/; shortest-path fast lane)
-> .venv/bin/python3 helpers/graph/csr.py --db memory/research.db --out memory/csr
-> .venv/bin/python3 helpers/graph/csr.py --db memory/research.db --out memory/csr --verify
+> .venv/bin/python3 helpers/graph/csr.py --db memory/research.duckdb --out memory/csr
+> .venv/bin/python3 helpers/graph/csr.py --db memory/research.duckdb --out memory/csr --verify
 
 csr-check:       ## Check CSR substrate freshness (exit 1 if stale; also run by make advisory)
-> .venv/bin/python3 helpers/graph/csr.py --db memory/research.db --out memory/csr --check
+> .venv/bin/python3 helpers/graph/csr.py --db memory/research.duckdb --out memory/csr --check
 
 csr-rebuild:     ## Rebuild the CSR substrate regardless of freshness
-> .venv/bin/python3 helpers/graph/csr.py --db memory/research.db --out memory/csr
-> .venv/bin/python3 helpers/graph/csr.py --db memory/research.db --out memory/csr --verify
+> .venv/bin/python3 helpers/graph/csr.py --db memory/research.duckdb --out memory/csr
+> .venv/bin/python3 helpers/graph/csr.py --db memory/research.duckdb --out memory/csr --verify
 
 near-duplicates: ## Report near-duplicate note pairs above cosine 0.9 (rename tripwire; READ-ONLY — triage by hand, remediation is user-held)
 > python3 helpers/graph/query.py near-duplicates --min-sim 0.9

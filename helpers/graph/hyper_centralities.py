@@ -316,7 +316,13 @@ def _cli(argv: list[str] | None = None) -> int:
                 }
                 for n, v in values.items()
             }
-            n = write_analytics(metric, payload)
+            # replace_population (graph_analytics_integrity S1/S4): the stored
+            # population of these three metrics is exactly the incoming keys,
+            # so a plain UPSERT would strand rows for entities that left the
+            # incidence population (ho_pagerank/s_betweenness/s_closeness
+            # drifted 115 orphans 2026-12-15; siblings pass the flag —
+            # hyper_communities.py:425, hyper_core_periphery.py:135).
+            n = write_analytics(metric, payload, replace_population=True)
             print(f"APPLY: wrote {n} rows (metric {metric})")
     else:
         print("DRY-RUN (use --apply to persist to graph_analytics)")

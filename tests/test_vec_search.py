@@ -337,3 +337,43 @@ class TestEmbedStoreConsolidation:
         finally:
             after.close()
         assert n == 1  # only the seeded row -- the in-memory main never landed
+
+
+# ----- S4 (index_and_read_path_reclaim_2026_12_15): no vss on mirror open --
+
+
+class TestOpenPragmasNoVss:
+    """The mirror open loads fts only; the DuckDB version is pinned.
+
+    The array cosine scalars moved into core on DuckDB 2.0.x (measured in
+    bench_data/graph_hnsw_regression/probes/probe11_vss_autoload.py), so
+    ``_OPEN_PRAGMAS`` stopped INSTALL/LOADing vss (55.3 ms per connection,
+    probe10_vss_load). On a downgrade where the scalars stop being core,
+    this fails loudly here instead of the vectorized scans failing at
+    runtime.
+    """
+
+    def test_pragmas_carry_no_vss_or_hnsw(self):
+        assert VS._OPEN_PRAGMAS == ("INSTALL fts", "LOAD fts")
+
+    def test_scalars_resolve_without_vss_on_the_pinned_version(self):
+        import duckdb as _duckdb
+
+        major = int(_duckdb.__version__.split(".")[0])
+        assert major >= 2, (
+            f"DuckDB {_duckdb.__version__}: the array cosine scalars may no "
+            "longer be core — re-check probe11_vss_autoload and restore the "
+            "vss LOAD in vec_search._OPEN_PRAGMAS if they are not"
+        )
+        con = _duckdb.connect(":memory:")
+        try:
+            v = con.execute(
+                "SELECT array_cosine_distance([0.1, 0.2]::FLOAT[2], [0.2, 0.1]::FLOAT[2])"
+            ).fetchone()[0]
+            assert v is not None
+            row = con.execute(
+                "SELECT loaded FROM duckdb_extensions() WHERE extension_name = 'vss'"
+            ).fetchone()
+            assert row is None or not row[0]  # vss never loaded on this path
+        finally:
+            con.close()

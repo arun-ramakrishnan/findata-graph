@@ -18053,3 +18053,73 @@ enrich, maint and db_engine suites after S11, and 76/77 in the perf-runner
 suite (`test_rss_floor_is_this_process_high_water_mark` failed once in the
 full file and passed alone). No full gate ran; ruff, md-lint and
 static_checks were clean at close.
+
+## 620. Graph-cache HNSW witness + read-path reclaims 2026-12-15 — eight slices over the graph cache and its read paths (#618/#619 leftovers)
+
+**Date:** hunted 2026-12-15, filed 2026-12-15, executed 2026-12-15 ·
+**Area:** `app.py`, `helpers/graph/`, `helpers/core/`, `helpers/misc/`,
+`helpers/maintenance/`, `tests/`, `doc/security/routes.json`.
+
+Follows #618/#619 (read-path arcs). Proposal
+`doc/improvements/archive/graph/index_and_read_path_reclaim_2026_12_15.md`;
+verdicts with full numbers in
+`bench_data/graph_hnsw_regression/verdicts.md` (19 verdicts + measurements).
+
+- **S1** HNSW record/witness/pin: the rebuild's stamp record carries the
+  index outcome (`hnsw_indexes=[...]` in `_build_meta`), `quack_health`
+  witnesses the pair SERVER-side (`duckdb_indexes()` on a wire attachment
+  answers from the client's shadow catalog and lists nothing — the
+  "missing index" that started this arc was that artifact, verdict 11;
+  the catalog read ships via `quack_query_by_name`), and a real-index
+  test pins both names.
+- **S2** personalized-PageRank request memo, keyed by store generation:
+  785–901 ms compute per call → ≈31 ms repeat.
+- **S3** row-wrap sites measured and closed with NO conversion: the named
+  sites were already positional; cloud's remaining ~545 ms is SQL scan +
+  dict build + serialization.
+- **S4** search-mirror open drops the unused `vss` extension load:
+  55.3 ms per connection.
+- **S5** `/api/graph/hyper/path` — `metapath.hyper_path` finally has a
+  caller; payload `{"path": dict|null}`, warm median 76.0 ms route /
+  67.9 ms direct, `max_hops` 1–4, 400-shape checks live.
+- **S6** bookkeeping: dead `embed_store.db` registry entry dropped;
+  silent-swallow audit recorded (its one record-classified candidate
+  became S8).
+- **S7** research-lease pool — implemented, measured, REVERTED (measure-
+  first rule): probe19b/c show 0.00 funnel opens per warm request on
+  every probed route (the stamp fast lane, the S2 memo and the graph
+  pool already moved warm reads off the research store); only
+  `hyper/path` opens (4.00/req at 0.31 ms). The bare warm open (23.91 ms
+  median) is latent, paid on cold starts and direct callers.
+- **S8** persistence-pragma stamping: a failed
+  `hnsw_enable_experimental_persistence` set now records
+  `persistence=failed:<Exception>` in the stamp record instead of a
+  plain `ok` (display-only — the setting only exists after `LOAD vss`,
+  verdict 5); writer-lane replay format unchanged; 29 fast-path tests.
+
+Duckdb-only residue (operator-directed, same day): the empty
+`memory/research.db` vestige deleted (caveat: any raw `sqlite3.connect`
+to that path re-creates it empty — a rollback has no data behind it;
+rollback means backup restore, now stated in the `helpers/core/db.py`
+door docstring); the two maintenance writers' `DEFAULT_DB` literals are
+`research.duckdb` (`helpers/maintenance/home_orphaned_companies.py:41`,
+`helpers/maintenance/foreign_links_apply.py:34`); `memory/research.duckdb`
+is now served over the quack wire beside the graph cache (port 9495,
+`DEFAULT_DBS` covers both stores in `helpers/misc/quack_servers.sh`),
+which also fixed a real port bug — the port was
+`PORT_BASE + index-in-todo-list`, so an incremental start handed the new
+store the base port a live server already owned (the child's shadow-bind
+check refused it); the port is now the store's index in the REQUESTED
+set. Wire verified end to end (`WireConnection`, 113,008
+hyper_incidences rows, funnel transparent, `quack-health` green for both
+dbs). The live static check reading indexes from the served research
+store is wire-aware now (`_server_index_names` in
+`tests/test_static_checks.py` ships the catalog read server-side). One
+pre-existing drift fixed in passing: the Makefile help block's
+llamacpp lines were out of alphabetical order (gate check).
+
+Targeted suites only (per the arc rule): 40 at the S5/S6/S8 mid-arc
+close, 148 static_checks at archive time (includes the Proposal
+lifecycle + Makefile-help checks), fast-path 29, quack_health suite
+green; ruff and md-lint clean on touched files; `search-fresh` applied.
+No full gate ran (operator call).

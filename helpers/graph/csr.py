@@ -68,9 +68,9 @@ from helpers.graph.edge_projection import pairs  # noqa: E402  # needs the shim 
 # stale entry is never served (drift -> fresh=False -> SQL fallback, the
 # same loud fallback doctrine the manifest gate already enforces). Only the
 # derived artefacts (mmaps + names + pos) are memoised.
-# The lane's heal proof (_restamp) reads the research store; a bare
-# research.db path is routed to the canonical store by the engine selector.
-_DEFAULT_RESEARCH_DB = _PROJECT_ROOT / "memory" / "research.db"
+# The lane's heal proof (_restamp) reads the research store; the store
+# resolves through the selector-aware door (wire-served included).
+_DEFAULT_RESEARCH_DB = _PROJECT_ROOT / "memory" / "research.duckdb"
 
 _CACHE: dict[
     tuple[str, str | None],
@@ -164,7 +164,7 @@ def _manifest(
 
 
 def _write(
-    out: Path,
+    out: str | Path,
     names: list[str],
     offsets_bin: bytes,
     neighbors_bin: bytes,
@@ -203,7 +203,6 @@ def _write(
         tpath.write_bytes(payload)
     for dest, tpath, _payload in stage:
         os.replace(tpath, dest)
-    return manifest
 
 
 def load(
@@ -528,7 +527,7 @@ def try_shortest_path(
         if attempt or target is None or not _restamp(out, db_path or _DEFAULT_RESEARCH_DB, target):
             _announce_stale(cache_key, entry[0].get("generation") if entry else target)
             return None, False
-    assert entry is not None
+    assert entry is not None  # noqa: S101  # cache-hit narrowing invariant (type refinement)
     manifest, offsets, neighbors, names, pos = entry
     if src == dst:
         # CSR universe is edge ENDPOINTS, so a known-but-edgeless entity is

@@ -12,6 +12,7 @@ import json
 import sqlite3
 import threading
 import time
+from collections import OrderedDict
 
 import pytest
 
@@ -1647,6 +1648,76 @@ class TestHyperFeatures:
         ]
 
 
+# ----- S5 (index_and_read_path_reclaim_2026_12_15): /api/graph/hyper/path -- #
+# Exposes helpers.graph.metapath.hyper_path over the seeded SQLite star
+# store. Hermetic by patching metapath.DB_PATH (the route passes the path
+# explicitly at call time, so the patch reaches the function) — the
+# route never touches the app's graph/research doors.
+
+
+class TestHyperPath:
+    @staticmethod
+    def _patch_store(monkeypatch, tmp_path):
+        from helpers.graph import metapath
+
+        monkeypatch.setattr(metapath, "DB_PATH", tmp_path / "unit_graph.db")
+        metapath._HYPER_CACHE.clear()
+        return metapath
+
+    def test_distance1_payload_equals_function_dict(self, unit_client, monkeypatch, tmp_path):
+        mp = self._patch_store(monkeypatch, tmp_path)
+        # db_path explicitly: the default binds at def time, so a bare call
+        # would read the production store, not the patched fixture.
+        expected = mp.hyper_path("HDFC Bank", "ICICI Bank", db_path=mp.DB_PATH)
+        assert expected is not None and expected["s_distance"] == 1
+        # jsonify renders the function's `shared` tuples as JSON arrays —
+        # compare across the JSON boundary, not object identity.
+        expected = json.loads(json.dumps(expected))
+        r = unit_client.get("/api/graph/hyper/path?a=HDFC Bank&b=ICICI Bank")
+        assert r.status_code == 200
+        assert r.get_json() == {"path": expected}
+
+    def test_unreachable_pair_is_path_null(self, unit_client, monkeypatch, tmp_path):
+        mp = self._patch_store(monkeypatch, tmp_path)
+        # Banking vs Technology members: no shared hyperedge, no bridge
+        # within the default ceiling — the function answers None itself.
+        assert mp.hyper_path("HDFC Bank", "Infosys", db_path=mp.DB_PATH) is None
+        r = unit_client.get("/api/graph/hyper/path?a=HDFC Bank&b=Infosys")
+        assert r.status_code == 200
+        assert r.get_json() == {"path": None}
+
+    def test_zero_hop_self_pair(self, unit_client, monkeypatch, tmp_path):
+        self._patch_store(monkeypatch, tmp_path)
+        r = unit_client.get("/api/graph/hyper/path?a=Infosys&b=Infosys")
+        assert r.status_code == 200
+        body = r.get_json()["path"]
+        assert body["s_distance"] == 0 and body["walk"] == ["Infosys"]
+
+    def test_max_hops_ceiling_changes_the_answer(self, unit_client, monkeypatch, tmp_path):
+        mp = self._patch_store(monkeypatch, tmp_path)
+        expected = json.loads(
+            json.dumps(mp.hyper_path("HDFC Bank", "ICICI Bank", max_hops=1, db_path=mp.DB_PATH))
+        )
+        assert expected["s_distance"] == 1
+        r = unit_client.get("/api/graph/hyper/path?a=HDFC Bank&b=ICICI Bank&max_hops=1")
+        assert r.status_code == 200
+        assert r.get_json() == {"path": expected}
+
+    def test_missing_params_are_400(self, unit_client, monkeypatch, tmp_path):
+        self._patch_store(monkeypatch, tmp_path)
+        for qs in ("", "a=HDFC Bank", "b=ICICI Bank", "a=&b=ICICI Bank"):
+            r = unit_client.get(f"/api/graph/hyper/path?{qs}")
+            assert r.status_code == 400, qs
+            assert "missing required parameter" in r.get_data(as_text=True)
+
+    def test_bad_max_hops_is_400(self, unit_client, monkeypatch, tmp_path):
+        self._patch_store(monkeypatch, tmp_path)
+        for bad in ("abc", "0", "-1", "5", "1.5"):
+            r = unit_client.get(f"/api/graph/hyper/path?a=HDFC Bank&b=ICICI Bank&max_hops={bad}")
+            assert r.status_code == 400, bad
+            assert "max_hops" in r.get_data(as_text=True)
+
+
 # ----- AVAIL-1: near-duplicates memo + corpus ceiling --------------------- #
 # (doc/improvements/archive/security/near_duplicates_api_compute_cap.md) The
 # unauthenticated O(n^2) self-join is memoized per cache generation and
@@ -1925,7 +1996,7 @@ class TestS4ResearchConnLease:
     )
 
     @pytest.fixture()
-    def s4_client(self, tmp_path, monkeypatch):
+    def s4_client(self, tmp_path, monkeypatch):  # noqa: C901  # fixture setup branches (per-endpoint seeding legs)
         import sys
 
         import helpers.core.db_engine as dbe
@@ -2160,3 +2231,85 @@ class TestS5S6HeaderMemos:
         assert r.status_code == 200, r.get_json()
         assert unit_client.get("/api/graph/stats").status_code == 200
         assert calls["n"] == 2, "a refresh request must invalidate the memo"
+
+
+# ----- /api/graph/personalized-pagerank request memo ---------------------- #
+# (index_and_read_path_reclaim_2026_12_15 S2)
+
+
+class TestPersonalizedPagerankMemo:
+    """Repeat requests answer from the generation-keyed memo; every axis
+    that can change the result forces a recompute; the LRU cap evicts."""
+
+    RESULT = {"Zeta Corp": 0.4, "Alpha Corp": 1.0, "Mid Corp": 0.5}
+
+    @pytest.fixture(autouse=True)
+    def _memo_env(self, monkeypatch):
+        self.calls: list[dict] = []
+        self.generation = "g1"
+        monkeypatch.setattr(A, "_PPR_RESULT_MEMO", OrderedDict())
+        monkeypatch.setattr(A, "_PPR_RESULT_MEMO_MAX", 2)
+        monkeypatch.setattr(A, "_memo_generation", lambda con: self.generation)
+        import helpers.graph.algorithms as alg
+
+        def fake_compute(metric, **kwargs):
+            assert metric == "pagerank_personalized"
+            self.calls.append(kwargs)
+            return dict(self.RESULT)
+
+        monkeypatch.setattr(alg, "compute", fake_compute)
+        yield
+
+    def _get(self, client, seed="A", query=""):
+        r = client.get(f"/api/graph/personalized-pagerank?seed={seed}{query}")
+        assert r.status_code == 200, (seed, query, r.get_data(as_text=True)[:300])
+        return r
+
+    def test_repeat_answers_from_the_memo(self, unit_client):
+        r1 = self._get(unit_client).get_json()
+        r2 = self._get(unit_client).get_json()
+        assert r1["source"] == "compute" and r2["source"] == "memo"
+        assert set(r1) == {"seed", "alpha", "sector", "source", "n", "results"}
+        assert r1["results"] == r2["results"] and r1["n"] == r2["n"] == 3
+        assert len(self.calls) == 1
+
+    def test_result_axes_recompute_and_rehit(self, unit_client):
+        assert self._get(unit_client, query="&alpha=0.85").get_json()["source"] == "compute"
+        assert self._get(unit_client, query="&alpha=0.9").get_json()["source"] == "compute"
+        assert self._get(unit_client, query="&alpha=0.85").get_json()["source"] == "memo"
+        assert self._get(unit_client, query="&sector=1").get_json()["source"] == "compute"
+        assert self._get(unit_client, query="&sector=1").get_json()["source"] == "memo"
+        assert len(self.calls) == 3
+        assert [c["alpha"] for c in self.calls] == [0.85, 0.9, 0.85]
+        assert [c["sector_scope"] for c in self.calls] == [False, False, True]
+
+    def test_generation_bump_forces_recompute(self, unit_client):
+        assert self._get(unit_client).get_json()["source"] == "compute"
+        assert self._get(unit_client).get_json()["source"] == "memo"
+        self.generation = "g2"
+        r3 = self._get(unit_client).get_json()
+        assert r3["source"] == "compute"
+        assert len(self.calls) == 2
+
+    def test_missing_generation_never_caches(self, unit_client):
+        self.generation = None
+        assert self._get(unit_client).get_json()["source"] == "compute"
+        assert self._get(unit_client).get_json()["source"] == "compute"
+        assert len(self.calls) == 2
+        assert len(A._PPR_RESULT_MEMO) == 0
+
+    def test_lru_cap_evicts_oldest(self, unit_client):
+        for seed in ("A", "B", "C"):
+            assert self._get(unit_client, seed=seed).get_json()["source"] == "compute"
+        assert len(A._PPR_RESULT_MEMO) == 2
+        # A was the oldest entry: evicted by the cap of 2.
+        assert self._get(unit_client, seed="A").get_json()["source"] == "compute"
+        assert len(self.calls) == 4
+
+    def test_top_slices_share_one_cached_entry(self, unit_client):
+        r1 = self._get(unit_client, query="&top=1").get_json()
+        r2 = self._get(unit_client, query="&top=3").get_json()
+        assert r1["source"] == "compute" and r2["source"] == "memo"
+        assert r1["results"][0] == r2["results"][0]
+        assert r1["n"] == r2["n"] == 3 and len(r2["results"]) == 3
+        assert len(self.calls) == 1

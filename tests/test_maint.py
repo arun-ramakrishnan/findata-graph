@@ -697,9 +697,11 @@ class TestReport:
 
     def test_success_run_appends_table_no_tails(self, monkeypatch):
         # Hermetic: a resident quack server on the box would otherwise skip
-        # the two file-lane steps and the N/N count below would read 8/10
-        # (the skip-masking fix made that live state VISIBLE).
+        # the two file-lane steps (and rederive-hyper under the wire-unsafe
+        # guard) and the N/N count below would read 8/10 (the skip-masking
+        # fix made that live state VISIBLE).
         monkeypatch.setattr(maint, "_graph_store_served", lambda: False)
+        monkeypatch.setattr(maint, "_research_store_served", lambda: False)
         monkeypatch.setattr(
             maint.subprocess,
             "Popen",
@@ -720,6 +722,7 @@ class TestReport:
         the table and break out of the ok count — never `✓ OK` at 0.00s in
         an `N/N steps ok` line (30 of 51 real runs were masked that way)."""
         monkeypatch.setattr(maint, "_graph_store_served", lambda: True)
+        monkeypatch.setattr(maint, "_research_store_served", lambda: True)
         monkeypatch.setattr(
             maint.subprocess,
             "Popen",
@@ -728,9 +731,11 @@ class TestReport:
         assert maint.main([]) == 0  # a skip is by-design continuation, not failure
         text = self._read().split("# make maint — maint report")[-1]
         n = len(maint.TIER1_STEPS)
-        assert text.count("⊘ SKIP (served store)") == 2  # graph-rebuild + stamp-centrality
+        assert (
+            text.count("⊘ SKIP (served store)") == 3
+        )  # graph-rebuild + stamp-centrality + rederive-hyper
         assert "✓ OK" in text  # the non-file-lane steps really ran
-        assert f"{n - 2}/{n} steps ok · 2 skipped (served store)" in text
+        assert f"{n - 3}/{n} steps ok · 3 skipped (served store)" in text
         assert "maint PASS" in text  # verdict unchanged — but the count is honest
 
     def test_failed_step_gets_tail_and_fail_row(self, monkeypatch):

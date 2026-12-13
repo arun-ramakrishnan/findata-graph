@@ -462,7 +462,7 @@ class TestS1ArrayFetchParity:
             1,
         )
         ns = dict(vars(nq))
-        exec(compile(src, "<s1-placeholder-variant>", "exec"), ns)
+        exec(compile(src, "<s1-placeholder-variant>", "exec"), ns)  # noqa: S102  # test loads the S1 placeholder variant source under its own namespace
         return ns["search_notes_duckdb"]
 
     def test_contract_parity_hybrid_off(self, sidecar):

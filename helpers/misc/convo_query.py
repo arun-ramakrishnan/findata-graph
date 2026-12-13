@@ -624,6 +624,38 @@ def _row_mask(
     return mask
 
 
+def _argsort_topk_desc(x, k: int):
+    """Indices of the k largest entries of the 1-d float array x, tie- and
+    NaN-resolved exactly like ``np.argsort(-x, kind="stable")[:k]``: an O(n)
+    threshold partition, then a stable sort of only the candidates at it.
+
+    NaN ranks LAST in the full stable argsort (-x keeps NaN, which sorts at
+    the end), while np.partition treats NaN as largest — so the threshold
+    must run on a NaN->-inf key whenever NaN is present, and the NaN rows
+    are appended in index order only after every finite row.
+    """
+    import numpy as np
+
+    n = int(x.shape[0])
+    k = min(int(k), n)
+    if k <= 0:
+        return np.empty(0, dtype=np.intp)
+    if np.isnan(x).any():
+        key = np.where(np.isnan(x), -np.inf, x)
+        thr = np.partition(key, n - k)[n - k]
+        cand = np.flatnonzero(key >= thr)
+        finite = cand[~np.isnan(x[cand])]  # thr == -inf admits NaN(-inf) rows
+        return np.concatenate(
+            [
+                finite[np.argsort(-key[finite], kind="stable")],
+                np.flatnonzero(np.isnan(x)),
+            ]
+        )[:k]
+    thr = np.partition(x, n - k)[n - k]
+    cand = np.flatnonzero(x >= thr)
+    return cand[np.argsort(-x[cand], kind="stable")[:k]]
+
+
 def _cos_hits_numpy(
     con: ConvoConnections,
     qv: list[float],
@@ -667,10 +699,12 @@ def _cos_hits_numpy(
             return []
         sub = scores[idx]
         k = min(int(limit), int(idx.size))
-        order = np.argsort(-sub, kind="stable")[:k]
-        sel = idx[order]
+        sel = idx[_argsort_topk_desc(sub, k)]
     else:
-        sel = np.argsort(-scores, kind="stable")[: int(limit)]
+        # top-`limit` rows only: O(n) threshold + stable sort of just the
+        # candidates at it — tie/NaN-exact vs the full stable argsort
+        # (_argsort_topk_desc); a full corpus argsort is not.
+        sel = _argsort_topk_desc(scores, int(limit))
     if sel.size == 0:
         return []
     dist = 1.0 - scores[sel]  # array_cosine_distance for unit vectors

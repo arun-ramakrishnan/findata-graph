@@ -579,7 +579,7 @@ def _newest(rows: list[dict]) -> dict | None:
 
 
 # --------------------------------------------------------------------- S1
-def plan_s1(con, masters: dict[str, list[dict]]) -> dict:
+def plan_s1(con, masters: dict[str, list[dict]]) -> dict:  # noqa: C901  # planner branch lattice (per-master merge/drop/rename classes)
     """For each note-backed .BO entity: find its NSE twin and decide."""
     nse = masters.get("NSE", [])
     by_isin: dict[str, list[dict]] = collections.defaultdict(list)
@@ -900,10 +900,10 @@ def _refs(con, name: str) -> dict[str, int]:
         for c in cols:
             try:
                 n = con.execute(
-                    f'select count(*) from "{t}" where "{c}" = ?',
-                    [name],  # noqa: S608  # identifiers from the schema probe
+                    f'select count(*) from "{t}" where "{c}" = ?',  # noqa: S608  # identifiers from the schema probe
+                    [name],
                 ).fetchone()[0]
-            except Exception:  # noqa: BLE001, S110  # non-text columns reject the comparison
+            except Exception:  # noqa: BLE001, S112  # non-text columns reject the comparison
                 continue
             if n:
                 out[f"{t}.{c}"] = n
@@ -945,7 +945,7 @@ def apply_folds(con, plan: list[dict], today: str) -> dict:
     # fold_identifiers rewrites this table per entity; a variant row is stale
     # the moment its entity folds
     con.execute(
-        "delete from entity_resolution_status where entity_name in ("
+        "delete from entity_resolution_status where entity_name in ("  # noqa: S608  # ?-bound IN-list over live entities
         + ",".join("?" * len(live))
         + ")",
         [r["variant"] for r in live],
@@ -973,7 +973,7 @@ def apply_folds(con, plan: list[dict], today: str) -> dict:
 
 
 # --------------------------------------------------------------------- S5
-def plan_s5(con, masters: dict[str, list[dict]]) -> dict:
+def plan_s5(con, masters: dict[str, list[dict]]) -> dict:  # noqa: C901  # planner branch lattice (per-master merge/drop/rename classes)
     """NSE equity rows with no identifier link and no entity ticker. Only a
     real ISIN vouches for a listing — the D16 backfill left pseudo-IDs
     (``NSE:DRAGARWQ``) on rows that are not listings."""
@@ -1094,16 +1094,15 @@ def _price_census(tickers: list[str]) -> dict:
         return {"checked": 0, "with_prices": 0, "rows": 0}
     con = duckdb.connect(":memory:", **memory_cap_config())  # sidecar via view
     try:
-        con.execute(f"create view px as select symbol from read_parquet('{PRICE_PARQUET}')")
+        con.execute(f"create view px as select symbol from read_parquet('{PRICE_PARQUET}')")  # noqa: S608  # module-constant parquet path
         with_prices = 0
         total = 0
         for i in range(0, len(tickers), 500):
             chunk = tickers[i : i + 500]
             ph = ",".join("?" * len(chunk))
-            row_n = con.execute(
-                f"select count(distinct symbol) from px where symbol in ({ph})", chunk
-            ).fetchone()
-            row_m = con.execute(f"select count(*) from px where symbol in ({ph})", chunk).fetchone()
+            stmt_n = f"select count(distinct symbol) from px where symbol in ({ph})"  # noqa: S608  # ?-bound IN-list chunks
+            row_n = con.execute(stmt_n, chunk).fetchone()
+            row_m = con.execute(f"select count(*) from px where symbol in ({ph})", chunk).fetchone()  # noqa: S608  # ?-bound IN-list chunks
             with_prices += row_n[0] if row_n else 0
             total += row_m[0] if row_m else 0
     finally:
@@ -1189,7 +1188,7 @@ def apply_s9(con) -> int:
     return cur[0] if cur else 0
 
 
-def main() -> int:
+def main() -> int:  # noqa: C901  # CLI arg dispatcher (one branch per mode/flag combination)
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

@@ -30,10 +30,9 @@ old extension mirror had to leave research.db because DuckDB's SQLite
 scanner cannot catalog-scan a database containing extension virtual
 tables ("no such module" on ATTACH -- same regression class as spellfix1
 tables). The DuckDB sidecar has no such constraint and needs no index
-maintenance at query time; connections still INSTALL/LOAD the vss
-extension because its array cosine functions serve the scans, and the
-historical HNSW persistence SET is kept on open (harmless with no index,
-and it keeps the module correct if an index is ever reintroduced).
+maintenance at query time; connections load only fts — the array cosine
+scalars are core functions on DuckDB 2.0.1, so the vss extension does
+not load at all (index_and_read_path_reclaim_2026_12_15 S4).
 
 Three entry points (signatures unchanged from the extension era):
 
@@ -162,15 +161,17 @@ def _resolve_cache_conn(conn):
     return open_cache_conn()
 
 
-# Extension + pragma set applied on open. No HNSW index exists here since
-# 2026-11-22, so the persistence SET is vestigial-but-harmless; the vss LOAD
-# is load-bearing (array cosine functions serve the vectorized scans).
-_HNSW_PRAGMAS = (
+# Extension + pragma set applied on open. The array cosine scalars are CORE
+# functions on DuckDB 2.0.1 (probe11_vss_autoload: they resolve with vss
+# never installed, `internal: True` in duckdb_functions()), and the mirror
+# has carried no HNSW index since 2026-11-22 (search_lane_hnsw_rollout S0),
+# so nothing here needs the vss extension — and loading it cost 55.3 ms per
+# connection (probe10_vss_load). index_and_read_path_reclaim_2026_12_15 S4
+# dropped it; tests/test_vec_search.py pins the DuckDB version — reopen the
+# LOAD there first if a downgrade ever makes the scalars non-core again.
+_OPEN_PRAGMAS = (
     "INSTALL fts",
     "LOAD fts",
-    "INSTALL vss",
-    "LOAD vss",
-    "SET hnsw_enable_experimental_persistence = true",
 )
 
 # Dims of an existing mirror column, parsed from the catalog
@@ -189,7 +190,7 @@ def _open_rw(path: Path):
     from helpers.core.duckdb_shared import memory_cap_config
 
     con = duckdb.connect(str(path), **memory_cap_config())
-    for pragma in _HNSW_PRAGMAS:
+    for pragma in _OPEN_PRAGMAS:
         con.execute(pragma)
     return con
 
@@ -209,7 +210,7 @@ def _open_ro(path: Path):
 
     with io_lock(path, exclusive=False):
         con = duckdb.connect(str(path), read_only=True, **memory_cap_config())
-    for pragma in _HNSW_PRAGMAS:
+    for pragma in _OPEN_PRAGMAS:
         con.execute(pragma)
     return con
 
@@ -221,7 +222,7 @@ def _open_ro(path: Path):
 #
 # The cache is PER THREAD: a DuckDB connection is not safe for concurrent use
 # from several threads, and every worker thread then pays the extension-load
-# cost (INSTALL/LOAD fts+vss) ONCE instead of on every query.
+# cost (INSTALL/LOAD fts) ONCE instead of on every query.
 _TLS = threading.local()
 
 

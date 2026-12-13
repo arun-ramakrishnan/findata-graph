@@ -380,8 +380,8 @@ def _edge_touched_count(db: Path) -> int:
         cols = {r["name"] for r in db_engine.table_info(con, "graph_edges")}
         et = "COALESCE(edge_type, '')" if "edge_type" in cols else "''"
         parts = [
-            f"SELECT source FROM graph_edges WHERE {et} != 'listed_on_index'",
-            f"SELECT target FROM graph_edges WHERE {et} != 'listed_on_index'",
+            f"SELECT source FROM graph_edges WHERE {et} != 'listed_on_index'",  # noqa: S608  # edge_type column from schema probe, rest literal
+            f"SELECT target FROM graph_edges WHERE {et} != 'listed_on_index'",  # noqa: S608  # edge_type column from schema probe, rest literal
         ]
         if db_engine.table_exists(con, "hyper_incidences") and db_engine.table_exists(
             con, "hyper_edges"

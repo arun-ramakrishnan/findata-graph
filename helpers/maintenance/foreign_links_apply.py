@@ -31,7 +31,7 @@ from pathlib import Path
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_PROJECT_ROOT))
 
-DEFAULT_DB = _PROJECT_ROOT / "memory" / "research.db"
+DEFAULT_DB = _PROJECT_ROOT / "memory" / "research.duckdb"
 DEFAULT_LINKS = _PROJECT_ROOT / "helpers" / "misc" / "foreign_links.json"
 
 SOURCE_REF = "foreign_links_lane"

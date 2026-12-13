@@ -183,9 +183,8 @@ def _sqlite_edge_union_sql(conn) -> str:
         # to the plain dyad read — the S2 engine-agnostic probe now returns
         # a plain bool, so the old `is None` absence branch never fired and
         # minimal fixtures fell into the UNION (no such table) instead
-        return "SELECT source, target, edge_type FROM graph_edges" + order
-    return (
-        """
+        return "SELECT source, target, edge_type FROM graph_edges" + order  # noqa: S608  # static SQL + internal order suffix
+    sql = """
         SELECT source, target, edge_type FROM graph_edges
         UNION ALL
         SELECT hi.entity_name, he.label, 'part_of'
@@ -196,8 +195,7 @@ def _sqlite_edge_union_sql(conn) -> str:
         FROM hyper_incidences hi JOIN hyper_edges he ON he.id = hi.edge_id
         WHERE he.edge_type = 'sector'
     """
-        + order
-    )
+    return sql + order  # noqa: S608  # static SQL + internal order suffix
 
 
 def _super_sector_hierarchy() -> list[dict]:
@@ -324,10 +322,25 @@ def _memo_generation(con) -> str | None:
         return None
 
 
+# index_and_read_path_reclaim_2026_12_15 S2: generation-keyed request memo
+# for /api/graph/personalized-pagerank — the route paid wire setup + a
+# projection rebuild (785–901 ms measured) to reach a 37 ms solve on EVERY
+# call. Same posture as the header memos above: keyed on the store's
+# generation stamp via _memo_generation (None ⇒ never cached), bounded LRU
+# because the seed is client-controlled, cleared by _reset_graph_connection()
+# so a refresh invalidates. The cached value is the sorted top-100 slice
+# plus the exact result count — `top` is validated to 1..100, so one slice
+# covers every request a key can serve without per-top copies.
+_PPR_RESULT_MEMO: OrderedDict[tuple[str, float, bool, str], tuple[int, list[dict]]] = OrderedDict()
+_PPR_RESULT_MEMO_MAX = 128
+_PPR_RESULT_MEMO_LOCK = threading.Lock()
+
+
 def _clear_header_memos() -> None:
-    """Drop the S5/S6 memo payloads (invoked from _reset_graph_connection)."""
+    """Drop the route memo payloads (invoked from _reset_graph_connection)."""
     _SUGGESTION_MEMO.clear()
     _STATS_HEADER_MEMO.clear()
+    _PPR_RESULT_MEMO.clear()
 
 
 # perf_followon item 2 (2026-11-24): per-worker lease pool for the request
@@ -3823,6 +3836,47 @@ def api_graph_hyper_neighbors(name: str):
         _release_research_conn(conn)
 
 
+@app.route("/api/graph/hyper/path")
+def api_graph_hyper_path():
+    """s-walk between two entities over the incidence store.
+
+    Exposes ``helpers.graph.metapath.hyper_path`` (graph_relational_depth
+    R5, until now fixture-tested with no caller — S5 of
+    index_and_read_path_reclaim_2026_12_15): two entities are s-adjacent
+    when they share a hyperedge; s-distance counts hyperedges traversed.
+    Distance 1 answers with ALL shared hyperedges; longer walks alternate
+    entity / ``"type:label"`` bridging hyperedges with min-(label,
+    edge_type) claimant determinism (the dyadic BFS convention).
+
+    Payload: ``{"path": <the function's dict verbatim>}``; an unreachable
+    pair (or an entity with no incidences) answers ``{"path": null}``.
+    400 when ``a``/``b`` is missing or ``max_hops`` is not an integer in
+    1..4.
+
+    Reads the star store through metapath's own read-only door: the funnel
+    resolves ``metapath.DB_PATH`` (the research store) and serves it over
+    the quack wire like every other reader. The path is passed explicitly
+    — a default argument binds at import, so patching ``metapath.DB_PATH``
+    (the unit fixture's hermeticity seam) would not reach the function.
+    """
+    from helpers.graph import metapath
+
+    a = (request.args.get("a") or "").strip()
+    b = (request.args.get("b") or "").strip()
+    missing = [k for k, v in (("a", a), ("b", b)) if not v]
+    if missing:
+        return jsonify({"error": f"missing required parameter(s): {', '.join(missing)}"}), 400
+    raw_hops = request.args.get("max_hops", "3")
+    try:
+        max_hops = int(raw_hops)
+    except ValueError:
+        return jsonify({"error": "max_hops must be an integer"}), 400
+    if max_hops < 1 or max_hops > 4:
+        return jsonify({"error": "max_hops must be between 1 and 4"}), 400
+    path = metapath.hyper_path(a, b, max_hops=max_hops, db_path=metapath.DB_PATH)
+    return jsonify({"path": path})
+
+
 def _core_periphery_of(conn, name: str) -> float | None:
     """Persisted ``core_periphery`` coreness in [0, 1] for one entity, or None.
 
@@ -4394,7 +4448,7 @@ def api_graph_edges_by_year():
 
 
 @app.route("/api/graph/personalized-pagerank")
-def api_graph_personalized_pagerank():
+def api_graph_personalized_pagerank():  # noqa: C901  # route handler: param validation lattice + memo/stamp fallback branches
     """Scipy personalized PageRank: seed-conditioned walk proximity.
 
     Ranked desc by score over the centrality projection (`listed_on_index`
@@ -4408,8 +4462,12 @@ def api_graph_personalized_pagerank():
         cohort ∪ its direct relational neighbours, proposal §5c)
 
     Returns: {"seed": ..., "alpha": ..., "sector": <bool>,
+              "source": "memo" | "compute",
               "n": <projection size>,
               "results": [{"entity": ..., "score": ...}, ...]}
+
+    Repeat requests with the same (seed, alpha, sector) under an unchanged
+    store generation answer from an in-process memo (source: "memo").
     """
     from helpers.graph.algorithms import compute
 
@@ -4433,27 +4491,48 @@ def api_graph_personalized_pagerank():
         return jsonify({"error": f"top must be in 1..100, got {top!r}"}), 400
     conn = get_db_connection()
     try:
-        try:
-            result = compute(
-                "pagerank_personalized",
-                seed=seed,
-                alpha=alpha,
-                sector_scope=sector,
-            )
-        except KeyError as e:
-            return jsonify({"error": str(e)}), 400
-        except ValueError as e:
-            return jsonify({"error": str(e)}), 400
+        gen = _memo_generation(conn)
+        key = (seed, alpha, sector, gen) if gen is not None else None
+        with _PPR_RESULT_MEMO_LOCK:
+            hit = _PPR_RESULT_MEMO.get(key) if key is not None else None
+            if hit is not None and key is not None:
+                _PPR_RESULT_MEMO.move_to_end(key)
+        if hit is not None:
+            n, ranked = hit
+            source = "memo"
+        else:
+            try:
+                result = compute(
+                    "pagerank_personalized",
+                    seed=seed,
+                    alpha=alpha,
+                    sector_scope=sector,
+                )
+            except KeyError as e:
+                return jsonify({"error": str(e)}), 400
+            except ValueError as e:
+                return jsonify({"error": str(e)}), 400
+            # top is validated to 1..100 above, so the top-100 slice covers
+            # every request this key can serve; `n` stays exact.
+            ordered = sorted(result.items(), key=lambda kv: (-kv[1], kv[0]))[:100]
+            n = len(result)
+            ranked = [{"entity": name, "score": float(value)} for name, value in ordered]
+            source = "compute"
+            if key is not None:
+                with _PPR_RESULT_MEMO_LOCK:
+                    _PPR_RESULT_MEMO[key] = (n, ranked)
+                    while len(_PPR_RESULT_MEMO) > _PPR_RESULT_MEMO_MAX:
+                        _PPR_RESULT_MEMO.popitem(last=False)  # evict oldest
     finally:
         _release_research_conn(conn)
-    ranked = sorted(result.items(), key=lambda kv: (-kv[1], kv[0]))[:top]
     return jsonify(
         {
             "seed": seed,
             "alpha": alpha,
             "sector": sector,
-            "n": len(result),
-            "results": [{"entity": name, "score": float(value)} for name, value in ranked],
+            "source": source,
+            "n": n,
+            "results": ranked[:top],
         }
     )
 

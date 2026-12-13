@@ -163,6 +163,13 @@ def connect(
     Any other ``.db`` path is untouched and opens as SQLite with the
     project-standard pragmas below (parquet_snapshot_duckdb_reader.md S1).
 
+    The SQLite branch is a ROLLBACK lane, not a data sibling: no lane
+    writes it, so it has no data behind it (the deleted 2026-12-15
+    ``memory/research.db`` vestige had 0 tables and could regrow empty
+    under any raw ``sqlite3.connect`` to that path). Rolling back means
+    restoring a backup into the canonical DuckDB store, not switching
+    this selector.
+
     Returns:
         A `sqlite3.Connection` (rollback path / non-research stores) or the
         ``_DuckDBConn`` proxy (canonical). Caller is responsible for

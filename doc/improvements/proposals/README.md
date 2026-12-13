@@ -42,6 +42,21 @@ entry number and stale DONE pointers):
 
 ## Archived proposals
 
+- *(archived 2026-12-15)* — `index_and_read_path_reclaim_2026_12_15` (graph/,
+  filed 2026-12-15, executed 2026-12-15, completed.md #620 — eight slices:
+  HNSW record/server-side witness/real-index test (S1 — the "missing index"
+  was a client shadow-catalog artifact), PPR generation-keyed request memo
+  785–901 ms → ≈31 ms repeat (S2), row-wrap sites already positional, closed
+  with no conversion (S3), search-mirror open drops the unused `vss` load
+  55.3 ms per connection (S4), `/api/graph/hyper/path` warm 76 ms (S5),
+  bookkeeping (S6), research-lease pool investigated and NOT taken — 0.00
+  warm opens/request (S7, deferred), persistence-pragma stamping in the
+  build record (S8); plus the duckdb-only residue executed the same day:
+  vestige `memory/research.db` deleted, maintenance `DEFAULT_DB` literals →
+  `.duckdb`, `research.duckdb` served over the quack wire (9495) with the
+  incremental-start port-collision bug fixed; artifacts in
+  bench_data/graph_hnsw_regression/)
+
 - *(archived 2026-12-12)* — `sql_read_path_followups_2026_12_12` (database/,
   filed 2026-12-12, executed 2026-12-12, completed.md #619 — twelve slices
   over the read paths left by #618: `/api/search` array-form id fetch

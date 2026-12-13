@@ -1339,7 +1339,7 @@ def main(argv: list[str] | None = None) -> int:
         os.close(_lock_fd)
 
 
-def _main_locked(
+def _main_locked(  # noqa: C901  # subcommand dispatcher (one branch per benchmark leg)
     argv: list[str] | None, ns: argparse.Namespace, clone_db: Path | None = None
 ) -> int:
     global _CURRENT_LOG_DIR, _RUN_ID
@@ -1527,7 +1527,7 @@ def _md_status(status: str, ok: bool) -> str:
     return f"✗ FAIL({kind}, {m.group(1)})" if m else f"✗ FAIL({kind})"
 
 
-def write_report(
+def write_report(  # noqa: C901  # per-section report emission branches
     results: list[tuple[str, float, str, bool, float, str, bool, float]],
     started: str,
     elapsed: float,

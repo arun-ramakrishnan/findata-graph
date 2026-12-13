@@ -129,6 +129,23 @@ commit, referenced by nothing). Entry numbers point at
 - [`security_route_skeleton.md`](security/security_route_skeleton.md) — Route skeleton — `ast`-derived inventory of `app.py`'s 38 routes published to `doc/security/routes.json` and checked by `static_checks.py`; the emitted advisory is shape agreement, explicitly not a security verdict — completed.md #311
 
 ## graph/ — Graph layer — algorithms, DuckPGQ retirement, Onager, knowledge-model design
+
+- [`index_and_read_path_reclaim_2026_12_15.md`](graph/index_and_read_path_reclaim_2026_12_15.md) —
+  Graph-cache HNSW witness + read-path reclaims: S1 server-side witness for
+  the HNSW pair (`duckdb_indexes()` on a wire attachment reads the client's
+  shadow catalog and lists nothing — the catalog read ships via
+  `quack_query_by_name`) + the rebuild stamp record + a real-index test; S2
+  generation-keyed PPR request memo (785–901 ms → ≈31 ms repeat); S3 row-wrap
+  sites already positional, closed with no conversion (cloud's ~545 ms is SQL
+  scan + dict build + serialization); S4 search-mirror open drops the unused
+  `vss` load (55.3 ms per connection); S5 `/api/graph/hyper/path` (warm
+  median 76.0 ms); S6 bookkeeping (dead `embed_store.db` registry entry,
+  silent-swallow audit); S7 research-lease pool investigated and NOT taken
+  (0.00 warm opens/request — probe19b/c); S8 persistence-pragma stamping in
+  the record; plus the duckdb-only residue executed the same day (vestige
+  `memory/research.db` deleted, maintenance `DEFAULT_DB` literals →
+  `.duckdb`, `research.duckdb` served over the quack wire on 9495 with the
+  incremental-start port-collision bug fixed); executed 2026-12-15 (#620)
 - [`expanded_edge_insight_trials.md`](graph/expanded_edge_insight_trials.md) — expanded-edge insight trials T1–T6 report-first, zero store writes; NO-GOs measured (T1/T5), GOs spawn follow-on S1–S3 (#610); T5 full-lane OOM → S4 rejected; completed.md #611
 
 - [`graph_reality_refresh_valid_from_durability.md`](graph/graph_reality_refresh_valid_from_durability.md) — Graph reality refresh: live census + design-doc refresh, `loop_members` on the live store, SCC loop truth, durable RPT edge dating, typed RPT roles (S7a/b/c: `rpt_role` stamp/backfill, group scoping, `associate_of`/`promoted_by`/`controlled_by_kmp`, schema v19), D21 full-universe ruling, two-way supplier dating, hyper freshness, maint exit re-stamp, scaling-gate register; S9 remains owed as its own arc (typed DATE columns, full-universe metric extension) — completed.md #607

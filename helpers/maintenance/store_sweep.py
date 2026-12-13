@@ -292,7 +292,6 @@ _FILING_MB: dict[str, float] = {
     "memory/note_search.duckdb": 240.51,
     "memory/corpus.duckdb": 16.26,
     "memory/md_lint_cache.duckdb": 1.76,
-    "memory/embed_store.db": 527.07,
     "memory/script_search.duckdb": 18.76,
     "memory/doc_search.duckdb": 95.01,
     "memory/memory_search.duckdb": 15.26,

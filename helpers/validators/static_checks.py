@@ -2534,7 +2534,7 @@ def _residue_idiom_findings(py: Path) -> list[str]:
 _SQL_LITERAL_LEG_CACHE: dict[tuple, tuple[list[str], list[str]]] = {}
 
 
-def _sql_literal_legs(scope: set[Path] | None = None) -> tuple[list[str], list[str]]:
+def _sql_literal_legs(scope: set[Path] | None = None) -> tuple[list[str], list[str]]:  # noqa: C901  # one leg per SQL-literal audit class over the scoped files
     """One walk, one parse per file, feeding BOTH SQL-literal legs (I9).
 
     The residue (S2) and dialect-trap (S1) legs each read + parsed the same

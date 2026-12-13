@@ -78,7 +78,7 @@ def _coalition_label(members: list[str], anchor: str) -> str:
     return f"coalition:{digest}"
 
 
-def collect(conn) -> dict:
+def collect(conn) -> dict:  # noqa: C901  # per-source collection branches over the coalition fact families
     """Dyads -> coalition sets, plus the skip/unresolved reasons.
 
     Returns ``{"facts": [...], "skipped": [...], "unresolved": [...]}``.
@@ -167,7 +167,7 @@ def _ensure_agent(conn) -> None:
     )
 
 
-def apply_derivation(conn, facts: list[dict], *, dry_run: bool = True) -> dict:
+def apply_derivation(conn, facts: list[dict], *, dry_run: bool = True) -> dict:  # noqa: C901  # derivation application branches (coalition family lattice)
     """Replace the family with ``facts``; return the change stats."""
     existing: dict[tuple[str, str], int] = {}
     for eid, edge_type, label in conn.execute(

@@ -351,7 +351,7 @@ _ROLES_EXPECTED_FOR_CLASS = {
 _PERSON_ROLES = ("kmp", "kmp_relative", "related_party_unspecified")
 
 
-def classify_role(text: str | None, rel_group: str | None = None) -> str:
+def classify_role(text: str | None, rel_group: str | None = None) -> str:  # noqa: C901  # role classification rule lattice (keyword families + group overrides)
     """Relationship text -> one of :data:`RPT_ROLES` (the S7 first cut).
 
     The order is the census's lesson. Benefit plans first ("post

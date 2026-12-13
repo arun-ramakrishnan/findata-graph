@@ -628,7 +628,7 @@ def _mk_layout_db(tmp_path: Path, nodes: int) -> Path:
     db = _mk_hyper_db(tmp_path, groups=(2,))
     con = duckdb.connect(str(db))
     con.execute("CREATE TABLE v_node (id BIGINT)")
-    con.execute("INSERT INTO v_node SELECT i FROM range(?)" + " t(i)", [nodes])
+    con.execute("INSERT INTO v_node SELECT i FROM range(?)" + " t(i)", [nodes])  # noqa: S608  # constant literal concat
     con.close()
     return db
 

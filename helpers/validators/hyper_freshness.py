@@ -104,7 +104,7 @@ def _as_naive(raw: object) -> datetime | None:
     return dt.astimezone().replace(tzinfo=None) if dt.tzinfo else dt
 
 
-def check_hyper_freshness(db_path: str | Path | None = None) -> tuple[int, list[str]]:
+def check_hyper_freshness(db_path: str | Path | None = None) -> tuple[int, list[str]]:  # noqa: C901  # per-metric validation legs (missing/drifted/stale classes)
     """Return ``(exit_code, lines)``; exit 1 when a metric is missing or drifted.
 
     ``db_path`` follows ``helpers.core.db.connect`` (DuckDB research store by
@@ -142,8 +142,8 @@ def check_hyper_freshness(db_path: str | Path | None = None) -> tuple[int, list[
             marks = ",".join("?" for _ in SCOPE_FAMILIES)
             minted = [
                 (family, stamp)
-                for family, raw in conn.execute(  # noqa: S608  # IN-list over the module constant
-                    f"SELECT edge_type, created_at FROM hyper_edges WHERE edge_type IN ({marks})",
+                for family, raw in conn.execute(
+                    f"SELECT edge_type, created_at FROM hyper_edges WHERE edge_type IN ({marks})",  # noqa: S608  # IN-list over the module constant
                     sorted(SCOPE_FAMILIES),
                 ).fetchall()
                 if (stamp := _as_naive(raw))

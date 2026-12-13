@@ -133,11 +133,11 @@ from helpers.core.db import connect  # noqa: E402
 # store_sweep.py imports these lists for the standalone/CI entry — never
 # re-implements. Primaries (research.db, graph.duckdb) are NOT here; they
 # are db_maint's own maintained objects.
-SIDECAR_SQLITE: tuple[str, ...] = (
-    "memory/embed_store.db",  # only SQLite store left (build route P4: frozen
-    # research.db + FTS5 twins doc/memory/script/git deleted after soak; rollback
-    # net = tracked parquet axis + db-backup zstd)
-)
+# Empty since index_and_read_path_reclaim S6 (2026-12-15): the last entry
+# named memory/embed_store.db, a store the build-route cutover deleted
+# after its soak (P4); the live memory/embed_store.duckdb is registered in
+# SIDECAR_DUCKDB below.
+SIDECAR_SQLITE: tuple[str, ...] = ()
 # (path, vacuum) — convo_search is CHECKPOINT-only: its compact-copy
 # rewrites the file wholesale, the checkpoint is the belt-and-braces
 # (§5.4 ruling). xdist-shared is registered skip-busy (§5.3 ruling).
@@ -542,7 +542,8 @@ class DBMaintainer:
         Since the embed_store consolidation the pooled content-hash
         cache lives in ONE DuckDB database (``memory/embed_store.duckdb``,
         see helpers/core/vec_search.py; the sqlite ``embed_store.db``
-        remains only as a legacy rollback file); a
+        twin was deleted after its soak — build route P4 — and the DuckDB
+        store is registered in ``SIDECAR_DUCKDB``); a
         research_backup.db without it restores to a cold re-embed (~minutes
         of CPU). Resolution order: a per-db ``<db>_vec.db`` sibling wins
         (pre-migration clones and tests that seed one); otherwise the

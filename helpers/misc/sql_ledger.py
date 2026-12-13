@@ -216,7 +216,7 @@ class _ConnRecorder:
         return _CursorRecorder(self._con.cursor(), _rec("", f"{self._surface} {_caller(2)}"))
 
 
-def install(top: int = 40, quiet: bool = False, register_atexit: bool = True) -> None:
+def install(top: int = 40, quiet: bool = False, register_atexit: bool = True) -> None:  # noqa: C901  # installer phase branches (discover/register/serve/verify legs)
     """Hook every SQL surface. Idempotent: a second install() is a no-op
     (tests install/uninstall around fixtures)."""
     global _INSTALLED

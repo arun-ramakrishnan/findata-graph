@@ -823,9 +823,9 @@ def test_fetch_nse_refuses_lane_on_empty_sme_master(monkeypatch):
     def fake_get(url, referer=None, binary=False, timeout=60, impersonate=None):
         if url.endswith("/content/equities/EQUITY_L.csv"):
             return (
-                "SYMBOL,NAME OF COMPANY, SERIES, DATE OF LISTING, PAID UP VALUE, MARKET LOT, ISIN NUMBER, FACE VALUE\n"
-                "TCS,Tata Consultancy Services Limited,EQ,25-Aug-04,10,1,INE467B01029,1\n"
-            ).encode()
+                b"SYMBOL,NAME OF COMPANY, SERIES, DATE OF LISTING, PAID UP VALUE, MARKET LOT, ISIN NUMBER, FACE VALUE\n"
+                b"TCS,Tata Consultancy Services Limited,EQ,25-Aug-04,10,1,INE467B01029,1\n"
+            )
         if url.endswith("/emerge/corporates/content/SME_EQUITY_L.csv"):
             return b"SYMBOL,NAME_OF_COMPANY,SERIES,DATE_OF_LISTING,PAID_UP_VALUE,ISIN_NUMBER,FACE_VALUE,\n"
         raise AssertionError("unexpected url")

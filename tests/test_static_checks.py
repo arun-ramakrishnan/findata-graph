@@ -905,13 +905,53 @@ def _table_columns(conn, table: str) -> set[str]:
     return {str(r[1]) for r in rows}
 
 
+def _server_index_names(conn, table: str) -> set[str]:
+    """Index names read from the SERVER's own catalog over the wire.
+
+    A wire attachment's shadow catalog carries no index entries — local
+    ``duckdb_indexes()`` lists nothing even while the server holds them
+    (quack_health doctrine; verdict 11) — so the catalog read is shipped
+    to the server via ``quack_query_by_name``, the same witness
+    ``helpers/misc/quack_health.py`` uses. Non-wire connections have no
+    such table function; their empty local answer is the truth.
+    """
+    import helpers.core.duckdb_shared as ds
+
+    try:
+        aliases = [
+            str(r[0])
+            for r in conn.execute(
+                "SELECT database_name FROM duckdb_databases() WHERE NOT internal"
+            ).fetchall()
+        ]
+    except Exception:  # noqa: BLE001 — not a DuckDB catalog we can read
+        return set()
+    names: set[str] = set()
+    for alias in aliases:
+        inner = f"SELECT index_name FROM duckdb_indexes() WHERE table_name = {ds.sql_lit(table)}"  # noqa: S608  # table escaped via ds.sql_lit
+        stmt = (
+            "SELECT index_name FROM "  # noqa: S608  # alias/table escaped via ds.sql_lit
+            f"quack_query_by_name({ds.sql_lit(alias)}, {ds.sql_lit(inner)}) "
+            "WHERE index_name IS NOT NULL"
+        )
+        try:
+            rows = conn.execute(stmt).fetchall()
+        except Exception:  # noqa: BLE001, S112 — file-mode conn: no quack table function
+            continue
+        names |= {str(r[0]) for r in rows}
+    return names
+
+
 def _index_names(conn, table: str) -> set[str]:
     if _is_duckdb_conn(conn):
         rows = conn.execute(
             "SELECT index_name FROM duckdb_indexes() WHERE table_name = ?",
             [table],
         ).fetchall()
-        return {str(r[0]) for r in rows}
+        names = {str(r[0]) for r in rows}
+        if not names:
+            names |= _server_index_names(conn, table)
+        return names
     rows = conn.execute(
         "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=?",
         [table],

@@ -131,8 +131,8 @@ def run(map_path: Path, *, apply: bool, db_path: str) -> int:
         found = {
             name: (etype, sector)
             for name, etype, sector in conn.execute(
-                "SELECT name, entity_type, sector_classification FROM entities "
-                f"WHERE name IN ({placeholders})",  # noqa: S608  # placeholders, values parameterized
+                "SELECT name, entity_type, sector_classification FROM entities "  # noqa: S608  # placeholders, values parameterized
+                f"WHERE name IN ({placeholders})",
                 names,
             ).fetchall()
         }
