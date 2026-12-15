@@ -131,7 +131,31 @@ def _instrument_base(ticker: str | None) -> tuple[str, str] | tuple[None, None]:
 # curation docs.
 
 
-def derive_rows(conn) -> tuple[list, list, list, dict]:  # noqa: C901  # per-source fallback chain (master -> identifiers -> snapshot)
+def _series_fallback(
+    ticker: str | None, ticker_by_name: dict[str, str], master: dict[str, str]
+) -> tuple[str | None, str | None, tuple[str, str] | None]:
+    """Instrument-series fallback (warrants/units/rights carry no venue or
+    country of their own): resolve the BASE symbol — entity ticker first,
+    master second — and never guess (R2).
+
+    Returns ``(suffix, country, venue)``; the country's ``via`` is
+    ``instrument:<suffix>``.
+    """
+    base, isuf = _instrument_base(ticker)
+    if not (isuf and base):
+        return None, None, None
+    base_ticker = ticker_by_name.get(base) or ""
+    venue_name, _vvia = classify_venue(base_ticker)
+    if venue_name:
+        return isuf, classify_ticker(base_ticker)[0], (venue_name, f"instrument:{isuf}:base-entity")
+    code = master.get(base)
+    if code and code in MASTER_EXCHANGE_NAMES:
+        venue = (MASTER_EXCHANGE_NAMES[code], f"instrument:{isuf}:master")
+        return isuf, MASTER_EXCHANGE_COUNTRIES.get(code), venue
+    return isuf, None, None
+
+
+def derive_rows(conn) -> tuple[list, list, list, dict]:
     """Classify every company entity.
 
     Returns ``(home_edges, venue_edges, worklist, country_counts)`` where
@@ -161,20 +185,7 @@ def derive_rows(conn) -> tuple[list, list, list, dict]:  # noqa: C901  # per-sou
         # Instrument series (warrants/units/rights) carry no venue or country
         # of their own: resolve the BASE symbol, entity ticker first, master
         # second, and never guess (R2).
-        base, isuf = _instrument_base(ticker)
-        series_venue: tuple[str, str] | None = None
-        series_country: str | None = None
-        if isuf and base:
-            base_ticker = ticker_by_name.get(base) or ""
-            venue_name, _vvia = classify_venue(base_ticker)
-            if venue_name:
-                series_venue = (venue_name, f"instrument:{isuf}:base-entity")
-                series_country = classify_ticker(base_ticker)[0]
-            else:
-                code = master.get(base)
-                if code and code in MASTER_EXCHANGE_NAMES:
-                    series_venue = (MASTER_EXCHANGE_NAMES[code], f"instrument:{isuf}:master")
-                    series_country = MASTER_EXCHANGE_COUNTRIES.get(code)
+        isuf, series_country, series_venue = _series_fallback(ticker, ticker_by_name, master)
         country, via = classify_ticker(ticker)
         if country is None and series_country:
             country, via = series_country, f"instrument:{isuf}"

@@ -127,13 +127,19 @@ def run(map_path: Path, *, apply: bool, db_path: str) -> int:
     conn = connect(db_path)
     try:
         names = [r["name"] for r in rows if r.get("name")]
-        placeholders = ",".join("?" * len(names))
         found = {
             name: (etype, sector)
             for name, etype, sector in conn.execute(
-                "SELECT name, entity_type, sector_classification FROM entities "  # noqa: S608  # placeholders, values parameterized
-                f"WHERE name IN ({placeholders})",
-                names,
+                # one bound parameter carries the whole name list, so the
+                # statement is a literal on either engine
+                (
+                    "SELECT name, entity_type, sector_classification FROM entities "
+                    "WHERE list_contains(CAST(?::JSON AS VARCHAR[]), name)"
+                    if is_duckdb_conn(conn)
+                    else "SELECT name, entity_type, sector_classification FROM entities "
+                    "WHERE name IN (SELECT value FROM json_each(?))"
+                ),
+                [jsonio.dumps(names)],
             ).fetchall()
         }
         errors = validate(rows, found)

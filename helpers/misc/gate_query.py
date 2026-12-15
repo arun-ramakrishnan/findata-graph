@@ -3064,6 +3064,17 @@ def auto_rotate(con, *, root: Path | None = None) -> list[str]:
 # ---------------------------------------------------------------- main
 
 
+def _nonneg_int(text: str) -> int:
+    """--last / --limit: a negative value reaches `LIMIT ?` and dies in the binder."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid int value: {text!r}") from None
+    if value < 0:
+        raise argparse.ArgumentTypeError(f"must be >= 0, got {text!r}")
+    return value
+
+
 def _build_parser() -> argparse.ArgumentParser:  # noqa: C901
     ap = argparse.ArgumentParser(
         prog="gate_query",
@@ -3131,7 +3142,7 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: C901
             sp.add_argument("--gate", default="qa", help="gate filter (default: qa; or 'all')")
             sp.add_argument(
                 "--last",
-                type=int,
+                type=_nonneg_int,
                 default=10,
                 help="how many runs to list (default: 10)",
             )
@@ -3147,7 +3158,9 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: C901
             sp.add_argument("--json", action="store_true")
         if name == "clusters":
             sp.add_argument("--fingerprint", default=None, help="restrict to one fingerprint")
-            sp.add_argument("--last", type=int, default=0, help="inspect only the last N runs")
+            sp.add_argument(
+                "--last", type=_nonneg_int, default=0, help="inspect only the last N runs"
+            )
             sp.add_argument("--json", action="store_true")
         if name == "artifacts":
             sp.add_argument("--run", type=int, default=None, help="restrict to one run")
@@ -3155,7 +3168,7 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: C901
             sp.add_argument("--status", default=None, choices=("pass", "fail", "warn", "info"))
             sp.add_argument("--gate", default=None, help="optional gate filter")
             sp.add_argument("-wt", "--wt", default="", metavar="NAME", help="worktree filter")
-            sp.add_argument("--last", type=int, default=50, help="maximum records")
+            sp.add_argument("--last", type=_nonneg_int, default=50, help="maximum records")
             sp.add_argument("--json", action="store_true")
         if name == "tests":
             sp.add_argument("--run", type=int, default=None, help="show one run")
@@ -3175,14 +3188,16 @@ def _build_parser() -> argparse.ArgumentParser:  # noqa: C901
             sp.add_argument("--node", help="show history for one node ID")
             sp.add_argument("--marker", help="show history for one pytest marker")
             sp.add_argument("--slowest", action="store_true", help="rank serial testcase seconds")
-            sp.add_argument("--last", type=int, default=10, help="history rows or runs to inspect")
+            sp.add_argument(
+                "--last", type=_nonneg_int, default=10, help="history rows or runs to inspect"
+            )
             sp.add_argument("--gate", default=None, help="optional gate filter")
             sp.add_argument("-wt", "--wt", default="", metavar="NAME", help="worktree filter")
             sp.add_argument("--outcome", default="all")
             sp.add_argument("--json", action="store_true")
         if name == "timing":
             sp.add_argument("--leg", required=True)
-            sp.add_argument("--last", type=int, default=20)
+            sp.add_argument("--last", type=_nonneg_int, default=20)
             sp.add_argument("--pass-only", action="store_true", help="exclude failed/skipped runs")
             sp.add_argument(
                 "--critical-path",

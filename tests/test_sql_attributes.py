@@ -19,9 +19,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import duckdb  # noqa: E402
 import pytest  # noqa: E402
 
+from helpers.core import duckdb_shared as ds  # noqa: E402
 from helpers.core import sql_attributes as sa  # noqa: E402
 from helpers.misc import answerability_probe as probe  # noqa: E402
-from tests._live_store import live_store_path  # noqa: E402
+from helpers.misc.duckdb_lock import open_read_only  # noqa: E402
+from tests._live_store import require_live_store  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -35,7 +37,11 @@ def snapshot_con():
 
 @pytest.fixture(scope="module")
 def live_con():
-    con = duckdb.connect(str(live_store_path()), read_only=True)
+    # The reader door (helpers/misc/duckdb_lock.py): over the quack wire while
+    # a server holds the store's file lock, else a read-only file open behind
+    # the io lock. A direct duckdb.connect on the path errors with "Could not
+    # set lock" for as long as the store is served.
+    con = open_read_only(require_live_store())
     yield con
     con.close()
 
@@ -217,14 +223,103 @@ class TestHyperMacros:
     def test_live_store_hyper_macros(self, live_con):
         """Opt-in live pin: the macros answer real questions on the store."""
         sa.install(live_con)
-        co = live_con.execute(*sa.query(sa.get("co_members"), ["HDFC Bank", 3])).fetchall()
+        co = live_con.execute(
+            *sa.query(sa.get("co_members"), ["HDFC Bank", 3], con=live_con)
+        ).fetchall()
         assert co and {"HDFC Bank", "ICICI Bank"} & {r[0] for r in co}
         shared = live_con.execute(
-            *sa.query(sa.get("shared_hyperedges"), ["Reliance Industries", "Jio Platforms"])
+            *sa.query(
+                sa.get("shared_hyperedges"), ["Reliance Industries", "Jio Platforms"], con=live_con
+            )
         ).fetchall()
         assert shared
         top = live_con.execute(
-            *sa.query(sa.get("metric_lookup"), ["core_periphery", None, 5])
+            *sa.query(sa.get("metric_lookup"), ["core_periphery", None, 5], con=live_con)
         ).fetchall()
         assert [r[3] for r in top] == [1, 2, 3, 4, 5]
         assert all(r[4] is not None for r in top)  # computed_at surfaces staleness
+
+
+# --------------------------------------------------------------------------- #
+# The quack-wire form of a table attribute                                     #
+# --------------------------------------------------------------------------- #
+class TestWireForm:
+    """A table macro cannot be *called* over the wire, so ``query`` returns
+    the body there (``sa.wire_statement``). These pins hold the body form to
+    the macro form, and the choice of form to the connection — no server
+    needed: both forms are plain SQL on any file-mode connection."""
+
+    #: Arguments with rows behind them on the snapshot, one per table attribute.
+    ARGS = {
+        "edge_neighbors": "SELECT source, edge_type FROM sqlite__graph_edges LIMIT 1",
+        "edge_inbound": "SELECT target, edge_type FROM sqlite__graph_edges LIMIT 1",
+        "hyperedge_members": ["sector", "Financial_Services"],
+        "hyperedge_label_census": ["sector"],
+        "co_members": ["HDFC Bank", 3],
+        "shared_hyperedges": ["Reliance Industries", "Jio Platforms"],
+        "hyperedge_profile": ["sector", "Financial_Services"],
+        "metric_lookup": ["degree_centrality", None, 3],
+        "hyper_neighbors": ["HDFC Bank", 2],
+        "event_counterparties": (
+            "SELECT entity, event_type FROM sqlite__events "
+            "WHERE counterparty_entity IS NOT NULL LIMIT 1"
+        ),
+    }
+
+    def _args(self, con, name):
+        given = self.ARGS[name]
+        return list(con.execute(given).fetchone()) if isinstance(given, str) else list(given)
+
+    @pytest.mark.parametrize("name", sorted(ARGS))
+    def test_wire_statement_matches_the_macro_form(self, snapshot_con, name):
+        """Same rows, same order, for every table attribute — the wire form
+        is the certified body, not a second implementation of it."""
+        attr = sa.get(name)
+        assert attr.kind == sa.TABLE
+        sa.install(snapshot_con, prefix="sqlite__")
+        args = self._args(snapshot_con, name)
+        macro = snapshot_con.execute(*sa.query(attr, args)).fetchall()
+        body = snapshot_con.execute(*sa.wire_statement(attr, args, "sqlite__")).fetchall()
+        assert macro, f"no rows behind {name}{tuple(args)} — the pin compares nothing"
+        assert body == macro
+
+    def test_every_table_attribute_is_pinned(self):
+        table_names = {a.name for a in sa.ATTRIBUTES if a.kind == sa.TABLE}
+        assert set(self.ARGS) == table_names
+
+    def test_parameters_are_bound_in_order_and_qualified_columns_are_left_alone(self):
+        sql, bound = sa.wire_statement(sa.get("metric_lookup"), ["core_periphery", None, 5])
+        assert bound == ["core_periphery", None, 5] and sql.count("?") == 3
+        assert "metric_lookup(" not in sql  # the body, not a macro call
+        sql, bound = sa.wire_statement(sa.get("co_members"), ["HDFC Bank", 3])
+        # ``i1.entity_name`` / ``i2.entity_name`` are columns, ``entity_name`` is the parameter
+        assert "i1.entity_name = ?" in sql and "i2.entity_name <> i1.entity_name" in sql
+        assert bound == ["HDFC Bank", 3] and sql.count("?") == 2
+
+    def test_literals_and_comments_are_copied_verbatim(self):
+        sql, bound = sa.wire_statement(sa.get("metric_lookup"), ["it's", None, 5])
+        assert bound == ["it's", None, 5]
+        assert "'$.value'" in sql  # the JSON path literal keeps its quotes and its dot
+
+    def test_query_chooses_the_form_from_the_connection(self):
+        class _Proxy:  # the house door's shape: the native object on ``.raw``
+            def __init__(self, raw):
+                self.raw = raw
+
+        plain = duckdb.connect(**ds.memory_cap_config())
+        try:
+            wire = ds.WireConnection(plain)
+            table, scalar = sa.get("co_members"), sa.get("entity_by_identifier")
+            for con in (None, plain, _Proxy(plain)):
+                assert sa.query(table, ["HDFC Bank", 3], con=con)[0] == (
+                    "SELECT * FROM co_members(?, ?)"
+                )
+            for con in (wire, _Proxy(wire)):  # the door's row proxy, as check_parity gets it
+                assert sa.query(table, ["HDFC Bank", 3], con=con) == sa.wire_statement(
+                    table, ["HDFC Bank", 3]
+                )
+            assert sa.query(scalar, ["INE002A01018"], con=wire)[0] == (
+                "SELECT entity_by_identifier(?)"
+            )
+        finally:
+            plain.close()

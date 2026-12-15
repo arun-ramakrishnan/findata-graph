@@ -516,56 +516,67 @@ class _KeptCSeriesLease:
                 pass
 
 
-def _c_series_kept_connection() -> tuple[Any, bool]:  # noqa: C901  # wire/file-mode duality branches (quack vs direct attach)
-    """Lease the kept C-series connection, opening when none is usable (I7).
+def _stat_key() -> tuple[int, int] | None:
+    """(mtime_ns, size) of the store file — the kept-handle change guard."""
+    try:
+        st = DUCKDB_PATH.stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
 
-    The handle is reused only when it is idle, younger than
-    ``_C_SERIES_KEEP_TTL``, the store is still SERVED, and the store file is
-    unchanged (mtime+size guard: a rebuild/refresh replaces the data under a
-    kept handle, and a refresh path calls ``clear_graph_cache()`` anyway).
-    A reused handle is probe-validated (``SELECT 1`` over the wire) so a
-    dead server surfaces as a reopen, not a 500. Returns ``(con, owned)``
-    where ``owned`` means the caller closes it (a lease releases on close).
-    """
-    from helpers.misc.duckdb_lock import open_read_only
 
+def _retire_kept(kept: dict) -> None:
+    """Drop the kept C-series handle; the close is best-effort."""
     global _C_SERIES_KEEP
+    _C_SERIES_KEEP = None
+    try:
+        kept["con"].close()
+    except Exception:  # noqa: S110  # best-effort
+        pass
 
-    def _stat_key() -> tuple[int, int] | None:
-        try:
-            st = DUCKDB_PATH.stat()
-            return (st.st_mtime_ns, st.st_size)
-        except OSError:
-            return None
 
+def _lease_kept_c_series() -> tuple[Any, bool] | None:
+    """``(lease, True)`` when the kept handle is idle, younger than
+    ``_C_SERIES_KEEP_TTL``, unchanged and still SERVED, else None (the
+    caller opens a new one). A stale or dead handle is retired here."""
+    global _C_SERIES_KEEP
     with _C_SERIES_LOCK:
         kept = _C_SERIES_KEEP
+        if kept is None or kept["busy"]:
+            return None
         if (
-            kept is not None
-            and not kept["busy"]
-            and time.monotonic() - kept["at"] <= _C_SERIES_KEEP_TTL
-            and _stat_key() == kept["stat"]
-            and ds.is_served(DUCKDB_PATH)
+            time.monotonic() - kept["at"] > _C_SERIES_KEEP_TTL
+            or _stat_key() != kept["stat"]
+            or not ds.is_served(DUCKDB_PATH)
         ):
-            try:
-                kept["con"].execute("SELECT 1").fetchone()
-            except Exception:  # noqa: S110  # dead server: drop and reopen below
-                _C_SERIES_KEEP = None
-                try:
-                    kept["con"].close()
-                except Exception:  # noqa: S110  # best-effort
-                    pass
-                kept = None
-            else:
-                kept["busy"] = True
-                return _KeptCSeriesLease(kept["con"], kept, _C_SERIES_LOCK), True
-        elif kept is not None and not kept["busy"]:
-            # Stale (ttl / store changed / no longer served): retire it.
-            _C_SERIES_KEEP = None
-            try:
-                kept["con"].close()
-            except Exception:  # noqa: S110  # best-effort
-                pass
+            _retire_kept(kept)  # stale: ttl / store changed / no longer served
+            return None
+        # A reused handle is probe-validated (SELECT 1 over the wire) so a
+        # dead server surfaces as a reopen, not a 500.
+        try:
+            kept["con"].execute("SELECT 1").fetchone()
+        except Exception:  # noqa: S110  # dead server: drop and reopen
+            _retire_kept(kept)
+            return None
+        kept["busy"] = True
+        return _KeptCSeriesLease(kept["con"], kept, _C_SERIES_LOCK), True
+
+
+def _c_series_kept_connection() -> tuple[Any, bool]:
+    """Lease the kept C-series connection, opening when none is usable (I7).
+
+    The handle is reused only while it is fresh under
+    ``_lease_kept_c_series`` (idle, TTL, unchanged store, still SERVED;
+    a rebuild/refresh replaces the data under a kept handle, and a refresh
+    path calls ``clear_graph_cache()`` anyway). Returns ``(con, owned)``
+    where ``owned`` means the caller closes it (a lease releases on close).
+    """
+    global _C_SERIES_KEEP
+    lease = _lease_kept_c_series()
+    if lease is not None:
+        return lease
+
+    from helpers.misc.duckdb_lock import open_read_only
 
     con = open_read_only(str(DUCKDB_PATH))
     # Extension loads are per-connection state: pay them once per handle.
@@ -1199,7 +1210,65 @@ def _note_sidecar_path(duckdb_path: Path) -> Path | None:
     return cand if cand.is_file() else None
 
 
-def _probe_note_embed_state(  # noqa: C901  # probe: schema-variant ladder
+def _sidecar_info(sidecar: Path) -> dict:
+    """``note_search_info`` (``embed_dims`` / ``embed_model``) from the
+    note-search sidecar; ``{}`` when the read fails (best-effort, optional
+    read)."""
+    try:
+        from helpers.core.duckdb_shared import memory_cap_config
+
+        scon = duckdb.connect(str(sidecar), read_only=True, **memory_cap_config())
+        try:
+            rows = scon.execute(
+                "SELECT key, value FROM note_search_info WHERE key IN ('embed_dims', 'embed_model')"
+            ).fetchall()
+        finally:
+            scon.close()
+        return dict(rows)
+    except Exception:  # noqa: S110  # best-effort; ignore failure (cleanup/optional read)
+        return {}
+
+
+def _sqlite_note_probe(cand: Path, duckdb_path: Path) -> tuple[str | None, str | None] | None:
+    """``(note_embed_dims, note_embed_model)`` read from the SQLite source
+    ``cand``; None when the candidate cannot be opened. Dims come from
+    json-parsing the first non-empty note_search embedding (unparsable JSON
+    counts as absent); the model from db_meta.note_embed_model."""
+    if not cand.exists():
+        return None
+    try:
+        _scon = _source_connect(Path(cand), Path(duckdb_path), read_only=True)
+        try:
+            dims = None
+            try:
+                row = _scon.execute(
+                    "SELECT embedding FROM note_search "
+                    "WHERE embedding IS NOT NULL AND embedding != '' LIMIT 1"
+                ).fetchone()
+                if row and row[0]:
+                    from helpers.core.vec_codec import load_vec as _load_vec
+
+                    vec = _load_vec(row[0])
+                    if vec:
+                        dims = str(len(vec))
+            except Exception:  # noqa: S110  # best-effort; ignore failure (cleanup/optional read)
+                pass
+            model = None
+            try:
+                row = _scon.execute(
+                    "SELECT value FROM db_meta WHERE key='note_embed_model'"
+                ).fetchone()
+                model = row[0] if row and row[0] else None
+            except Exception:  # noqa: S110  # best-effort; ignore failure (cleanup/optional read)
+                pass
+            return dims, model
+        finally:
+            _scon.close()
+    except Exception:  # noqa: S112  # best-effort; skip item on failure
+        return None
+
+
+def _probe_note_embed_state(
     duckdb_path: Path, db_path: Path | None = None
 ) -> tuple[str | None, str | None]:
     """Live (note_embed_dims, note_embed_model) probe for _is_warm.
@@ -1221,66 +1290,47 @@ def _probe_note_embed_state(  # noqa: C901  # probe: schema-variant ladder
     """
     sidecar = _note_sidecar_path(duckdb_path)
     if sidecar is not None:
-        try:
-            from helpers.core.duckdb_shared import memory_cap_config
-
-            scon = duckdb.connect(str(sidecar), read_only=True, **memory_cap_config())
-            try:
-                row = scon.execute(
-                    "SELECT key, value FROM note_search_info "
-                    "WHERE key IN ('embed_dims', 'embed_model')"
-                ).fetchall()
-                info = dict(row)
-                dims = info.get("embed_dims")
-                model = info.get("embed_model")
-                if dims is not None or model is not None:
-                    return dims, model
-            finally:
-                scon.close()
-        except Exception:  # noqa: S110  # best-effort; ignore failure (cleanup/optional read)
-            pass
+        info = _sidecar_info(sidecar)
+        dims = info.get("embed_dims")
+        model = info.get("embed_model")
+        if dims is not None or model is not None:
+            return dims, model
     # S2/S6: route source reads through the funnel (see _source_connect);
     # default stays byte-identical.
 
     for cand in (db_path,) if db_path is not None else (duckdb_path.with_suffix(".db"), DB_PATH):
-        if not cand.exists():
-            continue
-        try:
-            _scon = _source_connect(Path(cand), Path(duckdb_path), read_only=True)
-            try:
-                dims = None
-                try:
-                    row = _scon.execute(
-                        "SELECT embedding FROM note_search "
-                        "WHERE embedding IS NOT NULL AND embedding != '' LIMIT 1"
-                    ).fetchone()
-                    if row and row[0]:
-                        from helpers.core.vec_codec import load_vec as _load_vec
-
-                        vec = _load_vec(row[0])
-                        if vec:
-                            dims = str(len(vec))
-                except Exception:  # noqa: S110  # best-effort; ignore failure (cleanup/optional read)
-                    pass
-                model = None
-                try:
-                    row = _scon.execute(
-                        "SELECT value FROM db_meta WHERE key='note_embed_model'"
-                    ).fetchone()
-                    model = row[0] if row and row[0] else None
-                except Exception:  # noqa: S110  # best-effort; ignore failure (cleanup/optional read)
-                    pass
-                return dims, model
-            finally:
-                _scon.close()
-        except Exception:  # noqa: S112  # best-effort; skip item on failure
-            continue
+        hit = _sqlite_note_probe(Path(cand), duckdb_path)
+        if hit is not None:
+            return hit
     return None, None
 
 
-def _mark_warm(  # noqa: C901  # warm-mark: per-table/per-mode branches
-    con: duckdb.DuckDBPyConnection, db_path: Path
-) -> None:
+def _mark_warm_note_model(con: duckdb.DuckDBPyConnection, db_path: Path) -> str | None:
+    """The note-embedding model label for the warm stamp (sql_capability_
+    unlocks A1: note_search rows carry no model column — db_meta is the
+    only SQL-side home; stamped by rebuild_note_search's apply path — so
+    _is_warm can catch same-dims swaps). S3 (note_search carve-out): the
+    sidecar info table is the canonical home, db_meta the fallback."""
+    sidecar = _note_sidecar_path(_duckdb_path_of(con))
+    if sidecar is not None:
+        info = _sidecar_info(sidecar)
+        if info.get("embed_model"):
+            return info["embed_model"]
+    try:
+        # read_only pin: same lock-race law as the generation read above.
+        _scon = _source_connect(Path(db_path), _duckdb_path_of(con), read_only=True)
+        try:
+            _row = _scon.execute(
+                "SELECT value FROM db_meta WHERE key='note_embed_model'"
+            ).fetchone()
+            return _row[0] if _row and _row[0] else None
+        finally:
+            _scon.close()
+    except Exception:  # noqa: S110  # best-effort; ignore failure (cleanup/optional read)
+        return None
+
+
+def _mark_warm(con, db_path: Path) -> None:
     """Record build provenance in _build_meta after a successful build."""
     con.execute(_BUILD_META_DDL)
     # P0: stamp generation from the research store's db_meta so _is_warm can
@@ -1293,47 +1343,12 @@ def _mark_warm(  # noqa: C901  # warm-mark: per-table/per-mode branches
     # that race — the attach already holds the source lock, and a
     # fixture-shaped source without db_meta surfaces as CatalogException.
     gen_val = None
-    note_model = None
     try:
         _row = con.execute("SELECT value FROM fin.db_meta WHERE key='generation'").fetchone()
     except duckdb.CatalogException:
         _row = None
     gen_val = str(int(_row[0])) if _row and _row[0] is not None else None
-    # sql_capability_unlocks A1: the note-embedding model label lives
-    # in db_meta (note_search rows carry no model column — db_meta is
-    # the only SQL-side home; stamped by rebuild_note_search's apply
-    # path). Stamped here so _is_warm can catch same-dims swaps.
-    # S3 (note_search carve-out): the sidecar info table is now the
-    # canonical home — read IT first when present, db_meta fallback.
-    note_model = None
-    sidecar = _note_sidecar_path(_duckdb_path_of(con))
-    if sidecar is not None:
-        try:
-            from helpers.core.duckdb_shared import memory_cap_config
-
-            _scon = duckdb.connect(str(sidecar), read_only=True, **memory_cap_config())
-            try:
-                _row = _scon.execute(
-                    "SELECT value FROM note_search_info WHERE key='embed_model'"
-                ).fetchone()
-                note_model = _row[0] if _row and _row[0] else None
-            finally:
-                _scon.close()
-        except Exception:  # noqa: S110  # best-effort; ignore failure (cleanup/optional read)
-            pass
-    if note_model is None:
-        try:
-            # read_only pin: same lock-race law as the generation read above.
-            _scon = _source_connect(Path(db_path), _duckdb_path_of(con), read_only=True)
-            try:
-                _row = _scon.execute(
-                    "SELECT value FROM db_meta WHERE key='note_embed_model'"
-                ).fetchone()
-                note_model = _row[0] if _row and _row[0] else None
-            finally:
-                _scon.close()
-        except Exception:  # noqa: S110  # best-effort; ignore failure (cleanup/optional read)
-            pass
+    note_model = _mark_warm_note_model(con, db_path)
     # sql_capability_unlocks A1: stamp the materialised note-embedding dims
     # (len() of one stored vector; empty table -> no stamp) so _is_warm can
     # detect a dims-changing model swap.
@@ -1488,9 +1503,179 @@ _FP_KEY_PREFIX = "fp:"
 _EDGE_FP_COLS = "source, target, weight, properties, source_ref, valid_from, valid_to"
 
 
-def _compute_input_fingerprints(  # noqa: C901  # fingerprints: per-input-kind branch ladder
-    con: duckdb.DuckDBPyConnection,
-) -> dict[str, str]:
+def _hyper_family_fingerprint(con: duckdb.DuckDBPyConnection, edge_type: str) -> str | None:
+    """``"<edge_type>:<count>:<xor>"`` over one hyper-edge family's
+    incidences; None when there is no hyper store. The projected units
+    (part_of / has_company from ``sector``, co_mentioned_in from
+    ``edition``) fingerprint from this source — graph_edges never sees
+    the projection change."""
+    try:
+        row = con.execute(
+            """
+            SELECT COUNT(*), COALESCE(BIT_XOR(hash(he.id, hi.entity_name,
+                   he.label, hi.weight, he.valid_from, he.valid_to)), 0)
+            FROM fin.hyper_edges he
+            JOIN fin.hyper_incidences hi ON hi.edge_id = he.id
+            WHERE he.edge_type = ?
+            """,
+            (edge_type,),
+        ).fetchone()
+    except duckdb.Error:
+        return None
+    assert row is not None  # noqa: S101  # ty narrowing; COUNT aggregate always returns one row
+    return f"{edge_type}:{int(row[0])}:{int(row[1])}"
+
+
+def _vertices_fingerprint(con: duckdb.DuckDBPyConnection) -> str:
+    """v_node reads entities (filtered kinds) plus the market_cap tag slice
+    of entity_tags (the correlated subselect in the CTAS)."""
+    ent = con.execute(
+        """
+        SELECT COUNT(*), COALESCE(BIT_XOR(hash(name, entity_type,
+               sector_classification, ticker)), 0)
+        FROM fin.entities
+        WHERE entity_type IN ('company', 'sector', 'super_sector', 'sub_sector',
+                              'theme', 'edition', 'institution', 'country',
+                              'exchange', 'index', 'person')
+        """
+    ).fetchone()
+    assert ent is not None  # noqa: S101  # ty narrowing; COUNT aggregate always returns one row
+    tags = con.execute(
+        "SELECT COUNT(*), COALESCE(BIT_XOR(hash(entity_name, tag)), 0) "
+        "FROM fin.entity_tags WHERE tag LIKE 'market_cap/%'"
+    ).fetchone()
+    assert tags is not None  # noqa: S101  # ty narrowing; COUNT aggregate always returns one row
+    return f"{int(ent[0])}:{int(ent[1])}:{int(tags[0])}:{int(tags[1])}"
+
+
+def _hyper_fingerprint(con: duckdb.DuckDBPyConnection) -> str:
+    """Both hyper-store tables; ``absent`` on a pristine clone."""
+    try:
+        he = con.execute(
+            "SELECT COUNT(*), COALESCE(BIT_XOR(hash(id, edge_type, label, weight, "
+            "valid_from, valid_to, source_ref)), 0) FROM fin.hyper_edges"
+        ).fetchone()
+        hi = con.execute(
+            "SELECT COUNT(*), COALESCE(BIT_XOR(hash(edge_id, entity_name, weight, "
+            "direction, role, valid_from, valid_to)), 0) FROM fin.hyper_incidences"
+        ).fetchone()
+    except duckdb.Error:
+        # pristine clone: the hypergraph store is absent — h_* stay absent too
+        return "absent"
+    assert he is not None and hi is not None  # noqa: S101  # ty narrowing; COUNT aggregates always return one row
+    return f"{int(he[0])}:{int(he[1])}:{int(hi[0])}:{int(hi[1])}"
+
+
+def _embeddings_fingerprint(con: duckdb.DuckDBPyConnection) -> str:
+    """company_embeddings; ``absent`` when the table is missing. octet_length,
+    NOT length: DuckDB's sqlite scanner hands the embedding over as BLOB and
+    length(BLOB) does not exist (the old expression raised BinderException
+    -> the fingerprint silently stamped 'absent' -> fast-path rebuilds never
+    saw embedding changes; caught 2026-10-08 by the gemma company flip)."""
+    try:
+        emb = con.execute(
+            "SELECT COUNT(*), COALESCE(SUM(octet_length(embedding)), 0) FROM fin.company_embeddings"
+        ).fetchone()
+    except duckdb.Error:
+        return "absent"
+    assert emb is not None  # noqa: S101  # ty narrowing; COUNT aggregates always return one row
+    return f"{int(emb[0])}:{int(emb[1])}"
+
+
+def _sidecar_note_fingerprint(con: duckdb.DuckDBPyConnection) -> str | None:
+    """``count:dims:model`` from the colocated ``note_search.duckdb``.
+
+    S3 (note_search carve-out): the sidecar owns the note index, so the
+    stamp reads count from its note_search table and dims + model from its
+    info table. None when there is no sidecar next to the ``fin`` sqlite
+    source, or it cannot be read — the caller falls back to the legacy
+    table.
+    """
+    sidecar = None
+    try:
+        _src = _fin_sqlite_path(con)
+        if _src:
+            _cand = Path(_src).with_name("note_search.duckdb")
+            if _cand.is_file():
+                sidecar = _cand
+    except Exception:  # noqa: S110  # best-effort; fall back to legacy
+        return None
+    if sidecar is None:
+        return None
+    try:
+        from helpers.core.duckdb_shared import memory_cap_config
+
+        _scon = duckdb.connect(str(sidecar), read_only=True, **memory_cap_config())
+        try:
+            n = _scon.execute(
+                "SELECT COUNT(*) FROM note_search WHERE embedding IS NOT NULL AND embedding != ''"
+            ).fetchone()
+            info = dict(
+                _scon.execute(
+                    "SELECT key, value FROM note_search_info "
+                    "WHERE key IN ('embed_dims', 'embed_model')"
+                ).fetchall()
+            )
+        finally:
+            _scon.close()
+    except Exception:  # noqa: S110, BLE001  # best-effort; fall back to legacy
+        return None
+    if n is None:
+        return None
+    return f"{int(n[0])}:{info.get('embed_dims', '')}:{info.get('embed_model', '')}"
+
+
+def _legacy_note_fingerprint(con: duckdb.DuckDBPyConnection) -> str:
+    """Same stamp from the fin-attached sqlite FTS5 table + db_meta.
+
+    Dims ride the fingerprint too: a model swap that keeps count+model but
+    changes vector length must dirty v_note_embeddings (the stored
+    note_embed_dims stamp alone would only catch it one connect later).
+    """
+    try:
+        n = con.execute(
+            "SELECT COUNT(*) FROM fin.note_search WHERE embedding IS NOT NULL AND embedding != ''"
+        ).fetchone()
+        assert n is not None  # noqa: S101  # ty narrowing; COUNT aggregate always returns one row
+    except duckdb.Error:
+        return "absent"
+    dims = ""
+    try:
+        row = con.execute(
+            "SELECT embedding FROM fin.note_search "
+            "WHERE embedding IS NOT NULL AND embedding != '' LIMIT 1"
+        ).fetchone()
+        if row and row[0]:
+            from helpers.core.vec_codec import load_vec as _load_vec
+
+            vec = _load_vec(row[0])
+            if vec:
+                dims = str(len(vec))
+    except Exception:  # noqa: S110, BLE001  # unparsable blob counts as absent dims
+        pass
+    model = ""
+    try:
+        r = con.execute("SELECT value FROM fin.db_meta WHERE key='note_embed_model'").fetchone()
+        model = r[0] if r and r[0] else ""
+    except duckdb.Error:
+        pass
+    return f"{int(n[0])}:{dims}:{model}"
+
+
+def _note_embeddings_fingerprint(con: duckdb.DuckDBPyConnection) -> str:
+    """Sidecar first, legacy table second.
+
+    ``fp:note_embeddings`` is the only thing that dirties
+    ``v_note_embeddings`` on the patch lane (``"note_embeddings" in
+    dirty``), so the key must be stamped on every path — an earlier C901
+    refactor dropped it and note re-embeddings stopped refreshing the graph
+    cache (qa run 5260).
+    """
+    stamped = _sidecar_note_fingerprint(con)
+    return stamped if stamped is not None else _legacy_note_fingerprint(con)
+
+
+def _compute_input_fingerprints(con: duckdb.DuckDBPyConnection) -> dict[str, str]:
     """Fingerprint every materialised table's input slice, one scan each.
 
     Requires ``fin`` ATTACHed (the build and patch paths both do). The edge
@@ -1520,163 +1705,22 @@ def _compute_input_fingerprints(  # noqa: C901  # fingerprints: per-input-kind b
     # (and the @all substrate) from ITS source — a hyper-store change
     # leaves graph_edges untouched, and the CTAS above would otherwise
     # see a frozen (now always-empty) count.
-    try:
-        sec = con.execute(
-            """
-            SELECT COUNT(*), COALESCE(BIT_XOR(hash(he.id, hi.entity_name,
-                   he.label, hi.weight, he.valid_from, he.valid_to)), 0)
-            FROM fin.hyper_edges he
-            JOIN fin.hyper_incidences hi ON hi.edge_id = he.id
-            WHERE he.edge_type = 'sector'
-            """
-        ).fetchone()
-        assert sec is not None  # noqa: S101  # ty narrowing; COUNT aggregate always returns one row
-        sec_fp = f"sector:{int(sec[0])}:{int(sec[1])}"
+    # part_of/has_company retirement S3 and co_mentioned_in retirement S5:
+    # projected units fingerprint from their hyper source (see
+    # _hyper_family_fingerprint); @all follows the substrate they feed.
+    sec_fp = _hyper_family_fingerprint(con, "sector")
+    if sec_fp is not None:
         fps["edges:part_of"] = sec_fp
         fps["edges:has_company"] = sec_fp
         fps["edges:@all"] = f"{fps.get('edges:@all', '0:0')}|{sec_fp}"
-    except duckdb.Error:
-        pass  # no hyper store: the two units stay empty-derived as before
-    # co_mentioned_in retirement S5: e_comention is projected from the
-    # edition family (newsletter co-mentions ∪ quote participation), so
-    # graph_edges carries zero co_mentioned_in rows and the GROUPING SETS
-    # pass above fingerprints it as a frozen empty count — a hyper-store
-    # change never dirtied the projection (2026-12-15 gate: e_comention
-    # 11863 stale vs 11933 expected). Derive the unit from its hyper
-    # source instead, same law as the S3 part_of/has_company block above;
-    # the walk substrate reads _comention_resolved too, so @all follows.
-    try:
-        com = con.execute(
-            """
-            SELECT COUNT(*), COALESCE(BIT_XOR(hash(he.id, hi.entity_name,
-                   he.label, hi.weight, he.valid_from, he.valid_to)), 0)
-            FROM fin.hyper_edges he
-            JOIN fin.hyper_incidences hi ON hi.edge_id = he.id
-            WHERE he.edge_type = 'edition'
-            """
-        ).fetchone()
-        assert com is not None  # noqa: S101  # ty narrowing; COUNT aggregate always returns one row
-        com_fp = f"edition:{int(com[0])}:{int(com[1])}"
+    com_fp = _hyper_family_fingerprint(con, "edition")
+    if com_fp is not None:
         fps["edges:co_mentioned_in"] = com_fp
         fps["edges:@all"] = f"{fps.get('edges:@all', '0:0')}|{com_fp}"
-    except duckdb.Error:
-        pass  # no hyper store: the unit stays empty-derived as before
-    # vertices: v_node reads entities (filtered kinds) plus the market_cap
-    # tag slice of entity_tags (the correlated subselect in the CTAS).
-    ent = con.execute(
-        """
-        SELECT COUNT(*), COALESCE(BIT_XOR(hash(name, entity_type,
-               sector_classification, ticker)), 0)
-        FROM fin.entities
-        WHERE entity_type IN ('company', 'sector', 'super_sector', 'sub_sector',
-                              'theme', 'edition', 'institution', 'country',
-                              'exchange', 'index', 'person')
-        """
-    ).fetchone()
-    assert ent is not None  # noqa: S101  # ty narrowing; COUNT aggregate always returns one row
-    tags = con.execute(
-        "SELECT COUNT(*), COALESCE(BIT_XOR(hash(entity_name, tag)), 0) "
-        "FROM fin.entity_tags WHERE tag LIKE 'market_cap/%'"
-    ).fetchone()
-    assert tags is not None  # noqa: S101  # ty narrowing; COUNT aggregate always returns one row
-    fps["vertices"] = f"{int(ent[0])}:{int(ent[1])}:{int(tags[0])}:{int(tags[1])}"
-    try:
-        he = con.execute(
-            "SELECT COUNT(*), COALESCE(BIT_XOR(hash(id, edge_type, label, weight, "
-            "valid_from, valid_to, source_ref)), 0) FROM fin.hyper_edges"
-        ).fetchone()
-        hi = con.execute(
-            "SELECT COUNT(*), COALESCE(BIT_XOR(hash(edge_id, entity_name, weight, "
-            "direction, role, valid_from, valid_to)), 0) FROM fin.hyper_incidences"
-        ).fetchone()
-        assert he is not None and hi is not None  # noqa: S101  # ty narrowing; COUNT aggregates always return one row
-        fps["hyper"] = f"{int(he[0])}:{int(he[1])}:{int(hi[0])}:{int(hi[1])}"
-    except duckdb.Error:
-        # pristine clone: the hypergraph store is absent — h_* stay absent too
-        fps["hyper"] = "absent"
-    try:
-        # octet_length, NOT length: DuckDB's sqlite scanner hands the
-        # embedding over as BLOB and length(BLOB) does not exist (the old
-        # expression raised BinderException -> the fingerprint silently
-        # stamped 'absent' -> fast-path rebuilds never saw embedding
-        # changes; caught 2026-10-08 by the gemma company flip)
-        emb = con.execute(
-            "SELECT COUNT(*), COALESCE(SUM(octet_length(embedding)), 0) FROM fin.company_embeddings"
-        ).fetchone()
-        assert emb is not None  # noqa: S101  # ty narrowing; COUNT aggregates always return one row
-        fps["embeddings"] = f"{int(emb[0])}:{int(emb[1])}"
-    except duckdb.Error:
-        fps["embeddings"] = "absent"
-    # Note-embedding fingerprint. S3 (note_search carve-out): when the
-    # sidecar (colocated note_search.duckdb) exists, stamp from IT —
-    # count from the note_search table, dims + model from its info table.
-    # Legacy fallback: the fin-attached sqlite FTS5 table + db_meta.
-    sidecar = None
-    try:
-        _src = _fin_sqlite_path(con)
-        if _src:
-            _cand = Path(_src).with_name("note_search.duckdb")
-            if _cand.is_file():
-                sidecar = _cand
-    except Exception:  # noqa: S110  # best-effort; fall back to legacy
-        pass
-    if sidecar is not None:
-        try:
-            from helpers.core.duckdb_shared import memory_cap_config
-
-            _scon = duckdb.connect(str(sidecar), read_only=True, **memory_cap_config())
-            try:
-                n = _scon.execute(
-                    "SELECT COUNT(*) FROM note_search "
-                    "WHERE embedding IS NOT NULL AND embedding != ''"
-                ).fetchone()
-                info = dict(
-                    _scon.execute(
-                        "SELECT key, value FROM note_search_info "
-                        "WHERE key IN ('embed_dims', 'embed_model')"
-                    ).fetchall()
-                )
-            finally:
-                _scon.close()
-            if n is not None:
-                fps["note_embeddings"] = (
-                    f"{int(n[0])}:{info.get('embed_dims', '')}:{info.get('embed_model', '')}"
-                )
-                return fps
-        except Exception:  # noqa: S110, BLE001  # best-effort; fall back to legacy
-            pass
-    try:
-        n = con.execute(
-            "SELECT COUNT(*) FROM fin.note_search WHERE embedding IS NOT NULL AND embedding != ''"
-        ).fetchone()
-        assert n is not None  # noqa: S101  # ty narrowing; COUNT aggregate always returns one row
-    except duckdb.Error:
-        fps["note_embeddings"] = "absent"
-        return fps
-    # dims ride the fingerprint too: a model swap that keeps count+model
-    # but changes vector length must dirty v_note_embeddings (the stored
-    # note_embed_dims stamp alone would only catch it one connect later).
-    dims = ""
-    try:
-        row = con.execute(
-            "SELECT embedding FROM fin.note_search "
-            "WHERE embedding IS NOT NULL AND embedding != '' LIMIT 1"
-        ).fetchone()
-        if row and row[0]:
-            from helpers.core.vec_codec import load_vec as _load_vec
-
-            vec = _load_vec(row[0])
-            if vec:
-                dims = str(len(vec))
-    except Exception:  # noqa: S110, BLE001  # unparsable blob counts as absent dims
-        pass
-    model = ""
-    try:
-        r = con.execute("SELECT value FROM fin.db_meta WHERE key='note_embed_model'").fetchone()
-        model = r[0] if r and r[0] else ""
-    except duckdb.Error:
-        pass
-    fps["note_embeddings"] = f"{int(n[0])}:{dims}:{model}"
+    fps["vertices"] = _vertices_fingerprint(con)
+    fps["hyper"] = _hyper_fingerprint(con)
+    fps["embeddings"] = _embeddings_fingerprint(con)
+    fps["note_embeddings"] = _note_embeddings_fingerprint(con)
     return fps
 
 
@@ -1973,7 +2017,43 @@ def _patch_edge_tables(
     _materialise_walk_substrate(con)
 
 
-def _patch_dirty_tables(tmp_duckdb_path: Path, db_path: Path) -> bool:  # noqa: C901  # per-table patch legs over the swap-build dirty set
+def _patch_dirty_inputs(con, dirty: set[str], edge_dirty: set[str]) -> bool:
+    """Drop-and-recreate every table whose input fingerprint changed.
+
+    ``edge_force_all`` (returned) is True when a vertices change must
+    still drag every edge/substrate/embedding arm along (pre-S2 caches).
+    """
+    vertices_dirty = "vertices" in dirty
+    any_edge_dirty = bool(edge_dirty)
+    # scale_ladder S2 (2026-12-11): with the stable-id registry, a
+    # vertices change patches v_node in place (ids frozen — inserts
+    # continue the sequence, deletes retire) and no longer forces the
+    # edge/substrate/embedding/HNSW/centrality arms. The positional
+    # closure below is the registry-absent fallback (pre-S2 caches),
+    # and adoption runs at the end of it so the NEXT patch is stable.
+    stable_ids = _id_registry_present(con)
+    edge_force_all = vertices_dirty and not stable_ids
+    if vertices_dirty and stable_ids:
+        _patch_vertices_stable(con)
+    elif vertices_dirty:
+        _patch_vertices(con)
+        _adopt_id_registry(con)
+    if any_edge_dirty or edge_force_all:
+        _patch_edge_tables(con, edge_dirty, edge_force_all)
+    if "hyper" in dirty:
+        con.execute("DROP TABLE IF EXISTS h_edge")
+        con.execute("DROP TABLE IF EXISTS h_incidence")
+        _materialise_hyper(con)
+    if "embeddings" in dirty or edge_force_all:
+        con.execute("DROP TABLE IF EXISTS v_embeddings")
+        _materialise_embeddings(con)
+    if "note_embeddings" in dirty:
+        con.execute("DROP TABLE IF EXISTS v_note_embeddings")
+        _materialise_note_embeddings(con)
+    return edge_force_all
+
+
+def _patch_dirty_tables(tmp_duckdb_path: Path, db_path: Path) -> bool:
     """graph_rebuild_fast_path S1 core: patch a COPY of the warm cache.
 
     The caller has copied the live cache file to *tmp_duckdb_path*; this
@@ -2005,34 +2085,9 @@ def _patch_dirty_tables(tmp_duckdb_path: Path, db_path: Path) -> bool:  # noqa: 
             return False
         fps = _compute_input_fingerprints(con)
         dirty = {u for u, fp in fps.items() if stored.get(u) != fp}
-        vertices_dirty = "vertices" in dirty
         edge_dirty = {u[len("edges:") :] for u in dirty if u.startswith("edges:")}
         any_edge_dirty = bool(edge_dirty)
-        # scale_ladder S2 (2026-12-11): with the stable-id registry, a
-        # vertices change patches v_node in place (ids frozen — inserts
-        # continue the sequence, deletes retire) and no longer forces the
-        # edge/substrate/embedding/HNSW/centrality arms. The positional
-        # closure below is the registry-absent fallback (pre-S2 caches),
-        # and adoption runs at the end of it so the NEXT patch is stable.
-        stable_ids = _id_registry_present(con)
-        edge_force_all = vertices_dirty and not stable_ids
-        if vertices_dirty and stable_ids:
-            _patch_vertices_stable(con)
-        elif vertices_dirty:
-            _patch_vertices(con)
-            _adopt_id_registry(con)
-        if any_edge_dirty or edge_force_all:
-            _patch_edge_tables(con, edge_dirty, edge_force_all)
-        if "hyper" in dirty:
-            con.execute("DROP TABLE IF EXISTS h_edge")
-            con.execute("DROP TABLE IF EXISTS h_incidence")
-            _materialise_hyper(con)
-        if "embeddings" in dirty or edge_force_all:
-            con.execute("DROP TABLE IF EXISTS v_embeddings")
-            _materialise_embeddings(con)
-        if "note_embeddings" in dirty:
-            con.execute("DROP TABLE IF EXISTS v_note_embeddings")
-            _materialise_note_embeddings(con)
+        edge_force_all = _patch_dirty_inputs(con, dirty, edge_dirty)
         # S6b: HNSW recreation is the measured bulk of a noop patch
         # (~4.6-5.4 s DROP+CREATE over unchanged tables). Skip it when no
         # vector input changed AND both indexes are still present;

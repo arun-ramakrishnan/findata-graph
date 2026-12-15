@@ -135,14 +135,10 @@ def _ensure_agent(conn) -> None:
     )
 
 
-def apply_derivation(conn, facts: list[dict], *, dry_run: bool = True) -> dict:  # noqa: C901  # deal-family branch lattice (merger/acquisition/restructure legs)
-    """Replace the family with ``facts``; return the change stats."""
-    existing: dict[tuple[str, str], int] = {}
-    for eid, edge_type, label in conn.execute(
-        "SELECT id, edge_type, label FROM hyper_edges WHERE edge_type = ?",
-        (DEAL_TYPE,),
-    ).fetchall():
-        existing[(edge_type, label)] = int(eid)
+def _diff_stats(conn, existing: dict, facts: list[dict]) -> tuple[dict, list[tuple[str, str]]]:
+    """``(stats, dropped (edge_type, label) keys)`` for replacing the
+    family with ``facts``; nothing is written.
+    """
     wanted = {(f["edge_type"], f["label"]) for f in facts}
     new_edges = sum(1 for key in wanted if key not in existing)
     dropped = sorted(key for key in existing if key not in wanted)
@@ -167,6 +163,53 @@ def apply_derivation(conn, facts: list[dict], *, dry_run: bool = True) -> dict: 
         "dropped_edges": [f"{t}:{label}" for t, label in dropped],
         "new_incidences": new_inc,
     }
+    return stats, dropped
+
+
+def _write_fact(conn, fact: dict, edge_id, duck: bool, stage: list[tuple]) -> None:
+    """Insert or update one hyperedge and queue/replace its incidences.
+
+    DuckDB goes through ``bulk_replace_hyper_incidences`` (staged by the
+    caller); other stores rewrite incidences in place.
+    """
+    edge_type, label = fact["edge_type"], fact["label"]
+    props_json = json.dumps(fact["properties"], sort_keys=True)
+    if edge_id is None:
+        conn.execute(
+            "INSERT INTO hyper_edges (edge_type, label, properties, source_ref, "
+            "agent_id, source_tier) VALUES (?, ?, ?, ?, ?, ?)",
+            (edge_type, label, props_json, SOURCE_REF, AGENT_ID, SOURCE_TIER),
+        )
+        edge_id = conn.execute(
+            "SELECT id FROM hyper_edges WHERE edge_type = ? AND label = ?",
+            (edge_type, label),
+        ).fetchall()[0][0]
+    else:
+        conn.execute(
+            "UPDATE hyper_edges SET properties = ?, source_ref = ?, agent_id = ?, "
+            "source_tier = ? WHERE id = ?",
+            (props_json, SOURCE_REF, AGENT_ID, SOURCE_TIER, edge_id),
+        )
+        if not duck:
+            conn.execute("DELETE FROM hyper_incidences WHERE edge_id = ?", (edge_id,))
+    if duck:
+        stage.extend((edge_type, label, name, None, role, None) for name, role in fact["members"])
+    else:
+        conn.executemany(
+            "INSERT INTO hyper_incidences (edge_id, entity_name, role) VALUES (?, ?, ?)",
+            [(edge_id, name, role) for name, role in fact["members"]],
+        )
+
+
+def apply_derivation(conn, facts: list[dict], *, dry_run: bool = True) -> dict:
+    """Replace the family with ``facts``; return the change stats."""
+    existing: dict[tuple[str, str], int] = {}
+    for eid, edge_type, label in conn.execute(
+        "SELECT id, edge_type, label FROM hyper_edges WHERE edge_type = ?",
+        (DEAL_TYPE,),
+    ).fetchall():
+        existing[(edge_type, label)] = int(eid)
+    stats, dropped = _diff_stats(conn, existing, facts)
     if dry_run:
         return stats
     if not facts and not dropped:
@@ -178,36 +221,8 @@ def apply_derivation(conn, facts: list[dict], *, dry_run: bool = True) -> dict: 
         for edge_type, label in dropped:
             delete_hyper_edges(conn, edge_type, label)
         for fact in facts:
-            edge_type, label = fact["edge_type"], fact["label"]
-            props_json = json.dumps(fact["properties"], sort_keys=True)
-            edge_id = existing.get((edge_type, label))
-            if edge_id is None:
-                conn.execute(
-                    "INSERT INTO hyper_edges (edge_type, label, properties, source_ref, "
-                    "agent_id, source_tier) VALUES (?, ?, ?, ?, ?, ?)",
-                    (edge_type, label, props_json, SOURCE_REF, AGENT_ID, SOURCE_TIER),
-                )
-                edge_id = conn.execute(
-                    "SELECT id FROM hyper_edges WHERE edge_type = ? AND label = ?",
-                    (edge_type, label),
-                ).fetchall()[0][0]
-            else:
-                conn.execute(
-                    "UPDATE hyper_edges SET properties = ?, source_ref = ?, agent_id = ?, "
-                    "source_tier = ? WHERE id = ?",
-                    (props_json, SOURCE_REF, AGENT_ID, SOURCE_TIER, edge_id),
-                )
-                if not duck:
-                    conn.execute("DELETE FROM hyper_incidences WHERE edge_id = ?", (edge_id,))
-            if duck:
-                stage.extend(
-                    (edge_type, label, name, None, role, None) for name, role in fact["members"]
-                )
-            else:
-                conn.executemany(
-                    "INSERT INTO hyper_incidences (edge_id, entity_name, role) VALUES (?, ?, ?)",
-                    [(edge_id, name, role) for name, role in fact["members"]],
-                )
+            key = (fact["edge_type"], fact["label"])
+            _write_fact(conn, fact, existing.get(key), duck, stage)
         if duck:
             bulk_replace_hyper_incidences(conn, stage)
     return stats

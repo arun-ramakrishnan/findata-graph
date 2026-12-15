@@ -22,14 +22,27 @@ Two properties keep the layer honest:
 The registry is deliberately small and mechanical. An attribute earns its
 name by being reused verbatim, not by being clever; pins are the bank's job,
 not this module's.
+
+One wrinkle is the quack wire. A table macro can be *defined* on a wire
+connection but not *called*: the unqualified call is shipped to the server
+as text (and the server has no such macro), while a ``temp.main.``-qualified
+call binds the client-side macro into a plan that mixes a local object with
+the store, where DuckDB 2.0 allows a single streaming scan. So
+:func:`query` returns a table attribute's body there instead
+(:func:`wire_statement`) — a statement naming only store tables is sent to
+the server whole, where neither limit applies. Scalar attributes and every
+file-mode connection keep the macro call.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
 import duckdb
+
+from helpers.core import duckdb_shared as _ds
 
 # Scalar attributes return one value; table attributes return rows.
 SCALAR = "scalar"
@@ -285,10 +298,102 @@ def describe() -> str:
     return "\n".join(lines)
 
 
-def query(attr: Attribute, args: list[Any]) -> tuple[str, list[Any]]:
-    """Build the SELECT for one attribute call (params are bound, not spliced)."""
+_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _verbatim_end(body: str, i: int) -> int:
+    """Index just past the quoted string/identifier or the comment at ``i``."""
+    quote = body[i]
+    if quote in "'\"":
+        j = i + 1
+        while j < len(body):
+            if body[j] != quote:
+                j += 1
+            elif body[j + 1 : j + 2] == quote:
+                j += 2  # doubled quote: literal content, not a terminator
+            else:
+                return j + 1
+        return len(body)
+    if quote == "-":  # -- line comment
+        nl = body.find("\n", i + 2)
+        return len(body) if nl == -1 else nl + 1
+    end = body.find("*/", i + 2)  # /* block comment
+    return len(body) if end == -1 else end + 2
+
+
+def wire_statement(attr: Attribute, args: list[Any], prefix: str = "") -> tuple[str, list[Any]]:
+    """A table attribute's body as a statement that names only store tables.
+
+    This is the form :func:`query` returns on a quack-wire connection, where
+    the macro call cannot run (two limits, both live-reproduced 2026-12-16 on
+    the served research store):
+
+    * an unqualified ``SELECT * FROM co_members(...)`` is shipped to the
+      server as text, and the server has no client-side macro —
+      ``Catalog Error: Table Function with name co_members does not exist``;
+    * a ``temp.main.co_members(...)`` call does bind, but the plan then mixes
+      a client-side macro with the store and DuckDB 2.0 allows one streaming
+      scan there — every multi-table body dies with ``Multiple streaming
+      scans or streaming scans + CTAS / insert in the same query are not
+      currently supported``.
+
+    A statement that names only store tables is sent to the server whole,
+    where neither limit applies (the same joins run as plain SQL — a 59M-row
+    self-join counted in 0.08 s). So the certified body is returned as-is,
+    with each parameter *reference* replaced by a ``?`` placeholder. A
+    reference is a bare identifier naming a parameter — DuckDB's own
+    macro-substitution rule — so table-qualified columns (``i1.entity_name``)
+    and string literals are left alone; ``bound`` follows the placeholders in
+    order of appearance. Nothing is spliced: the wire layer renders bound
+    parameters as literals through ``sql_lit`` on the way out, as it does for
+    every statement (``WireConnection.execute``).
+    """
+    body = attr.render(prefix)
+    wanted = {name.lower(): k for k, name in enumerate(attr.params)}
+    out: list[str] = []
+    bound: list[Any] = []
+    i, n = 0, len(body)
+    while i < n:
+        if body.startswith(("'", '"', "--", "/*"), i):
+            j = _verbatim_end(body, i)
+            out.append(body[i:j])
+            i = j
+            continue
+        m = _IDENT.match(body, i)
+        if m is not None:
+            word = m.group(0)
+            k = wanted.get(word.lower())
+            if (
+                k is not None
+                and (i == 0 or body[i - 1] != ".")
+                and not body.startswith("(", m.end())
+            ):
+                out.append("?")
+                bound.append(args[k])
+            else:
+                out.append(word)
+            i = m.end()
+            continue
+        out.append(body[i])
+        i += 1
+    return "".join(out), bound
+
+
+def query(
+    attr: Attribute, args: list[Any], *, con: duckdb.DuckDBPyConnection | None = None
+) -> tuple[str, list[Any]]:
+    """Build the SELECT for one attribute call (params are bound, not spliced).
+
+    ``con`` is the connection the call will run on. Pass it whenever the
+    connection may be the quack wire: a table attribute comes back as its
+    body there (:func:`wire_statement`). Without it — and for every scalar
+    attribute and every file-mode connection — the call is the macro form
+    ``sa.install`` created.
+    """
     if len(args) != len(attr.params):
         raise ValueError(f"{attr.name} takes {len(attr.params)} argument(s), got {len(args)}")
+    if con is not None and attr.kind == TABLE and _ds.on_wire(con):
+        return wire_statement(attr, args)
     placeholders = ", ".join("?" for _ in attr.params)
     if attr.kind == TABLE:
         return f"SELECT * FROM {attr.name}({placeholders})", list(args)  # noqa: S608  # name is a module constant

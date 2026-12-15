@@ -77,6 +77,7 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
+from helpers.core import duckdb_shared as _ds  # noqa: E402
 from helpers.core.db import connect  # noqa: E402
 from helpers.core.db_engine import is_duckdb_conn  # noqa: E402
 from helpers.core.forkmap import ForkPool  # noqa: E402
@@ -1391,6 +1392,49 @@ def _detached_fin(con: Any) -> Iterator[None]:
                 pass
 
 
+_WIRE_CHUNK = 500  # (entity, value) rows per literal statement in _wire_diff_legs
+
+
+def _wire_values(rows: list[list[str]]) -> str:
+    """``(entity_name, value)`` pairs as a literal ``VALUES`` list."""
+    return ", ".join(f"({_ds.sql_lit(r[0])}, {_ds.sql_lit(r[1])})" for r in rows)
+
+
+def _wire_diff_legs(
+    conn: Any,
+    metric: str,
+    now: str,
+    new: list[list[str]],
+    changed: list[list[str]],
+) -> None:
+    """The DuckDB batch legs for a quack-wire connection.
+
+    The file-mode legs bind ``UNNEST(?::VARCHAR[])`` LIST parameters, and a
+    list is the one shape the wire cannot carry (bound parameters do not
+    cross it; `helpers/core/duckdb_shared.sql_lit` renders what does). The
+    same diff ships as chunked literal statements with identical semantics:
+    new rows keep the computed_at DEFAULT, changed rows are stamped to
+    ``now``, unchanged rows are never written.
+    """
+    for i in range(0, len(new), _WIRE_CHUNK):
+        rows = new[i : i + _WIRE_CHUNK]
+        conn.execute(  # noqa: S608  every value is a sql_lit literal
+            "INSERT INTO graph_analytics(entity_name, metric, value) VALUES "
+            + ", ".join(
+                f"({_ds.sql_lit(r[0])}, {_ds.sql_lit(metric)}, {_ds.sql_lit(r[1])})"
+                for r in rows
+            )
+        )
+    for i in range(0, len(changed), _WIRE_CHUNK):
+        rows = changed[i : i + _WIRE_CHUNK]
+        conn.execute(  # noqa: S608  every value is a sql_lit literal
+            f"UPDATE graph_analytics SET value = b.u2, computed_at = {_ds.sql_lit(now)} "
+            f"FROM (VALUES {_wire_values(rows)}) AS b(u1, u2) "
+            f"WHERE graph_analytics.metric = {_ds.sql_lit(metric)} "
+            f"AND graph_analytics.entity_name = b.u1"
+        )
+
+
 def write_analytics(
     metric: str,
     values: dict[str, Any],
@@ -1456,24 +1500,27 @@ def write_analytics(
                 payload = {name: json.dumps(value) for name, value in values.items()}
                 new = [[n, v] for n, v in payload.items() if n not in stored]
                 changed = [[n, v] for n, v in payload.items() if n in stored and stored[n] != v]
-                if new:
-                    conn.execute(
-                        "INSERT INTO graph_analytics(entity_name, metric, value) "
-                        "SELECT u1, ?, u2 FROM ("
-                        "SELECT UNNEST(?::VARCHAR[]) AS u1, UNNEST(?::VARCHAR[]) AS u2"
-                        ")",
-                        (metric, [r[0] for r in new], [r[1] for r in new]),
-                    )
-                if changed:
-                    conn.execute(
-                        "UPDATE graph_analytics SET value = b.u2, computed_at = ? "
-                        "FROM ("
-                        "SELECT UNNEST(?::VARCHAR[]) AS u1, UNNEST(?::VARCHAR[]) AS u2"
-                        ") b "
-                        "WHERE graph_analytics.metric = ? "
-                        "AND graph_analytics.entity_name = b.u1",
-                        (now, [r[0] for r in changed], [r[1] for r in changed], metric),
-                    )
+                if _ds.on_wire(conn):
+                    _wire_diff_legs(conn, metric, now, new, changed)
+                else:
+                    if new:
+                        conn.execute(
+                            "INSERT INTO graph_analytics(entity_name, metric, value) "
+                            "SELECT u1, ?, u2 FROM ("
+                            "SELECT UNNEST(?::VARCHAR[]) AS u1, UNNEST(?::VARCHAR[]) AS u2"
+                            ")",
+                            (metric, [r[0] for r in new], [r[1] for r in new]),
+                        )
+                    if changed:
+                        conn.execute(
+                            "UPDATE graph_analytics SET value = b.u2, computed_at = ? "
+                            "FROM ("
+                            "SELECT UNNEST(?::VARCHAR[]) AS u1, UNNEST(?::VARCHAR[]) AS u2"
+                            ") b "
+                            "WHERE graph_analytics.metric = ? "
+                            "AND graph_analytics.entity_name = b.u1",
+                            (now, [r[0] for r in changed], [r[1] for r in changed], metric),
+                        )
             else:
                 for entity_name, value in values.items():
                     conn.execute(
@@ -1490,6 +1537,12 @@ def write_analytics(
             # (and printed the warning 22k times on degenerate data).
             _warn_degenerate_metric(metric, conn)
     finally:
+        # Run stamp (hyper freshness): the diff legs leave computed_at
+        # alone on unchanged rows, so a recompute that reproduces every
+        # value is invisible to anything reading "last run" off the rows.
+        # Record the run itself in db_meta (both engines) — computed_at
+        # keeps meaning "when this value last changed".
+        _stamp_analytics_run(metric, now, conn)
         # Explicit commit: backend-neutral. DuckDB's Connection.__exit__ would
         # CLOSE a caller-provided conn, and sqlite3's implicit transaction
         # would otherwise stay uncommitted for the same conn — commit here
@@ -1499,6 +1552,22 @@ def write_analytics(
         if own_conn:
             conn.close()
     return len(values)
+
+
+def _stamp_analytics_run(metric: str, stamp: str, conn: Any) -> None:
+    """Record ``analytics_run:<metric>`` = ``stamp`` in ``db_meta``.
+
+    Best-effort by design: a store without ``db_meta`` (synthetic fixtures,
+    pruned clones) simply carries no run stamp — the write must never fail
+    on its own bookkeeping. Same stamp shape as ``computed_at``.
+    """
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO db_meta (key, value) VALUES (?, ?)",
+            (f"analytics_run:{metric}", stamp),
+        )
+    except Exception:  # noqa: S110  stamp is bookkeeping; never break a write
+        pass
 
 
 def write_ppr_results(

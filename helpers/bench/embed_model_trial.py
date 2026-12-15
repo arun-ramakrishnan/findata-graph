@@ -104,16 +104,13 @@ _RO_CONN = None
 
 def _ro_conn():
     global _RO_CONN
-    import duckdb
-
-    from helpers.core.duckdb_shared import memory_cap_config
+    from helpers.misc.duckdb_lock import open_read_only
 
     if _RO_CONN is None:
         # Build-route P4: entities/company_embeddings live in the canonical
         # research store (the note/doc corpora read the sidecars directly).
-        _RO_CONN = duckdb.connect(
-            str(REPO / "memory/research.duckdb"), read_only=True, **memory_cap_config()
-        )
+        # The house reader door wire-routes when the store is served.
+        _RO_CONN = open_read_only(REPO / "memory/research.duckdb")
     return _RO_CONN
 
 
@@ -145,8 +142,9 @@ def load_corpora():
     d.close()
 
     from helpers.graph.embeddings import _get_company_text
+    from helpers.misc.duckdb_lock import open_read_only
 
-    e = duckdb.connect(str(REPO / "memory/research.duckdb"), read_only=True, **memory_cap_config())
+    e = open_read_only(REPO / "memory/research.duckdb")
     names = [
         str(r[0])
         for r in e.execute(

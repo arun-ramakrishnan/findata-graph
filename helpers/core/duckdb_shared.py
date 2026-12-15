@@ -517,6 +517,16 @@ class WireConnection:
         return getattr(self._con, name)
 
 
+def on_wire(con: Any) -> bool:
+    """True when ``con`` talks to a served store over the quack wire.
+
+    Takes the proxy itself, or anything exposing the native object on
+    ``.raw`` — the house door returns ``_DuckDBConn`` around a
+    ``WireConnection`` whenever the store is served (``db_engine.py``).
+    """
+    return isinstance(getattr(con, "raw", con), WireConnection)
+
+
 def sql_lit(v: Any) -> str:
     """Render a Python value as a SQL literal (quack wire writes ship
     literal SQL only — prepared params do not cross the wire). Strings

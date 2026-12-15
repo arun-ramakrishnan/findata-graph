@@ -2534,7 +2534,42 @@ def _residue_idiom_findings(py: Path) -> list[str]:
 _SQL_LITERAL_LEG_CACHE: dict[tuple, tuple[list[str], list[str]]] = {}
 
 
-def _sql_literal_legs(scope: set[Path] | None = None) -> tuple[list[str], list[str]]:  # noqa: C901  # one leg per SQL-literal audit class over the scoped files
+def _leg_scope_files(scope: set[Path] | None) -> list[Path]:
+    """Sorted .py files under review (the whole ``helpers/`` tree by default)."""
+    if scope is None:
+        files = _walk(REPO_ROOT / "helpers", ".py")
+    else:
+        files = [p for p in scope if p.suffix == ".py"]
+    return sorted(files, key=str)
+
+
+def _legs_cache_key(files: list[Path]) -> tuple:
+    """``(repo root, (path, mtime_ns, size) per file)`` — the memo key."""
+    fingerprint: list[tuple] = []
+    for py in files:
+        try:
+            st = py.stat()
+        except OSError:
+            continue
+        fingerprint.append((str(py), st.st_mtime_ns, st.st_size))
+    return (str(REPO_ROOT), tuple(fingerprint))
+
+
+def _leg_wants(src: str) -> tuple[bool, bool, bool]:
+    """``(raw residue candidate, residue leg, dialect leg)`` prefilters for
+    one source; each leg keeps its own prefilter so findings match the
+    standalone functions. The candidate is returned so the caller does not
+    tokenize the source a second time."""
+    residue_candidate = _raw_source_has_residue_candidate(src)
+    residue_wants = residue_candidate or bool(_HELPERS_IMPORT_RE.search(src))
+    dialect_wants = bool(
+        _DIALECT_TRAP_TRIGGER_SQLISH_RE.search(src)
+        and (_DIALECT_TRAP_TRIGGER_IS_RE.search(src) or _DIALECT_TRAP_TRIGGER_MISC_RE.search(src))
+    )
+    return residue_candidate, residue_wants, dialect_wants
+
+
+def _sql_literal_legs(scope: set[Path] | None = None) -> tuple[list[str], list[str]]:
     """One walk, one parse per file, feeding BOTH SQL-literal legs (I9).
 
     The residue (S2) and dialect-trap (S1) legs each read + parsed the same
@@ -2544,19 +2579,8 @@ def _sql_literal_legs(scope: set[Path] | None = None) -> tuple[list[str], list[s
     remain the per-file entry points the tests seed. The pair of results is
     memoized per file fingerprint so the two public legs share one walk.
     """
-    if scope is None:
-        files = _walk(REPO_ROOT / "helpers", ".py")
-    else:
-        files = [p for p in scope if p.suffix == ".py"]
-    files = sorted(files, key=str)
-    fingerprint: list[tuple] = []
-    for py in files:
-        try:
-            st = py.stat()
-        except OSError:
-            continue
-        fingerprint.append((str(py), st.st_mtime_ns, st.st_size))
-    key = (str(REPO_ROOT), tuple(fingerprint))
+    files = _leg_scope_files(scope)
+    key = _legs_cache_key(files)
     cached = _SQL_LITERAL_LEG_CACHE.get(key)
     if cached is not None:
         return cached
@@ -2571,14 +2595,7 @@ def _sql_literal_legs(scope: set[Path] | None = None) -> tuple[list[str], list[s
         if rel == "helpers/validators/static_checks.py":
             continue  # defines every pattern: self-flagging exemption
         # one prefilter call per file: it tokenizes the whole source
-        residue_candidate = _raw_source_has_residue_candidate(src)
-        residue_wants = residue_candidate or bool(_HELPERS_IMPORT_RE.search(src))
-        dialect_wants = bool(
-            _DIALECT_TRAP_TRIGGER_SQLISH_RE.search(src)
-            and (
-                _DIALECT_TRAP_TRIGGER_IS_RE.search(src) or _DIALECT_TRAP_TRIGGER_MISC_RE.search(src)
-            )
-        )
+        residue_candidate, residue_wants, dialect_wants = _leg_wants(src)
         if not (residue_wants or dialect_wants):
             continue
         try:

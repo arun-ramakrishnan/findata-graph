@@ -1389,14 +1389,7 @@ def _main_locked(  # noqa: C901  # subcommand dispatcher (one branch per benchma
 
     # WARN-band rows (CONTENDED + ok) count on their own line — never as
     # passes (the TUI/footer pass counts key on ok-free pass semantics).
-    warned = sum(
-        1 for _l, _dt, status, ok, _b, _t, _sk, _rss in results if status == "CONTENDED" and ok
-    )
-    passed = sum(
-        1 for _l, _dt, status, ok, _b, _t, _sk, _rss in results if ok and status != "CONTENDED"
-    )
-    skipped = sum(1 for _l, _dt, _s, _ok, _b, _t, leg_skipped, _leg_rss in results if leg_skipped)
-    rss_warned = sum(1 for _l, _dt, _s, _ok, _b, _t, _sk, rss in results if _rss_breach(_l, rss))
+    warned, passed, skipped, rss_warned = _report_counts(results)
     total = len(results)
     footer = f"  {passed}/{total} passed"
     if warned:
@@ -1527,7 +1520,50 @@ def _md_status(status: str, ok: bool) -> str:
     return f"✗ FAIL({kind}, {m.group(1)})" if m else f"✗ FAIL({kind})"
 
 
-def write_report(  # noqa: C901  # per-section report emission branches
+def _report_counts(results: list[tuple]) -> tuple[int, int, int, int]:
+    """``(warned, passed, skipped, rss_warned)`` over the result rows —
+    contended-but-ok legs warn, they do not pass."""
+    # Explicit unpacks, NOT `*_, ok, _` star patterns: on the 8-tuple those
+    # bind ok to `budget` (a truthy float) — the exact run-4694-class bug
+    # the footer pin guards.
+    warned = sum(
+        1 for _l, _dt, status, ok, _b, _t, _sk, _rss in results if status == "CONTENDED" and ok
+    )
+    passed = sum(
+        1 for _l, _dt, status, ok, _b, _t, _sk, _rss in results if ok and status != "CONTENDED"
+    )
+    skipped = sum(1 for _l, _dt, _s, _ok, _b, _t, leg_skipped, _leg_rss in results if leg_skipped)
+    rss_warned = sum(1 for _l, _dt, _s, _ok, _b, _t, _sk, rss in results if _rss_breach(_l, rss))
+    return warned, passed, skipped, rss_warned
+
+
+def _report_rows(results: list[tuple]) -> list[str]:
+    """The markdown table body: one row per leg, RSS flagged on breach."""
+    rows = []
+    for label, dt, status, ok, budget, _tail, _leg_skipped, rss in results:
+        flag = _md_status(status, ok)
+        rss_cell = f"{rss:.1f}" + (" ⚠" if _rss_breach(label, rss) else "")
+        rows.append(f"| {label} | {dt:.2f} | {budget:.1f}s | {flag} | {rss_cell} |")
+    return rows
+
+
+def _report_sections(results: list[tuple]) -> list[str]:
+    """``## <label> (FAILED)`` sections (leg status + stderr tail — the
+    grammar run_gate_report writes, which gate_query's ``err_head`` greps),
+    then the ``(SKIPPED)`` ones: a skip never gets a FAILED section."""
+    lines: list[str] = []
+    for heading, wanted, empty in (
+        ("FAILED", False, "(no stderr output)"),
+        ("SKIPPED", True, "(no skip detail)"),
+    ):
+        for label, _dt, status, ok, _budget, tail, leg_skipped, _rss in results:
+            if leg_skipped is not wanted or (not wanted and ok):
+                continue
+            lines += ["", f"## {label} ({heading})", "", f"status: {status}", tail or empty]
+    return lines
+
+
+def write_report(
     results: list[tuple[str, float, str, bool, float, str, bool, float]],
     started: str,
     elapsed: float,
@@ -1578,10 +1614,7 @@ def write_report(  # noqa: C901  # per-section report emission branches
     md_lines.append("")
     md_lines.append("| Benchmark | Time (s) | Budget | Status | Peak RSS (MiB) |")
     md_lines.append("|---|---|---|---|---|")
-    for label, dt, status, ok, budget, _tail, _leg_skipped, rss in results:
-        flag = _md_status(status, ok)
-        rss_cell = f"{rss:.1f}" + (" ⚠" if _rss_breach(label, rss) else "")
-        md_lines.append(f"| {label} | {dt:.2f} | {budget:.1f}s | {flag} | {rss_cell} |")
+    md_lines.extend(_report_rows(results))
     # Same composition as the console footer (segments appended in a fixed
     # order); renders identical strings to the old branch ladder for the
     # pre-RSS cases.
@@ -1600,22 +1633,7 @@ def write_report(  # noqa: C901  # per-section report emission branches
     if watch:
         md_lines.append("")
         md_lines.append(f"*{watch}*")
-    for label, _dt, status, ok, _budget, tail, leg_skipped, _rss in results:
-        if ok or leg_skipped:  # a skip gets its own (SKIPPED) section below — never a FAILED one
-            continue
-        md_lines.append("")
-        md_lines.append(f"## {label} (FAILED)")
-        md_lines.append("")
-        md_lines.append(f"status: {status}")
-        md_lines.append(tail if tail else "(no stderr output)")
-    for label, _dt, status, _ok, _budget, tail, leg_skipped, _rss in results:
-        if not leg_skipped:
-            continue
-        md_lines.append("")
-        md_lines.append(f"## {label} (SKIPPED)")
-        md_lines.append("")
-        md_lines.append(f"status: {status}")
-        md_lines.append(tail if tail else "(no skip detail)")
+    md_lines.extend(_report_sections(results))
     md_lines.append("")
     REPORT.parent.mkdir(parents=True, exist_ok=True)
     with open(REPORT, "a") as f:

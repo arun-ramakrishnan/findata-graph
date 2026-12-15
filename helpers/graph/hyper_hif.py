@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from contextlib import contextmanager
 import sys
 from pathlib import Path
 
@@ -55,11 +56,7 @@ def _attach_src_sql(db_path: str | Path | None) -> str:
     ``.db`` paths (test donors) keep the TYPE SQLITE attach (measured
     2026-11-22, the two-edition gate arc).
     """
-    path = Path(db_path) if db_path else DEFAULT_DB_PATH
-    if db_path is None and path.suffix == ".db" and not path.exists():
-        # P4 tombstone default: the .db anchor is gone — read the canonical
-        # DuckDB sibling instead.
-        path = path.with_suffix(".duckdb")
+    path = _src_path(db_path)
     try:
         is_sqlite = path.read_bytes()[:15] == b"SQLite format 3"
     except OSError:
@@ -67,6 +64,48 @@ def _attach_src_sql(db_path: str | Path | None) -> str:
     if is_sqlite:
         return f"ATTACH '{path}' AS src (TYPE SQLITE, READ_ONLY)"
     return f"ATTACH '{path}' AS src (READ_ONLY)"
+
+
+def _src_path(db_path: str | Path | None) -> Path:
+    """Resolve the HIF source path (the P4 tombstone rule above)."""
+    path = Path(db_path) if db_path else DEFAULT_DB_PATH
+    if db_path is None and path.suffix == ".db" and not path.exists():
+        path = path.with_suffix(".duckdb")
+    return path
+
+
+@contextmanager
+def _hif_source(db_path: str | Path | None):
+    """Open the HIF source for reading.
+
+    A quack-served store is read over the wire (the server child holds the
+    rw lock, so a file-mode ATTACH raises IOException — the ``make
+    snapshot`` rider did exactly that); any other store is ATTACHed to a
+    fresh in-memory shell as ``src``. Yields ``(con, prefix)``: qualify
+    every source table with ``prefix``. The wire only inlines bound
+    parameters on ``execute()``; a relation-API call must inline first
+    (``inline_params``).
+    """
+    import duckdb
+
+    from helpers.core import duckdb_shared as ds
+    from helpers.core.duckdb_shared import memory_cap_config
+    from helpers.misc.duckdb_lock import open_read_only
+
+    path = _src_path(db_path)
+    if ds.is_served(path):
+        con = open_read_only(path)
+        try:
+            yield con, ""
+        finally:
+            con.close()
+        return
+    con = duckdb.connect(**memory_cap_config())
+    try:
+        con.execute(_attach_src_sql(db_path))
+        yield con, "src."
+    finally:
+        con.close()
 
 
 NODES_FN = "hif_nodes.parquet"
@@ -97,59 +136,55 @@ def write_hif_parquet(
     shrink together (a member only appearing in a dropped edge leaves the
     node set too).
     """
-    import duckdb
-    from helpers.core.duckdb_shared import memory_cap_config
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     ph = ", ".join("?" for _ in sources)
-    con = duckdb.connect(**memory_cap_config())
-    # Shared set filter (ha.set_view's SQL twin): one keep-set of edge ids,
-    # so edges/incidences/nodes shrink together.
-    keep = (
-        "WITH keep AS ("
-        "SELECT id, edge_type, label FROM src.hyper_edges WHERE edge_type IN (" + ph + ") "
-        # min_k <= 1 keeps every edge, including incidence-less ones
-        # (the HAVING alone would drop them: no group, no row)
-        "AND (? <= 1 OR id IN (SELECT edge_id FROM src.hyper_incidences "
-        "GROUP BY edge_id HAVING COUNT(*) >= ?))"
-        ")"
-    )
-    try:
-        con.execute(_attach_src_sql(db_path))
-        nodes = con.sql(
-            keep + " SELECT DISTINCT hi.entity_name AS id, "
+    tables: dict[str, pa.Table] = {}
+    with _hif_source(db_path) as (con, s):
+        # Shared set filter (ha.set_view's SQL twin): one keep-set of edge
+        # ids, so edges/incidences/nodes shrink together.
+        keep = (
+            "WITH keep AS ("
+            f"SELECT id, edge_type, label FROM {s}hyper_edges WHERE edge_type IN ({ph}) "
+            # min_k <= 1 keeps every edge, including incidence-less ones
+            # (the HAVING alone would drop them: no group, no row)
+            f"AND (? <= 1 OR id IN (SELECT edge_id FROM {s}hyper_incidences "
+            "GROUP BY edge_id HAVING COUNT(*) >= ?))"
+            ")"
+        )
+        queries = {
+            NODES_FN: keep + " SELECT DISTINCT hi.entity_name AS id, "
             "       '{\"entity_type\": \"' || e.entity_type || '\"}' AS attrs "
-            "FROM src.hyper_incidences hi "
+            f"FROM {s}hyper_incidences hi "
             "JOIN keep k ON k.id = hi.edge_id "
-            "LEFT JOIN src.entities e ON e.name = hi.entity_name "
+            f"LEFT JOIN {s}entities e ON e.name = hi.entity_name "
             "ORDER BY 1",
-            params=[*sources, min_k, min_k],
-        ).to_arrow_table()
-        edges = con.sql(
-            keep + " SELECT k.edge_type || ':' || k.label AS id, "
+            EDGES_FN: keep + " SELECT k.edge_type || ':' || k.label AS id, "
             "       json_object('source_ref', he.source_ref, "
             "                   'properties', he.properties, "
             "                   'created_at', he.created_at) AS attrs "
-            "FROM keep k JOIN src.hyper_edges he ON he.id = k.id ORDER BY 1",
-            params=[*sources, min_k, min_k],
-        ).to_arrow_table()
-        incs = con.sql(
-            keep + " SELECT k.edge_type || ':' || k.label AS edge, "
+            f"FROM keep k JOIN {s}hyper_edges he ON he.id = k.id ORDER BY 1",
+            INCIDENCES_FN: keep + " SELECT k.edge_type || ':' || k.label AS edge, "
             "       hi.entity_name AS node, hi.weight AS weight, "
             "       json_object('direction', hi.direction) AS attrs "
-            "FROM src.hyper_incidences hi "
+            f"FROM {s}hyper_incidences hi "
             "JOIN keep k ON k.id = hi.edge_id ORDER BY 1, 2",
-            params=[*sources, min_k, min_k],
-        ).to_arrow_table()
-    finally:
-        con.close()
+        }
+        for fn, q in queries.items():
+            params = [*sources, min_k, min_k]
+            if s:  # file mode: the relation API binds the parameters itself
+                res = con.sql(q, params=params)
+            else:  # wire: inline them first — only execute() does it for us
+                from helpers.core.duckdb_shared import inline_params
+
+                res = con.sql(inline_params(q, params))
+            tables[fn] = res.to_arrow_table()
     meta = _footer_meta(sources, network_type)
     paths = {}
-    for fn, tbl in ((NODES_FN, nodes), (EDGES_FN, edges), (INCIDENCES_FN, incs)):
-        if (
-            tbl is None
-        ):  # to_arrow_table on an empty result still yields a table; None = query failed
+    for fn in (NODES_FN, EDGES_FN, INCIDENCES_FN):
+        tbl = tables[fn]
+        if tbl is None:  # None = query failed (an empty result still yields a table)
             raise RuntimeError(f"{fn}: arrow table materialisation returned None")
         p = out / fn
         pq.write_table(tbl.replace_schema_metadata(meta), p, compression="zstd")
@@ -208,21 +243,17 @@ def validate_hif_roundtrip(
     ``min_k`` must match the export's filter or the count comparisons drift
     by design (the parquet holds the filtered store).
     """
-    import duckdb
-    from helpers.core.duckdb_shared import memory_cap_config
 
     tbls = read_hif_parquet(out_dir)
     ph = ", ".join("?" for _ in sources)
-    con = duckdb.connect(**memory_cap_config())
-    # the store-side filter, as a WHERE condition applied AFTER each join
-    src_where = (
-        "he.edge_type IN (" + ph + ") "
-        "AND (? <= 1 OR he.id IN (SELECT edge_id FROM src.hyper_incidences "
-        "GROUP BY edge_id HAVING COUNT(*) >= ?))"
-    )
     params = [*sources, min_k, min_k]
-    try:
-        con.execute(_attach_src_sql(db_path))
+    with _hif_source(db_path) as (con, s):
+        # the store-side filter, as a WHERE condition applied AFTER each join
+        src_where = (
+            "he.edge_type IN (" + ph + ") "
+            f"AND (? <= 1 OR he.id IN (SELECT edge_id FROM {s}hyper_incidences "
+            "GROUP BY edge_id HAVING COUNT(*) >= ?))"
+        )
 
         def _store_count(q: str) -> int:
             row = con.execute(q, params).fetchone()
@@ -233,15 +264,13 @@ def validate_hif_roundtrip(
         store_edges, store_incs, store_nodes = (
             _store_count(q)
             for q in (
-                f"SELECT COUNT(*) FROM src.hyper_edges he WHERE {src_where}",
-                "SELECT COUNT(*) FROM src.hyper_incidences hi JOIN src.hyper_edges he "
+                f"SELECT COUNT(*) FROM {s}hyper_edges he WHERE {src_where}",
+                f"SELECT COUNT(*) FROM {s}hyper_incidences hi JOIN {s}hyper_edges he "
                 f"ON he.id = hi.edge_id WHERE {src_where}",
-                "SELECT COUNT(DISTINCT hi.entity_name) FROM src.hyper_incidences hi "
-                f"JOIN src.hyper_edges he ON he.id = hi.edge_id WHERE {src_where}",
+                f"SELECT COUNT(DISTINCT hi.entity_name) FROM {s}hyper_incidences hi "
+                f"JOIN {s}hyper_edges he ON he.id = hi.edge_id WHERE {src_where}",
             )
         )
-    finally:
-        con.close()
     if tbls["edges"].num_rows != store_edges:
         raise ValueError(f"edge count drift: hif={tbls['edges'].num_rows} store={store_edges}")
     if tbls["incidences"].num_rows != store_incs:

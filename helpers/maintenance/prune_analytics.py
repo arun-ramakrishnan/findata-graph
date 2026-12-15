@@ -72,11 +72,15 @@ def main(argv: list[str] | None = None) -> int:
             print("DRY-RUN (pass --apply to delete)")
             return 0
         with conn:
-            cur = conn.execute(
+            conn.execute(
                 "DELETE FROM graph_analytics WHERE NOT EXISTS "
                 "(SELECT 1 FROM entities e WHERE e.name = graph_analytics.entity_name)"
             )
-        print(f"APPLY: deleted {cur.rowcount} orphaned row(s)")
+        # A quack-served store reports rowcount = -1 for every DELETE
+        # (duckdb 2.0 + quack), so the tally is taken by re-running the
+        # census — right in both modes.
+        left = sum(n for _, n in orphan_census(conn))
+        print(f"APPLY: deleted {total - left} orphaned row(s)")
         return 0
     finally:
         conn.close()

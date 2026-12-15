@@ -92,14 +92,10 @@ def _legacy_rows() -> list[tuple[str, str, str, str, str]]:
 
     findata = REPO / "findata"
     ent: dict[str, tuple[str, str]] = {}
-    import duckdb
-
-    from helpers.core.duckdb_shared import memory_cap_config
+    from helpers.misc.duckdb_lock import open_read_only
 
     # Build-route P4: entities live in the canonical research store.
-    econn = duckdb.connect(
-        str(REPO / "memory/research.duckdb"), read_only=True, **memory_cap_config()
-    )
+    econn = open_read_only(REPO / "memory/research.duckdb")
     for r in econn.execute(
         "SELECT file_path, normalized_name, sector_classification FROM entities "
         "WHERE file_path IS NOT NULL"

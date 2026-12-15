@@ -845,30 +845,25 @@ def _fold_one(
     con: duckdb.DuckDBPyConnection, rows: list[Row], run_date: str, apply: bool
 ) -> tuple[list[Row], list[Row]]:
     exch = rows[0]["exchange"]
-    segs = sorted({r["segment"] for r in rows})
-    seg_sql = " and segment in (" + ",".join("?" * len(segs)) + ")"
+    segs = {r["segment"] for r in rows}
     # The dedupe key space is EVERY stored row of the fetched segments — a
     # fetched symbol never inserts a second row beside a stored one.
-    store = con.execute(
-        "select symbol, segment from exchange_listings where exchange = ?" + seg_sql,  # noqa: S608  # placeholders only — constant SQL + ? segments
-        [exch, *segs],
+    # One literal read of the exchange's stored rows (scalar bind only —
+    # the quack wire ships no list parameters); the segment and asset-class
+    # filters run in Python over that small per-exchange set.
+    stored_all = con.execute(
+        "select symbol, segment, asset_type from exchange_listings where exchange = ?",
+        [exch],
     ).fetchall()
-    store_keys = {(exch, s, g) for s, g in store}
+    store_keys = {(exch, s, g) for s, g, _a in stored_all if g in segs}
     fetched = {(r["exchange"], r["symbol"], r["segment"]) for r in rows}
     new_rows = [r for r in rows if (r["exchange"], r["symbol"], r["segment"]) not in store_keys]
     # Fold guard (S8): only rows of the fetched asset classes can go `gone` —
     # the equity master must not flag the D16 debt/G-sec backfill rows that
     # still share segment `main` (7,862 spurious `gone` on 2026-12-04).
-    atypes = sorted({r.get("asset_type") or "equity" for r in rows})
-    typed_sql = (
-        "select symbol, segment from exchange_listings where exchange = ?"  # noqa: S608  # placeholders only — constant SQL + ? segments / asset types
-        + seg_sql
-        + " and (asset_type in ("
-        + ",".join("?" * len(atypes))
-        + ") or asset_type is null)"
-    )
-    typed = con.execute(typed_sql, [exch, *segs, *atypes]).fetchall()
-    gone = sorted({(exch, s, g) for s, g in typed} - fetched)
+    atypes = {r.get("asset_type") or "equity" for r in rows}
+    typed = {(exch, s, g) for s, g, a in stored_all if g in segs and (a is None or a in atypes)}
+    gone = sorted(typed - fetched)
     if apply and new_rows:
         # One transaction for the batch (write_txn): steady-state runs fold
         # a handful of rows, but a full re-fold replays the ~52k-row table —

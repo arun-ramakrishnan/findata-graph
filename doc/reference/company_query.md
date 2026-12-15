@@ -92,14 +92,21 @@ A bare first argument that is not a verb autoroutes: relation grammar →
 5. **Relation grammar** — `X of Y` lead form or `Y <verb>` tail form
    over the verb list above.
 6. **Name tiers** — exact → normalized → suffix-stripped → known
-   abbreviation → alias identifier → ranked candidates (listed-first,
+   abbreviations are exact-only and live in `EXACT_ABBREVIATIONS`
+  (`helpers/research/company_query.py`) — not the shared
+  `fuzzy_match.ABBREVIATIONS`, whose substring heuristics would turn a
+  short key like `SBI` into a misresolution of `SBI Life`; `L&T`,
+  `PNB`), then alias identifier → ranked candidates (listed-first,
    cap 10, exit 1). Fuzzy `word_overlap_match` is never auto-picked:
    it was right for only 18/49 typed names in the §2 measurement.
 
 ## Exit codes
 
 `0` resolved (including an honest `0 hits` from digest); `1`
-unresolved or ambiguous (candidates rendered); `2` usage error.
+unresolved, ambiguous (candidates rendered) or an unstored index
+(`--index`); `2` usage error — an unknown `--fields` name, an unknown
+`--include` relation, or an unreadable `--tickers-file`. No typo is a
+silent no-op: each lists the valid names on stderr.
 
 ## Flags
 
@@ -111,15 +118,18 @@ Every verb takes the same target-selection group — `--ticker`, `--name`,
 through the same resolution instead. Per verb:
 
 - `snapshot` — `--format human|json`; `--fields` comma list of section
-  names (absent sections omitted, never null).
+  names, validated against the 17 (absent sections omitted, never null;
+  applies to both formats, output keeps `SECTION_ORDER`).
 - `group` — `--depth` (BFS bound, default 2, cap 2000); `--include`
   comma list of relations (default `subsidiaries,peers`; all six:
-  subsidiaries, peers, parents, acquisitions, invested, jv);
-  `--format human|json`.
+  subsidiaries, peers, parents, acquisitions, invested, jv; unknown
+  names exit 2); `--format human|json`.
 - `bulk` — `--index NAME` / `--tickers-file FILE` (explicit universes:
-  skip target resolution entirely; unresolved members reported, never
-  dropped); `--fields` section groups; `--format jsonl|csv|json`;
-  `--summary` (aggregate rows replace member rows).
+  skip target resolution entirely; an unstored index exits 1 as
+  `not in store`, an unreadable file exits 2; unresolved members
+  reported, never dropped); `--fields` section groups (validated,
+  unknown exits 2); `--format jsonl|csv|json`; `--summary` (aggregate
+  rows replace member rows).
 - `digest` — `--limit` (default 4 candidates per ambiguous group).
 - `resolve` — no extra flags; prints the outcome JSON and exits.
 

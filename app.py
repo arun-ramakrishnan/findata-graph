@@ -176,15 +176,16 @@ def _sqlite_edge_union_sql(conn) -> str:
     leaks into the JSON. Duplicate rows stay duplicates (the cloud counts
     them), so this orders, it does not deduplicate.
     """
-    order = " ORDER BY source, target, edge_type"
     has_store = _research_table_exists(conn, "hyper_incidences")
     if not has_store:
         # absent store (pre-retirement restore, minimal fixture): degrade
         # to the plain dyad read — the S2 engine-agnostic probe now returns
         # a plain bool, so the old `is None` absence branch never fired and
         # minimal fixtures fell into the UNION (no such table) instead
-        return "SELECT source, target, edge_type FROM graph_edges" + order  # noqa: S608  # static SQL + internal order suffix
-    sql = """
+        return (
+            "SELECT source, target, edge_type FROM graph_edges ORDER BY source, target, edge_type"
+        )
+    return """
         SELECT source, target, edge_type FROM graph_edges
         UNION ALL
         SELECT hi.entity_name, he.label, 'part_of'
@@ -194,8 +195,8 @@ def _sqlite_edge_union_sql(conn) -> str:
         SELECT he.label, hi.entity_name, 'has_company'
         FROM hyper_incidences hi JOIN hyper_edges he ON he.id = hi.edge_id
         WHERE he.edge_type = 'sector'
+        ORDER BY source, target, edge_type
     """
-    return sql + order  # noqa: S608  # static SQL + internal order suffix
 
 
 def _super_sector_hierarchy() -> list[dict]:
@@ -540,12 +541,13 @@ def _graph_build_etag() -> str | None:
             r = live.execute("SELECT value FROM _build_meta WHERE key='built_at'").fetchone()
         else:
             # Cold start: no singleton yet, so a read-only connection is safe.
-            import duckdb
-
-            from helpers.core.duckdb_shared import memory_cap_config
+            # Through the house reader door: it wire-routes when the store is
+            # served, where a direct file open would raise on the lock and
+            # silently blank the ETag.
             from helpers.graph.query import DUCKDB_PATH
+            from helpers.misc.duckdb_lock import open_read_only
 
-            con = duckdb.connect(str(DUCKDB_PATH), read_only=True, **memory_cap_config())
+            con = open_read_only(DUCKDB_PATH)
             try:
                 r = con.execute("SELECT value FROM _build_meta WHERE key='built_at'").fetchone()
             finally:
@@ -1828,8 +1830,72 @@ def _docs_index_search(query: str, limit: int, offset: int, hybrid_on: bool):
         conn.close()
 
 
+def _doc_scan_score(words: list[str], rel_path: str, low: str, title_low: str) -> int:
+    """Naive word score of one doc for the filesystem-scan fallback: body
+    word matches ×3, word-boundary prefixes ×2, title hits ×5, path hits ×4."""
+    score = 0
+    for w in words:
+        score += 3 * low.count(f" {w} ")  # word match in body
+        score += 2 * low.count(f" {w}")  # word-boundary substring
+        score += 5 * title_low.count(w)  # in the title
+        if w in rel_path.lower():
+            score += 4  # in the path
+    return score
+
+
+def _docs_scan_fallback(q: str, limit: int):
+    """The #107 filesystem scan behind ``api_docs_search``; stale=true when
+    an index exists but no longer matches doc/ (probe best-effort — this
+    path must not 500)."""
+    stale = False
+    try:
+        from helpers.maintenance import rebuild_doc_search as rds
+
+        if Path(rds.DOC_DB).exists():
+            probe = rds.connect_doc_db(read_only=True)
+            try:
+                stale = rds.doc_index_ready(probe) and rds.doc_index_stale(probe)
+            finally:
+                probe.close()
+    except Exception:  # noqa: S110  # probe failure must not 500 the search
+        stale = False
+
+    words = [w.lower() for w in q.split() if w]
+    ranked: list[tuple[int, str, dict[str, str | int | None]]] = []
+    for rel_path, full in _iter_doc_files():
+        try:
+            content = full.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        low = content.lower()
+        title = _doc_title(rel_path, full)
+        title_low = title.lower()
+        score = _doc_scan_score(words, rel_path, low, title_low)
+        if score <= 0:
+            continue
+        section = str(Path(rel_path).parent) if Path(rel_path).parent != Path(".") else ""
+        doc_item = {
+            "path": f"{_DOC_ROOT.name}/{rel_path}",
+            "name": full.name,
+            "section": section,
+            "title": title,
+            "section_title": "",
+            "anchor": None,
+            "snippet": _snippet(content, q),
+            "score": score,
+            "similarity": None,
+        }
+        # Carry the rank key (score, title_lower) as typed locals in the tuple
+        # — dict-indexing (d["score"]) widens to `int | str` unions under ty.
+        ranked.append((score, title.lower(), doc_item))
+    # Sort by (desc score, asc title).
+    ranked.sort(key=lambda t: (-t[0], t[1]))
+    docs_out = [d for _score, _title, d in ranked[:limit]]
+    return jsonify({"query": q, "mode": "scan", "stale": stale, "results": docs_out})
+
+
 @app.route("/api/docs/search")
-def api_docs_search():  # noqa: C901
+def api_docs_search():
     """Search the doc/ corpus — hybrid BM25 + cosine over the doc_search
     sidecar index (proposal: doc/improvements/proposals/
     doc_search_embeddings.md) when present and fresh, degrading to the #107
@@ -1873,59 +1939,7 @@ def api_docs_search():  # noqa: C901
             }
         )
 
-    # Fallback: the #107 filesystem scan. stale=true when an index exists
-    # but no longer matches doc/ (probe best-effort — this path must not 500).
-    stale = False
-    try:
-        from helpers.maintenance import rebuild_doc_search as rds
-
-        if Path(rds.DOC_DB).exists():
-            probe = rds.connect_doc_db(read_only=True)
-            try:
-                stale = rds.doc_index_ready(probe) and rds.doc_index_stale(probe)
-            finally:
-                probe.close()
-    except Exception:  # noqa: S110  # probe failure must not 500 the search
-        stale = False
-
-    words = [w.lower() for w in q.split() if w]
-    ranked: list[tuple[int, str, dict[str, str | int | None]]] = []
-    for rel_path, full in _iter_doc_files():
-        try:
-            content = full.read_text(encoding="utf-8")
-        except OSError:
-            continue
-        low = content.lower()
-        title = _doc_title(rel_path, full)
-        title_low = title.lower()
-        score = 0
-        for w in words:
-            score += 3 * low.count(f" {w} ")  # word match in body
-            score += 2 * low.count(f" {w}")  # word-boundary substring
-            score += 5 * title_low.count(w)  # in the title
-            if w in rel_path.lower():
-                score += 4  # in the path
-        if score <= 0:
-            continue
-        section = str(Path(rel_path).parent) if Path(rel_path).parent != Path(".") else ""
-        doc_item = {
-            "path": f"{_DOC_ROOT.name}/{rel_path}",
-            "name": full.name,
-            "section": section,
-            "title": title,
-            "section_title": "",
-            "anchor": None,
-            "snippet": _snippet(content, q),
-            "score": score,
-            "similarity": None,
-        }
-        # Carry the rank key (score, title_lower) as typed locals in the tuple
-        # — dict-indexing (d["score"]) widens to `int | str` unions under ty.
-        ranked.append((score, title.lower(), doc_item))
-    # Sort by (desc score, asc title).
-    ranked.sort(key=lambda t: (-t[0], t[1]))
-    docs_out = [d for _score, _title, d in ranked[:limit]]
-    return jsonify({"query": q, "mode": "scan", "stale": stale, "results": docs_out})
+    return _docs_scan_fallback(q, limit)
 
 
 # Kinds present in the script_search sidecar (measured 2026-09-12:
@@ -4146,8 +4160,197 @@ _PAYLOAD_GRAPH_METRICS = {"link_prediction", "voterank"}
 _GRAPH_METRIC_ALLOWLIST = _SCALAR_GRAPH_METRICS | _LABEL_GRAPH_METRICS | _PAYLOAD_GRAPH_METRICS
 
 
+def _graph_metric_payload(conn, metric_lc: str, top: int, entity_filter):
+    """Serve a structured-payload metric (voterank seeds, or the
+    link_prediction rows capped by ``top`` unless ``entity_filter``
+    names one entity). Reads freshest-first (ORDER BY computed_at
+    DESC) so a mixed-generation store serves the newest write, not
+    whichever row the autoindex scan happens to hit first — that
+    ordering served a 2.5-month-old seed list (graph_analytics_integrity
+    D2)."""
+    rows = conn.execute(
+        "SELECT entity_name, value, computed_at FROM graph_analytics "
+        "WHERE metric = ? ORDER BY computed_at DESC",
+        (metric_lc,),
+    ).fetchall()
+    if metric_lc == "voterank":
+        # Graph-valued: every seed row carries the same ordered
+        # {"seeds": [...]} list — serve it once, from the freshest
+        # row that parses.
+        seeds: list[str] = []
+        for r in rows:
+            try:
+                parsed = jsonio.loads(r["value"])
+            except ValueError, TypeError:
+                continue
+            cand = parsed.get("seeds")
+            if isinstance(cand, list) and cand:
+                seeds = [s for s in cand if isinstance(s, str)]
+                break
+        return jsonify(
+            {
+                "metric": metric_lc,
+                "total": len(seeds),
+                "seeds": seeds,
+            }
+        )
+    # link_prediction: node-keyed rows, each carrying that node's
+    # candidate list. Ranked by best candidate score desc.
+    # polyadic_adoption S3: every row also carries the entity's
+    # persisted core-periphery coreness (None when the lane has not
+    # run for it) — one read, keyed by entity.
+    cp = {
+        r[0]: float(r[1])
+        for r in conn.execute(
+            "SELECT entity_name, CAST(json_extract(value, '$.value') AS REAL)"
+            " FROM graph_analytics WHERE metric = 'core_periphery'"
+            " AND json_extract(value, '$.value') IS NOT NULL"
+        ).fetchall()
+        if r[1] is not None
+    }
+    entities: list[dict] = []
+    for r in rows:
+        try:
+            parsed = jsonio.loads(r["value"])
+        except ValueError, TypeError:
+            continue
+        cands = [
+            {"name": c.get("name"), "score": c.get("score")}
+            for c in parsed.get("candidates", [])
+            if isinstance(c, dict)
+        ]
+        if entity_filter and r["entity_name"].lower() != entity_filter.lower():
+            continue
+        entities.append(
+            {
+                "entity": r["entity_name"],
+                "method": parsed.get("method"),
+                "edge_types": parsed.get("edge_types", []),
+                "best_score": max(
+                    (c["score"] for c in cands if isinstance(c.get("score"), (int, float))),
+                    default=0.0,
+                ),
+                "candidates": cands,
+                "core_periphery": cp.get(r["entity_name"]),
+            }
+        )
+    entities.sort(key=lambda e: e["best_score"], reverse=True)
+    # `top` caps the served rows like the scalar branch (default 10,
+    # max 500); `total` stays the full scored population. Before the
+    # cap the live store served 13,946 rows / 52.6 MB / ~2.1 s per
+    # request; the UI slices client-side and reads `total` for its
+    # "of N" line, so it is unaffected. An explicit ?entity= is
+    # already one row and is never capped.
+    n_scored = len(entities)
+    if not entity_filter:
+        entities = entities[:top]
+    return jsonify(
+        {
+            "metric": metric_lc,
+            "total": n_scored,
+            "entities": entities,
+        }
+    )
+
+
+def _graph_metric_scalar(conn, metric_lc: str, top: int, entity_filter):
+    """Ranked scalar metric: value JSON is ``{"value": float}``, with the
+    json_extract + CAST + ORDER BY pushed into SQL (Bundle V2)."""
+    # value JSON is {"value": float}. Bundle V2: push the json_extract
+    # + CAST + ORDER BY into SQL (was: per-row json.loads in Python +
+    # Python sort). json_extract returns the value; CAST(...AS REAL)
+    # filters non-numeric; ORDER BY ... DESC does the sort in SQLite.
+    # Malformed JSON → json_extract returns NULL → CAST fails →
+    # filtered out by the `v IS NOT NULL` guard (matches the old
+    # try/except + isinstance check).
+    if entity_filter:
+        rows = conn.execute(
+            """
+            SELECT entity_name,
+                   CAST(json_extract(value, '$.value') AS REAL) AS v
+            FROM graph_analytics
+            WHERE metric = ? AND entity_name = ? COLLATE NOCASE
+              AND json_extract(value, '$.value') IS NOT NULL
+            """,
+            (metric_lc, entity_filter),
+        ).fetchall()
+        ranked = [{"entity": r["entity_name"], "value": float(r["v"])} for r in rows]
+        total = len(ranked)
+    else:
+        # B3: COUNT(*) OVER() piggybacks the total on the same scan
+        # the ranked query already does — one round-trip instead of
+        # two (avoids re-scanning graph_analytics for a bare COUNT).
+        rows = conn.execute(
+            """
+            SELECT entity_name,
+                   CAST(json_extract(value, '$.value') AS REAL) AS v,
+                   COUNT(*) OVER () AS total
+            FROM graph_analytics
+            WHERE metric = ?
+              AND json_extract(value, '$.value') IS NOT NULL
+            ORDER BY CAST(json_extract(value, '$.value') AS REAL) DESC
+            LIMIT ?
+            """,
+            (metric_lc, top),
+        ).fetchall()
+        ranked = [{"entity": r["entity_name"], "value": float(r["v"])} for r in rows]
+        total = rows[0]["total"] if rows else 0
+    return jsonify(
+        {
+            "metric": metric_lc,
+            "total": total,
+            "ranked": ranked,
+        }
+    )
+
+
+def _graph_metric_labels(conn, metric_lc: str):
+    """Label metric (community / block / cluster / componentId), grouped by
+    label; the per-label modularity (if present) is surfaced once at the
+    top level, not duplicated per group."""
+    # Label metric: value JSON is {"community": int},
+    # {"componentId": int}, or {"block": int} (+ "modularity" for
+    # louvain, G2; hy-MMSBM adds soft memberships, ignored here).
+    # Group by label; the per-label modularity (if present) is
+    # surfaced once at the top level, not duplicated per group.
+    label_key = {
+        "louvain_community": "community",
+        "hypermmsbm_community": "block",  # D1: HGX hy-MMSBM argmax block
+        "hysc_community": "block",  # HGX HySC (hypergraph spectral) argmax block
+        "semantic_cluster": "cluster",  # e-means argmax cluster id
+    }.get(metric_lc, "componentId")
+    rows = conn.execute(
+        "SELECT entity_name, value FROM graph_analytics WHERE metric = ? ORDER BY entity_name",
+        (metric_lc,),
+    ).fetchall()
+    groups: dict[int, list[str]] = {}
+    modularity = None
+    for r in rows:
+        try:
+            parsed = jsonio.loads(r["value"])
+        except ValueError, TypeError:
+            continue
+        label = parsed.get(label_key)
+        if isinstance(label, int):
+            groups.setdefault(label, []).append(r["entity_name"])
+        if modularity is None and "modularity" in parsed:
+            modularity = parsed["modularity"]
+    group_list = [
+        {"label": label, "size": len(members), "members": members}
+        for label, members in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+    ]
+    payload = {
+        "metric": metric_lc,
+        "total": sum(len(m) for m in groups.values()),
+        "groups": group_list,
+    }
+    if modularity is not None:
+        payload["modularity"] = modularity
+    return jsonify(payload)
+
+
 @app.route("/api/graph/metrics/<metric>")
-def api_graph_metrics(metric: str):  # noqa: C901
+def api_graph_metrics(metric: str):
     """Serve a computed graph metric from graph_analytics (Bundle J3).
 
     graph_analytics held pagerank/betweenness/louvain/wcc but no route read
@@ -4208,185 +4411,10 @@ def api_graph_metrics(metric: str):  # noqa: C901
     conn = get_db_connection()
     try:
         if metric_lc in _PAYLOAD_GRAPH_METRICS:
-            # graph_docs_ui_redesign S1: structured payloads persisted by
-            # algorithms._persist_link_prediction / _persist_voterank.
-            # voterank reads freshest-first (ORDER BY computed_at DESC) so a
-            # mixed-generation store serves the newest seed list, not
-            # whichever row the autoindex scan happens to hit first — that
-            # ordering served a 2.5-month-old list (graph_analytics_integrity
-            # D2). Replace-on-write (S1) keeps the store single-generation;
-            # this ordering is the belt-and-braces read fix.
-            rows = conn.execute(
-                "SELECT entity_name, value, computed_at FROM graph_analytics "
-                "WHERE metric = ? ORDER BY computed_at DESC",
-                (metric_lc,),
-            ).fetchall()
-            if metric_lc == "voterank":
-                # Graph-valued: every seed row carries the same ordered
-                # {"seeds": [...]} list — serve it once, from the freshest
-                # row that parses.
-                seeds: list[str] = []
-                for r in rows:
-                    try:
-                        parsed = jsonio.loads(r["value"])
-                    except ValueError, TypeError:
-                        continue
-                    cand = parsed.get("seeds")
-                    if isinstance(cand, list) and cand:
-                        seeds = [s for s in cand if isinstance(s, str)]
-                        break
-                return jsonify(
-                    {
-                        "metric": metric_lc,
-                        "total": len(seeds),
-                        "seeds": seeds,
-                    }
-                )
-            # link_prediction: node-keyed rows, each carrying that node's
-            # candidate list. Ranked by best candidate score desc.
-            # polyadic_adoption S3: every row also carries the entity's
-            # persisted core-periphery coreness (None when the lane has not
-            # run for it) — one read, keyed by entity.
-            cp = {
-                r[0]: float(r[1])
-                for r in conn.execute(
-                    "SELECT entity_name, CAST(json_extract(value, '$.value') AS REAL)"
-                    " FROM graph_analytics WHERE metric = 'core_periphery'"
-                    " AND json_extract(value, '$.value') IS NOT NULL"
-                ).fetchall()
-                if r[1] is not None
-            }
-            entities: list[dict] = []
-            for r in rows:
-                try:
-                    parsed = jsonio.loads(r["value"])
-                except ValueError, TypeError:
-                    continue
-                cands = [
-                    {"name": c.get("name"), "score": c.get("score")}
-                    for c in parsed.get("candidates", [])
-                    if isinstance(c, dict)
-                ]
-                if entity_filter and r["entity_name"].lower() != entity_filter.lower():
-                    continue
-                entities.append(
-                    {
-                        "entity": r["entity_name"],
-                        "method": parsed.get("method"),
-                        "edge_types": parsed.get("edge_types", []),
-                        "best_score": max(
-                            (c["score"] for c in cands if isinstance(c.get("score"), (int, float))),
-                            default=0.0,
-                        ),
-                        "candidates": cands,
-                        "core_periphery": cp.get(r["entity_name"]),
-                    }
-                )
-            entities.sort(key=lambda e: e["best_score"], reverse=True)
-            # `top` caps the served rows like the scalar branch (default 10,
-            # max 500); `total` stays the full scored population. Before the
-            # cap the live store served 13,946 rows / 52.6 MB / ~2.1 s per
-            # request; the UI slices client-side and reads `total` for its
-            # "of N" line, so it is unaffected. An explicit ?entity= is
-            # already one row and is never capped.
-            n_scored = len(entities)
-            if not entity_filter:
-                entities = entities[:top]
-            return jsonify(
-                {
-                    "metric": metric_lc,
-                    "total": n_scored,
-                    "entities": entities,
-                }
-            )
+            return _graph_metric_payload(conn, metric_lc, top, entity_filter)
         if metric_lc in _SCALAR_GRAPH_METRICS:
-            # value JSON is {"value": float}. Bundle V2: push the json_extract
-            # + CAST + ORDER BY into SQL (was: per-row json.loads in Python +
-            # Python sort). json_extract returns the value; CAST(...AS REAL)
-            # filters non-numeric; ORDER BY ... DESC does the sort in SQLite.
-            # Malformed JSON → json_extract returns NULL → CAST fails →
-            # filtered out by the `v IS NOT NULL` guard (matches the old
-            # try/except + isinstance check).
-            if entity_filter:
-                rows = conn.execute(
-                    """
-                    SELECT entity_name,
-                           CAST(json_extract(value, '$.value') AS REAL) AS v
-                    FROM graph_analytics
-                    WHERE metric = ? AND entity_name = ? COLLATE NOCASE
-                      AND json_extract(value, '$.value') IS NOT NULL
-                    """,
-                    (metric_lc, entity_filter),
-                ).fetchall()
-                ranked = [{"entity": r["entity_name"], "value": float(r["v"])} for r in rows]
-                total = len(ranked)
-            else:
-                # B3: COUNT(*) OVER() piggybacks the total on the same scan
-                # the ranked query already does — one round-trip instead of
-                # two (avoids re-scanning graph_analytics for a bare COUNT).
-                rows = conn.execute(
-                    """
-                    SELECT entity_name,
-                           CAST(json_extract(value, '$.value') AS REAL) AS v,
-                           COUNT(*) OVER () AS total
-                    FROM graph_analytics
-                    WHERE metric = ?
-                      AND json_extract(value, '$.value') IS NOT NULL
-                    ORDER BY CAST(json_extract(value, '$.value') AS REAL) DESC
-                    LIMIT ?
-                    """,
-                    (metric_lc, top),
-                ).fetchall()
-                ranked = [{"entity": r["entity_name"], "value": float(r["v"])} for r in rows]
-                total = rows[0]["total"] if rows else 0
-            return jsonify(
-                {
-                    "metric": metric_lc,
-                    "total": total,
-                    "ranked": ranked,
-                }
-            )
-        else:
-            # Label metric: value JSON is {"community": int},
-            # {"componentId": int}, or {"block": int} (+ "modularity" for
-            # louvain, G2; hy-MMSBM adds soft memberships, ignored here).
-            # Group by label; the per-label modularity (if present) is
-            # surfaced once at the top level, not duplicated per group.
-            label_key = {
-                "louvain_community": "community",
-                "hypermmsbm_community": "block",  # D1: HGX hy-MMSBM argmax block
-                "hysc_community": "block",  # HGX HySC (hypergraph spectral) argmax block
-                "semantic_cluster": "cluster",  # e-means argmax cluster id
-            }.get(metric_lc, "componentId")
-            rows = conn.execute(
-                "SELECT entity_name, value FROM graph_analytics "
-                "WHERE metric = ? ORDER BY entity_name",
-                (metric_lc,),
-            ).fetchall()
-            groups: dict[int, list[str]] = {}
-            modularity = None
-            for r in rows:
-                try:
-                    parsed = jsonio.loads(r["value"])
-                except ValueError, TypeError:
-                    continue
-                label = parsed.get(label_key)
-                if isinstance(label, int):
-                    groups.setdefault(label, []).append(r["entity_name"])
-                if modularity is None and "modularity" in parsed:
-                    modularity = parsed["modularity"]
-            group_list = [
-                {"label": label, "size": len(members), "members": members}
-                for label, members in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0]))
-            ]
-            payload = {
-                "metric": metric_lc,
-                "total": sum(len(m) for m in groups.values()),
-                "groups": group_list,
-            }
-            if modularity is not None:
-                payload["modularity"] = modularity
-            return jsonify(payload)
+            return _graph_metric_scalar(conn, metric_lc, top, entity_filter)
+        return _graph_metric_labels(conn, metric_lc)
     finally:
         _release_research_conn(conn)
 
@@ -4447,8 +4475,51 @@ def api_graph_edges_by_year():
         _release_research_conn(conn)
 
 
+def _ppr_params() -> tuple[tuple[dict, int] | None, tuple[str, float, bool, int] | None]:
+    """``((error payload, status), None)`` or ``(None, (seed, alpha, sector, top))``
+    for the personalized-PageRank route — every query-param rule lives here."""
+    seed = request.args.get("seed", "").strip()
+    if not seed:
+        return ({"error": "seed is required (entity name)"}, 400), None
+    sector = request.args.get("sector", "") in ("1", "true", "yes")
+    alpha_raw = request.args.get("alpha", "0.85")
+    try:
+        alpha = float(alpha_raw)
+    except TypeError, ValueError:
+        return ({"error": f"alpha must be a number, got {alpha_raw!r}"}, 400), None
+    if not 0 < alpha < 1:
+        return ({"error": f"alpha must be in (0, 1), got {alpha!r}"}, 400), None
+    top_raw = request.args.get("top", "20")
+    try:
+        top = int(top_raw)
+    except TypeError, ValueError:
+        return ({"error": f"top must be an integer, got {top_raw!r}"}, 400), None
+    if not 1 <= top <= 100:
+        return ({"error": f"top must be in 1..100, got {top!r}"}, 400), None
+    return None, (seed, alpha, sector, top)
+
+
+def _ppr_memo_get(key) -> tuple[int, list[dict]] | None:
+    """Memo hit for ``key`` (moved to the LRU tail); None on a miss."""
+    with _PPR_RESULT_MEMO_LOCK:
+        hit = _PPR_RESULT_MEMO.get(key) if key is not None else None
+        if hit is not None:
+            _PPR_RESULT_MEMO.move_to_end(key)
+    return hit
+
+
+def _ppr_memo_put(key, n: int, ranked: list[dict]) -> None:
+    """Store one result, evicting the oldest past ``_PPR_RESULT_MEMO_MAX``."""
+    if key is None:
+        return
+    with _PPR_RESULT_MEMO_LOCK:
+        _PPR_RESULT_MEMO[key] = (n, ranked)
+        while len(_PPR_RESULT_MEMO) > _PPR_RESULT_MEMO_MAX:
+            _PPR_RESULT_MEMO.popitem(last=False)  # evict oldest
+
+
 @app.route("/api/graph/personalized-pagerank")
-def api_graph_personalized_pagerank():  # noqa: C901  # route handler: param validation lattice + memo/stamp fallback branches
+def api_graph_personalized_pagerank():
     """Scipy personalized PageRank: seed-conditioned walk proximity.
 
     Ranked desc by score over the centrality projection (`listed_on_index`
@@ -4471,32 +4542,15 @@ def api_graph_personalized_pagerank():  # noqa: C901  # route handler: param val
     """
     from helpers.graph.algorithms import compute
 
-    seed = request.args.get("seed", "").strip()
-    if not seed:
-        return jsonify({"error": "seed is required (entity name)"}), 400
-    sector = request.args.get("sector", "") in ("1", "true", "yes")
-    alpha_raw = request.args.get("alpha", "0.85")
-    try:
-        alpha = float(alpha_raw)
-    except TypeError, ValueError:
-        return jsonify({"error": f"alpha must be a number, got {alpha_raw!r}"}), 400
-    if not 0 < alpha < 1:
-        return jsonify({"error": f"alpha must be in (0, 1), got {alpha!r}"}), 400
-    top_raw = request.args.get("top", "20")
-    try:
-        top = int(top_raw)
-    except TypeError, ValueError:
-        return jsonify({"error": f"top must be an integer, got {top_raw!r}"}), 400
-    if not 1 <= top <= 100:
-        return jsonify({"error": f"top must be in 1..100, got {top!r}"}), 400
+    bad, params = _ppr_params()
+    if bad is not None:
+        return jsonify(bad[0]), bad[1]
+    seed, alpha, sector, top = params  # ty: ignore[not-iterable]
     conn = get_db_connection()
     try:
         gen = _memo_generation(conn)
         key = (seed, alpha, sector, gen) if gen is not None else None
-        with _PPR_RESULT_MEMO_LOCK:
-            hit = _PPR_RESULT_MEMO.get(key) if key is not None else None
-            if hit is not None and key is not None:
-                _PPR_RESULT_MEMO.move_to_end(key)
+        hit = _ppr_memo_get(key)
         if hit is not None:
             n, ranked = hit
             source = "memo"
@@ -4508,9 +4562,7 @@ def api_graph_personalized_pagerank():  # noqa: C901  # route handler: param val
                     alpha=alpha,
                     sector_scope=sector,
                 )
-            except KeyError as e:
-                return jsonify({"error": str(e)}), 400
-            except ValueError as e:
+            except (KeyError, ValueError) as e:
                 return jsonify({"error": str(e)}), 400
             # top is validated to 1..100 above, so the top-100 slice covers
             # every request this key can serve; `n` stays exact.
@@ -4518,11 +4570,7 @@ def api_graph_personalized_pagerank():  # noqa: C901  # route handler: param val
             n = len(result)
             ranked = [{"entity": name, "score": float(value)} for name, value in ordered]
             source = "compute"
-            if key is not None:
-                with _PPR_RESULT_MEMO_LOCK:
-                    _PPR_RESULT_MEMO[key] = (n, ranked)
-                    while len(_PPR_RESULT_MEMO) > _PPR_RESULT_MEMO_MAX:
-                        _PPR_RESULT_MEMO.popitem(last=False)  # evict oldest
+            _ppr_memo_put(key, n, ranked)
     finally:
         _release_research_conn(conn)
     return jsonify(

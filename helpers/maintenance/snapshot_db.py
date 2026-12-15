@@ -248,29 +248,42 @@ def _create_snapshot_duckdb(db_path: Path, out_path: Path, logger: logging.Logge
     Same safe pattern as db_maint._duckdb_zstd_backup: DuckDB has no
     online-backup API, so open read-only under the store's io.lock (SH),
     force CHECKPOINT (flush the WAL), close, and copy the quiescent file.
-    A store the quack server holds RW (served) is a normal busy — logged
-    and skipped, never a failed snapshot run.
+    A quack-served store skips the file-mode CHECKPOINT (the server holds
+    the rw lock) and is copied as-is with its WAL sidecar — complete, not
+    skipped. A file another unserved process holds open is a normal busy —
+    logged and skipped, never a failed snapshot run.
     """
     import shutil
 
     import duckdb
 
+    from helpers.core import duckdb_shared as ds
     from helpers.core.duckdb_shared import memory_cap_config
     from helpers.misc.duckdb_lock import io_lock as _io_lock
 
-    try:
-        with _io_lock(db_path, exclusive=False):
-            con = duckdb.connect(str(db_path), read_only=True, **memory_cap_config())
-            try:
-                con.execute("CHECKPOINT;")
-            except duckdb.Error as e:
-                logger.warning(f"read-only CHECKPOINT failed ({e}); copying as-is")
-            finally:
-                con.close()
-    except (duckdb.Error, OSError) as e:
-        logger.warning(f"{db_path} busy/served ({e}) — snapshot skipped")
-        return {"snapshot": str(out_path), "skipped": "served/busy"}
     from helpers.core.zstd_io import compress_file
+
+    if ds.is_served(db_path):
+        # The server child holds the rw lock, so the file-mode CHECKPOINT
+        # below could only fail. Copy the file as-is instead — the
+        # un-CHECKPOINTed tail ships as a WAL sidecar, so the snapshot is
+        # complete (same fallback create_duckdb_snapshot relies on).
+        logger.info(f"{db_path} is served by the quack server — snapshot copies the file as-is")
+    else:
+        try:
+            with _io_lock(db_path, exclusive=False):
+                con = duckdb.connect(str(db_path), read_only=True, **memory_cap_config())
+                try:
+                    con.execute("CHECKPOINT;")
+                except duckdb.Error as e:
+                    logger.warning(f"read-only CHECKPOINT failed ({e}); copying as-is")
+                finally:
+                    con.close()
+        except (duckdb.Error, OSError) as e:
+            logger.warning(
+                f"{db_path} busy/unreadable ({type(e).__name__}: {e}) — snapshot skipped"
+            )
+            return {"snapshot": str(out_path), "skipped": "busy/unreadable"}
 
     raw = db_path.stat().st_size
     with tempfile.NamedTemporaryFile(suffix=".duckdb", delete=False) as tf:
@@ -282,7 +295,20 @@ def _create_snapshot_duckdb(db_path: Path, out_path: Path, logger: logging.Logge
         tmp_path.unlink(missing_ok=True)
     gz = out_path.stat().st_size
     logger.info(f"Snapshot: {out_path} ({gz:,} bytes compressed, {raw:,} bytes source)")
-    return {"snapshot": str(out_path), "compressed_bytes": gz, "source_bytes": raw}
+    wal_path = db_path.with_suffix(".duckdb.wal")
+    wal_out = out_path.parent / (out_path.name + ".wal.zst")
+    if wal_path.exists() and wal_path.stat().st_size > 0:
+        try:
+            compress_file(wal_path, wal_out)
+            logger.info(f"Snapshot WAL: {wal_out} ({wal_out.stat().st_size:,} bytes)")
+        except OSError as e:
+            logger.warning(f"Snapshot WAL failed for {wal_path}: {e}")
+    return {
+        "snapshot": str(out_path),
+        "compressed_bytes": gz,
+        "source_bytes": raw,
+        "served": ds.is_served(db_path),
+    }
 
 
 def _verify_snapshot_duckdb(
@@ -329,11 +355,14 @@ def _verify_snapshot_duckdb(
 
             sconn = _oro(str(source_db))
         except (duckdb.Error, OSError) as e:
-            # Served/busy source: the RW-locked live store cannot be opened
+            # Served/busy source: an open that failed even through the
+            # door (wire when served, io_lock ladder when idle) cannot do
             # for the row-count compare — degrade to integrity-only match
             # with a truthful marker instead of failing the verify run.
-            logger.warning(f"source {source_db} busy/served ({e}) — compare skipped")
-            result["source_skipped"] = "served/busy"
+            logger.warning(
+                f"source {source_db} busy/unreadable ({type(e).__name__}: {e}) — compare skipped"
+            )
+            result["source_skipped"] = "busy/unreadable"
             result["match"] = integrity == "ok"
             return result
         try:

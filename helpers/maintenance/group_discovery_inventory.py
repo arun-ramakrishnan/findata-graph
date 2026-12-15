@@ -41,8 +41,6 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
-from helpers.core.duckdb_shared import memory_cap_config  # noqa: E402
-
 FAMILY_SEEDS_PATH = _PROJECT_ROOT / "helpers" / "misc" / "family_seeds.json"
 
 
@@ -155,7 +153,7 @@ def _cli(argv=None) -> int:
     p.add_argument("--json", default=None, help="write full profiles JSON")
     args = p.parse_args(argv)
 
-    import duckdb
+    from helpers.misc.duckdb_lock import open_read_only
 
     # Build-route P4: the legacy memory/research.db host is deleted; the
     # canonical research store is the .duckdb sibling. Resolve raw .db
@@ -166,7 +164,9 @@ def _cli(argv=None) -> int:
         duck = db_path.with_suffix(".duckdb")
         if duck.exists():
             db_path = duck
-    conn = duckdb.connect(str(db_path), **memory_cap_config())
+    # The house reader door: wire-routes when the store is served, and never
+    # takes the store's exclusive write lock for a read-only inventory.
+    conn = open_read_only(db_path)
     try:
         dyads, sectors = _load(conn)
         if not dyads:

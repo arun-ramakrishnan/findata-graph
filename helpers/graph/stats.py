@@ -934,21 +934,14 @@ def _print_structure_metrics() -> None:
                     f"   avg path length {_fmt(metrics['avg_path_length'])}"
                 )
         try:
-            import duckdb as _dq
+            from helpers.misc.duckdb_lock import open_read_only
 
-            from helpers.core.duckdb_shared import memory_cap_config
-            from helpers.misc.duckdb_lock import connect_with_lock_retry
-
-            # S2 (duckdb_transient_lock_retry): a stamp holding the file
-            # RW is transient from a reader's viewpoint — retry, don't
-            # fail the stats report.
-            _gcon = connect_with_lock_retry(
-                lambda: _dq.connect(
-                    str(_PROJECT_ROOT / "memory" / "graph.duckdb"),
-                    read_only=True,
-                    **memory_cap_config(),
-                )
-            )
+            # The house reader door: S2 (duckdb_transient_lock_retry) — a
+            # stamp holding the file RW is transient from a reader's
+            # viewpoint, so retry, don't fail the stats report — and when the
+            # store is served the read attaches over the wire instead of
+            # spending the ladder on the server's lock.
+            _gcon = open_read_only(_PROJECT_ROOT / "memory" / "graph.duckdb")
             try:
                 rows = _gcon.execute("SELECT metric, value FROM v_graph_structure").fetchall()
             finally:

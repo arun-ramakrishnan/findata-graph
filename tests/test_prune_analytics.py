@@ -102,6 +102,53 @@ class TestPruneAnalytics(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn("0 orphaned rows", out.getvalue())
 
+    def test_apply_tally_survives_a_wire_rowcount(self):
+        """Over the quack wire every DELETE reports rowcount = -1; the
+        tally must still be the number of rows actually gone."""
+        import contextlib
+        import io
+        from unittest import mock
+
+        class _Cur:
+            def __init__(self, cur):
+                self._cur = cur
+
+            @property
+            def rowcount(self):
+                return -1
+
+            def __getattr__(self, name):
+                return getattr(self._cur, name)
+
+        class _WireConn:
+            def __init__(self, conn):
+                self._conn = conn
+
+            def execute(self, sql, params=None):
+                return _Cur(
+                    self._conn.execute(sql, params)
+                    if params is not None
+                    else self._conn.execute(sql)
+                )
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self._conn.commit()
+
+            def close(self):
+                self._conn.commit()
+
+        db = str(self.tmp / "prune.db")
+        out = io.StringIO()
+        with mock.patch.object(prune_analytics, "connect", lambda _db: _WireConn(self.conn)):
+            with contextlib.redirect_stdout(out):
+                rc = prune_analytics.main(["--db", db, "--apply"])
+        self.assertEqual(rc, 0)
+        self.assertIn("APPLY: deleted 3 orphaned row(s)", out.getvalue())
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM graph_analytics").fetchone()[0], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

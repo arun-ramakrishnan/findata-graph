@@ -1497,6 +1497,17 @@ def test_wt_alias_visible_in_help(capsys):
     assert "-wt" in out and "--wt" in out and "both work" in out
 
 
+@pytest.mark.parametrize(
+    "argv", [["recent", "--last", "-5"], ["timing", "--leg", "x", "--last", "-1"]]
+)
+def test_negative_last_is_a_usage_error_not_a_binder_error(argv, capsys):
+    # a negative --last used to reach `LIMIT ?` and die in the DuckDB binder
+    with pytest.raises(SystemExit) as e:
+        gq.main(argv)
+    assert e.value.code == 2
+    assert "must be >= 0" in capsys.readouterr().err
+
+
 def test_wt_single_dash_alias(corpus, capsys, monkeypatch):
     _write(
         corpus / "wt" / "graph_algos" / "qa_report.md",

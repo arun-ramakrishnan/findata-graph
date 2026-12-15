@@ -565,6 +565,15 @@ def decision_brief_for_rows(rows: list[dict], glm: dict, mercury: dict) -> list[
     return lines
 
 
+def _md_verbatim(text: str) -> str:
+    """Backslash-escape what markdown would read as markup in a verbatim quote.
+
+    Transcript excerpts carry redaction gaps written ``_ _``; two of them in
+    one paragraph parse as emphasis and fail the report's md-lint (MD037).
+    """
+    return text.replace("\\", "\\\\").replace("_", "\\_").replace("*", "\\*")
+
+
 def write_report(triage: dict, names: set[str]) -> None:  # noqa: C901
     """``names`` is the full canonical-name set (VSS hints need it; the
     count in the report header is len(names))."""
@@ -679,8 +688,9 @@ def write_report(triage: dict, names: set[str]) -> None:  # noqa: C901
             if a2.get("evidence_url"):
                 ls_.append(f"  - _evidence: {a2['evidence_url']}")
                 if a2.get("support_quote"):
-                    q = str(a2["support_quote"])
-                    ls_.append(f"  - _quote: {q[:160]}{'...' if len(q) > 160 else ''}_")
+                    full = str(a2["support_quote"])
+                    q = _md_verbatim(full[:160])
+                    ls_.append(f"  - _quote: {q}{'...' if len(full) > 160 else ''}_")
             return ls_
 
         out.extend(_line(a, "pre-annotate"))
@@ -724,7 +734,7 @@ def write_report(triage: dict, names: set[str]) -> None:  # noqa: C901
                 )
                 + (f" _({r['detail']})_" if r["detail"] else "")
             )
-            lines.append(f"  > {r['quote']}")
+            lines.append(f"  > {_md_verbatim(str(r['quote']))}")
             lines.extend(_annot(r))
         lines.append("")
     lines.append("## Decision brief (contested rows only)")

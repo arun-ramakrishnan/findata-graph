@@ -2016,21 +2016,58 @@ def compact_membership(
             f"INSERT INTO _compact_want VALUES {marks}",  # noqa: S608
             [v for row in part for v in row],
         )
-    predicate = (
-        "hyper_incidences.edge_id IN (SELECT edge_id FROM _compact_want) AND NOT EXISTS ("
-        "SELECT 1 FROM _compact_want w WHERE w.edge_id = hyper_incidences.edge_id "
-        "AND w.entity_name = hyper_incidences.entity_name)"
-    )
+
+    def _predicate(outer: str) -> str:
+        """Keep exactly the wanted members of the wanted edges; ``outer``
+        qualifies the scanned table (``hyper_incidences.`` or an alias)."""
+        return (
+            f"{outer}edge_id IN (SELECT edge_id FROM _compact_want) AND NOT EXISTS ("
+            "SELECT 1 FROM _compact_want w WHERE w.edge_id = "
+            f"{outer}edge_id AND w.entity_name = {outer}entity_name)"
+        )
+
+    predicate = _predicate("hyper_incidences.")
     if dry_run:
         pruned = conn.execute(
             "SELECT COUNT(*) FROM hyper_incidences WHERE " + predicate  # noqa: S608 - internal SQL
         ).fetchone()[0]
     else:
-        pruned = conn.execute(
-            "DELETE FROM hyper_incidences WHERE " + predicate  # noqa: S608 - internal SQL
-        ).rowcount
+        pruned = _delete_stale_incidences(conn, _predicate("hi."))
     conn.execute("DROP TABLE _compact_want")
     return pruned
+
+
+def _delete_stale_incidences(conn, hi_predicate: str) -> int:
+    """DELETE the incidences matching ``hi_predicate`` (correlated through
+    the alias ``hi``); returns rows deleted.
+
+    File mode runs the one-statement anti-join against the temp table.
+    A quack-served store cannot: duckdb 2.0 + quack raises ``Not
+    implemented Error: PlanDelete not implemented yet`` for any DELETE
+    whose plan references a client-side table (temp table, registered
+    Arrow) — base-table semi/anti-joins are fine — and reports
+    ``rowcount = -1`` for every DELETE (matrix-probed on a scratch quack
+    server, 2026-12-17). Over the wire the doomed rows are resolved by
+    the same predicate first (SELECT plans accept the temp table), then
+    deleted by primary key ``(edge_id, entity_name)`` in literal
+    IN-lists.
+    """
+    from helpers.core.duckdb_shared import on_wire
+
+    if not on_wire(conn):
+        pred = hi_predicate.replace("hi.", "hyper_incidences.")
+        return conn.execute("DELETE FROM hyper_incidences WHERE " + pred).rowcount  # noqa: S608
+    stale = conn.execute(
+        "SELECT hi.edge_id, hi.entity_name FROM hyper_incidences hi WHERE " + hi_predicate  # noqa: S608
+    ).fetchall()
+    for i in range(0, len(stale), _SQL_CHUNK):
+        part = stale[i : i + _SQL_CHUNK]
+        marks = ",".join("(?, ?)" for _ in part)
+        conn.execute(
+            f"DELETE FROM hyper_incidences WHERE (edge_id, entity_name) IN ({marks})",  # noqa: S608
+            [v for row in part for v in row],
+        )
+    return len(stale)
 
 
 def compact_group_membership(

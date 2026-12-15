@@ -200,6 +200,13 @@ def test_cli_reports_no_hits_without_failing(tmp_path, capsys):
     assert "no hits" in capsys.readouterr().err
 
 
+def test_cli_missing_store_is_one_line_not_a_traceback(tmp_path, capsys):
+    rc = nq.main(["anything", "--db", str(tmp_path / "absent.duckdb"), "--bm25"])
+    assert rc == 1
+    err = capsys.readouterr().err
+    assert "note_search store not found" in err and "Traceback" not in err
+
+
 @pytest.mark.parametrize("flag", ["--per-note"])
 def test_cli_accepts_flag(tmp_path, monkeypatch, flag, capsys):
     monkeypatch.setattr(nq, "semantic_hits", lambda *_a, **_k: ([], "stubbed"))

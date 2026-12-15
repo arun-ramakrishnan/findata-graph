@@ -656,9 +656,11 @@ def render(results: list[dict]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from helpers.maintenance.rebuild_common import positive_int
+
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("query", help="free-text query; punctuation is safe")
-    p.add_argument("--limit", type=int, default=5, help="max hits (default 5)")
+    p.add_argument("--limit", type=positive_int, default=5, help="max hits (default 5; >= 1)")
     p.add_argument(
         "--db",
         default=str(DEFAULT_DB),
@@ -673,6 +675,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true", dest="as_json", help="raw result dicts")
     args = p.parse_args(argv)
 
+    if not Path(args.db).exists():
+        # same honesty as doc_query's "index not built": a missing store is
+        # one line + exit 1, never an sqlite3.OperationalError traceback
+        print(
+            f"note_search store not found: {args.db}. Run:\n"
+            "  python3 helpers/maintenance/rebuild_note_search.py",
+            file=sys.stderr,
+        )
+        return 1
     out = search(
         Path(args.db),
         args.query,

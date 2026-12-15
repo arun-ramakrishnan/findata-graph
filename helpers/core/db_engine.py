@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Any
 
 from helpers.core.db import DEFAULT_DB_PATH, _sqlite_connect  # noqa: PLC0415  # private house sqlite opener (S1)
+from helpers.core.duckdb_shared import WireConnection as _WireConnection
 from helpers.core.duckdb_shared import connect_shared as _duckdb_connect_shared
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -531,11 +532,13 @@ def is_duckdb_conn(conn: Any) -> bool:
     """True when ``conn`` is a DuckDB connection (raw or funnel proxy).
 
     duckdb 2.0 raw connections report ``type(conn).__module__ == '_duckdb'``
-    (older builds use ``'duckdb'``) — both are accepted. Importing duckdb
-    just to run ``isinstance`` is deliberately avoided (this module is
-    imported by SQLite-only consumers that may not have duckdb installed).
+    (older builds use ``'duckdb'``) — both are accepted. The quack-wire
+    proxy counts too: it delegates every statement to a real connection.
+    Importing duckdb just to run ``isinstance`` is deliberately avoided
+    (this module is imported by SQLite-only consumers that may not have
+    duckdb installed).
     """
-    if isinstance(conn, (_DuckDBConn, _DuckDBConnCursor)):
+    if isinstance(conn, (_DuckDBConn, _DuckDBConnCursor, _WireConnection)):
         return True
     return type(conn).__module__ in ("duckdb", "_duckdb")
 

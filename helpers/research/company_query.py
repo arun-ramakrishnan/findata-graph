@@ -146,6 +146,31 @@ _REL_VERB = {
 DEFAULT_RELATIONS = ("subsidiaries", "peers")
 KNOWN_RELATIONS = ("subsidiaries", "peers", "parents", "acquisitions", "invested", "jv")
 
+# Section groups bulk_rows renders; --fields is validated against these.
+BULK_FIELDS = (
+    "entity",
+    "identifiers",
+    "figi",
+    "listings",
+    "index_membership",
+    "company_metrics",
+    "credit_ratings",
+    "mca_cin",
+)
+
+# Exact-only abbreviations for the key-6 abbreviation tier. Deliberately NOT
+# in helpers.core.fuzzy_match.ABBREVIATIONS: that table also feeds substring
+# heuristics (fuzzy_match.py, fuzzy_duckdb.py), where a short key such as
+# "SBI" — a substring of 46 stored company names — would misresolve
+# "SBI Life Insurance Company". Here the key must match the whole query.
+EXACT_ABBREVIATIONS = {
+    "SBI": "State Bank of India",
+    "HDFC": "HDFC Bank",
+    "RIL": "Reliance Industries",
+    "L&T": "Larsen and Toubro",
+    "PNB": "Punjab National Bank (PNB)",
+}
+
 
 class Unresolved(Exception):
     """The query did not resolve decisively (unresolved / candidates)."""
@@ -612,7 +637,7 @@ def _abbrev_name(q: str) -> str | None:
     for key in (q, q.upper(), q.replace("&", "and").upper(), q.replace("and", "&")):
         if key in ABBREVIATIONS:
             return ABBREVIATIONS[key]
-    return None
+    return EXACT_ABBREVIATIONS.get(q.strip().upper())
 
 
 def _rank_candidates(src: Sources, q: str) -> list[dict]:
@@ -1621,9 +1646,9 @@ def _index_universe(src: Sources, index_name: str) -> tuple[list[str], list[str]
         "SELECT c.isin FROM {t} c JOIN latest l ON l.as_of = c.as_of WHERE c.index_name = ?",
         [index_name, index_name],
     )
+    if not rows:
+        raise LookupError(index_name)  # unstored index: never a silent empty set
     isins = sorted({r[0] for r in rows if r[0]})
-    if not isins:
-        return [], []
     ph = ",".join("?" * len(isins))
     pairs = src.fetch(
         "research",
@@ -1966,8 +1991,11 @@ def render_candidates(t: Target, cmd: str) -> None:
 
 
 def _build_parser() -> argparse.ArgumentParser:
+    from helpers.maintenance.rebuild_common import positive_int
+
     p = argparse.ArgumentParser(prog="company_query", description=__doc__.splitlines()[0])
     p.add_argument("--repo-root", default=None, help="repo root override (tests)")
+
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def add_target_args(sp: argparse.ArgumentParser) -> None:
@@ -1988,7 +2016,7 @@ def _build_parser() -> argparse.ArgumentParser:
             help="disambiguate a label that exists at two levels",
         )
 
-    sp = sub.add_parser("snapshot", help="16-section snapshot for one entity")
+    sp = sub.add_parser("snapshot", help="17-section snapshot for one entity")
     add_target_args(sp)
     sp.add_argument("--format", choices=("human", "json"), default="human")
     sp.add_argument("--fields", default=None, help="comma list of sections to include")
@@ -2014,7 +2042,9 @@ def _build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("digest", help="typed-key digest JSON (master_query leg backend)")
     add_target_args(sp)
     sp.add_argument("--json", action="store_true", default=True)
-    sp.add_argument("--limit", type=int, default=4)
+    sp.add_argument(
+        "--limit", type=positive_int, default=4, help="candidates per ambiguous group (>= 1)"
+    )
 
     sp = sub.add_parser("resolve", help="show the resolution outcome only")
     add_target_args(sp)
@@ -2140,8 +2170,12 @@ def _dispatch(src: Sources, args: argparse.Namespace) -> int:  # noqa: C901  one
                 f"snapshot needs one entity; {t.key} resolved to {len(t.entities)}", file=sys.stderr
             )
             return 1
+        ok, fields = _parse_fields(args.fields, SECTION_ORDER, "snapshot")
+        if not ok:
+            return 2
         report = snapshot_sections(src, t.entities[0])
-        fields = [f.strip() for f in args.fields.split(",")] if args.fields else None
+        if fields:
+            report["sections"] = {k: v for k, v in report["sections"].items() if k in fields}
         if args.format == "json":
             print(json.dumps(report, indent=2, default=str))
         else:
@@ -2155,6 +2189,13 @@ def _dispatch(src: Sources, args: argparse.Namespace) -> int:  # noqa: C901  one
             )
             return 1
         include = [s.strip() for s in args.include.split(",") if s.strip()]
+        unknown = [s for s in include if s not in KNOWN_RELATIONS]
+        if unknown:
+            print(
+                f"unknown relation(s): {', '.join(unknown)} — valid: {', '.join(KNOWN_RELATIONS)}",
+                file=sys.stderr,
+            )
+            return 2
         report = group_report(src, t, max(1, args.depth), include)
         if args.format == "json":
             print(json.dumps(report, indent=2, default=str))
@@ -2178,14 +2219,45 @@ def _target_view(t: Target) -> dict:
     }
 
 
+def _parse_fields(
+    raw: str | None, valid: tuple[str, ...], what: str
+) -> tuple[bool, list[str] | None]:
+    """(ok, fields) from a comma list; an unknown name is a usage error, never a silent no-op."""
+    if not raw:
+        return True, None
+    fields = [f.strip() for f in raw.split(",") if f.strip()]
+    unknown = [f for f in fields if f not in valid]
+    if unknown:
+        print(
+            f"unknown {what} field(s): {', '.join(unknown)} — valid: {', '.join(valid)}",
+            file=sys.stderr,
+        )
+        return False, None
+    return True, fields
+
+
 def _bulk_cmd(src: Sources, t: Target | None, args: argparse.Namespace) -> int:  # noqa: C901  three universe forms + three output formats
+    ok, fields = _parse_fields(args.fields, BULK_FIELDS, "bulk")
+    if not ok:
+        return 2
     names: list[str] = []
     unresolved: list[dict] = []
     if args.index:
-        names, missing = _index_universe(src, args.index)
+        try:
+            names, missing = _index_universe(src, args.index)
+        except LookupError:
+            print(f"not in store: index {args.index}", file=sys.stderr)
+            return 1
         unresolved = [{"token": i, "note": "isin not in entity_identifiers"} for i in missing]
     elif args.tickers_file:
-        names, unresolved = _file_universe(src, Path(args.tickers_file))
+        try:
+            names, unresolved = _file_universe(src, Path(args.tickers_file))
+        except OSError as e:
+            print(
+                f"cannot read --tickers-file {args.tickers_file}: {e.strerror or e}",
+                file=sys.stderr,
+            )
+            return 2
     elif t is not None and t.kind == "one":
         names = t.entities
     elif t is not None and t.kind in ("set", "relation"):
@@ -2195,8 +2267,7 @@ def _bulk_cmd(src: Sources, t: Target | None, args: argparse.Namespace) -> int: 
             t or Target("unresolved", "empty", note="no query given"), "company_query.py bulk"
         )
         return 1
-    fields = [f.strip() for f in args.fields.split(",") if f.strip()]
-    rows = bulk_rows(src, names, fields)
+    rows = bulk_rows(src, names, fields or [])
     members = len(names)
     if args.summary:
         rows = summary_rows(rows)

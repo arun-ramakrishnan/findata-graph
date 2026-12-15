@@ -220,8 +220,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.db:
         import duckdb  # noqa: PLC0415
 
+        from helpers.core.duckdb_shared import assert_not_served  # noqa: PLC0415
         from helpers.core.duckdb_shared import memory_cap_config  # noqa: PLC0415
 
+        # DDL on a served store would split-brain it: the server keeps
+        # serving the old inode after the swap-replace.
+        assert_not_served(args.db)
         con = duckdb.connect(args.db, **memory_cap_config())
         label = args.db
     else:

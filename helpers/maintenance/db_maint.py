@@ -609,6 +609,11 @@ class DBMaintainer:
         A file another process holds open (a running rebuild) raises
         IOException on connect — that is a normal "busy", logged and
         skipped, never a backup failure.
+
+        A quack-served store is refused up front and returns -1: the
+        server child holds the rw lock, so a file-mode open could only
+        fail. There is no online backup over the wire yet — stop the
+        server (``make quack-stop``) for an offline backup.
         """
         import shutil
 
@@ -620,6 +625,16 @@ class DBMaintainer:
         if not src.exists():
             self._log(logging.INFO, f"{label} absent — backup skipped ({src})")
             return 0
+        from helpers.core.duckdb_shared import is_served as _is_served
+
+        if _is_served(src):
+            self._log(
+                logging.WARNING,
+                f"{label} is served by the quack server — backup skipped "
+                "(the server holds the rw lock; stop it with `make quack-stop` "
+                "for an offline backup)",
+            )
+            return -1
         try:
             # S3 (duckdb_transient_lock_retry): the whole open+checkpoint
             # window sits under io.lock SH — a concurrent long writer
@@ -642,7 +657,10 @@ class DBMaintainer:
                 finally:
                     con.close()
         except (duckdb.Error, OSError) as e:
-            self._log(logging.WARNING, f"{label} busy/unreadable ({e}); backup skipped")
+            self._log(
+                logging.WARNING,
+                f"{label} busy/unreadable ({type(e).__name__}: {e}); backup skipped",
+            )
             return 0
         from helpers.core.zstd_io import compress_file, zst_path
 
@@ -1411,10 +1429,13 @@ class DBMaintainer:
         if self.duckdb_backup_path:
             self._log(logging.INFO, f"DuckDB backup → {self.duckdb_backup_path}")
             backup_size = self._backup_duckdb()
-            result["backup"] = {
-                "path": str(self.duckdb_backup_path),
-                "size": backup_size,
-            }
+            if backup_size < 0:  # served store: skipped, see _duckdb_zstd_backup
+                result["backup"] = {"path": str(self.duckdb_backup_path), "skipped": "served"}
+            else:
+                result["backup"] = {
+                    "path": str(self.duckdb_backup_path),
+                    "size": backup_size,
+                }
 
         before_size = self.duckdb_path.stat().st_size
         self._log(logging.INFO, f"DuckDB CHECKPOINT ({self.duckdb_path})")

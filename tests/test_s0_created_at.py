@@ -22,11 +22,10 @@ def _store(tmp_path):
         "weight DOUBLE, source_ref VARCHAR, created_at TIMESTAMP DEFAULT current_timestamp)"
     )
     con.execute(
-        "INSERT INTO hyper_edges (id, edge_type, label, weight, source_ref, created_at) "  # noqa: S608  # fixture constants
-        f"VALUES (1, 'subsidiary', 'Old Parent', 1.0, 'derive:hyperedges:subsidiary_of', "
-        f"TIMESTAMP '{OLD}'),"
-        "(2, 'subsidiary', 'Dropped Parent', 1.0, 'derive:hyperedges:subsidiary_of', "
-        f"TIMESTAMP '{OLD}')"
+        "INSERT INTO hyper_edges (id, edge_type, label, weight, source_ref, created_at) "
+        "VALUES (1, 'subsidiary', 'Old Parent', 1.0, 'derive:hyperedges:subsidiary_of', ?),"
+        "(2, 'subsidiary', 'Dropped Parent', 1.0, 'derive:hyperedges:subsidiary_of', ?)",
+        [OLD, OLD],
     )
     con.commit()
     return con

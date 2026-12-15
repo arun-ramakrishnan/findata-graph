@@ -579,7 +579,58 @@ def _newest(rows: list[dict]) -> dict | None:
 
 
 # --------------------------------------------------------------------- S1
-def plan_s1(con, masters: dict[str, list[dict]]) -> dict:  # noqa: C901  # planner branch lattice (per-master merge/drop/rename classes)
+def _s1_find_twin(
+    isins: set[str], sym: str, bse_isins: dict[str, set[str]], nse_by_isin: dict, nse_by_sym: dict
+) -> tuple[dict | None, str | None]:
+    """``(twin, via)`` for a .BO symbol: route 1 an ISIN the entity already
+    carries, route 2 the ISIN(s) the BSE master holds for the symbol, route 3
+    bare symbol equality."""
+    for i in sorted(isins):
+        if i in nse_by_isin:
+            return nse_by_isin[i], "isin:entity"
+    for i in sorted(bse_isins.get(sym, ())):
+        if i in nse_by_isin:
+            return nse_by_isin[i], "isin:bse-master"
+    if sym in nse_by_sym:
+        return nse_by_sym[sym], "symbol"
+    return None, None
+
+
+def _s1_decide(
+    con, rec: dict, twin: dict | None, via: str | None, holders: dict[str, str]
+) -> tuple[str, dict]:
+    """``(bucket, record)`` for one .BO entity (move / review / bse_only /
+    conflict / hold); every reason string is the operator-facing one."""
+    if twin is None:
+        return "bse_only", rec | {"reason": "no NSE equity twin in the master"}
+    name = rec["name"]
+    new = twin["symbol"] + ".NS"
+    ratio = name_ratio(name, twin["name"])
+    rec |= {
+        "new": new,
+        "isin": twin["isin"],
+        "nse_name": twin["name"],
+        "ratio": round(ratio, 2),
+    }
+    if name in HOLD_S1:
+        return "hold", rec | {"reason": HOLD_S1[name]}
+    if via == "symbol" and ratio < NAME_CHECK_MIN:
+        return "review", rec | {"reason": "symbol-only match fails the name check"}
+    other = holders.get(new.lower())
+    if other and other != name:
+        return "conflict", rec | {"reason": f"{new} already held by {other}"}
+    if via != "isin:entity" and twin["isin"]:
+        owner = con.execute(
+            "select entity_name from entity_identifiers where identifier_type = 'isin'"
+            " and identifier_value = ? and entity_name != ? limit 1",
+            [twin["isin"], name],
+        ).fetchone()
+        if owner:
+            return "conflict", rec | {"reason": f"ISIN {twin['isin']} registered to {owner[0]}"}
+    return "move", rec
+
+
+def plan_s1(con, masters: dict[str, list[dict]]) -> dict:
     """For each note-backed .BO entity: find its NSE twin and decide."""
     nse = masters.get("NSE", [])
     by_isin: dict[str, list[dict]] = collections.defaultdict(list)
@@ -625,54 +676,10 @@ def plan_s1(con, masters: dict[str, list[dict]]) -> dict:  # noqa: C901  # plann
                 [name],
             ).fetchall()
         }
-        # route 1: an ISIN the entity already carries; route 2: the ISIN(s)
-        # the BSE master holds for this symbol; route 3: bare symbol equality
-        twin, via = None, None
-        for i in sorted(isins):
-            if i in nse_by_isin:
-                twin, via = nse_by_isin[i], "isin:entity"
-                break
-        if twin is None:
-            for i in sorted(bse_isins.get(sym, ())):
-                if i in nse_by_isin:
-                    twin, via = nse_by_isin[i], "isin:bse-master"
-                    break
-        if twin is None and sym in nse_by_sym:
-            twin, via = nse_by_sym[sym], "symbol"
+        twin, via = _s1_find_twin(isins, sym, bse_isins, nse_by_isin, nse_by_sym)
         rec = {"name": name, "old": ticker, "note_ticker": note_ticker, "path": path, "via": via}
-        if twin is None:
-            plan["bse_only"].append(rec | {"reason": "no NSE equity twin in the master"})
-            continue
-        new = twin["symbol"] + ".NS"
-        ratio = name_ratio(name, twin["name"])
-        rec |= {
-            "new": new,
-            "isin": twin["isin"],
-            "nse_name": twin["name"],
-            "ratio": round(ratio, 2),
-        }
-        if name in HOLD_S1:
-            plan["hold"].append(rec | {"reason": HOLD_S1[name]})
-            continue
-        if via == "symbol" and ratio < NAME_CHECK_MIN:
-            plan["review"].append(rec | {"reason": "symbol-only match fails the name check"})
-            continue
-        other = holders.get(new.lower())
-        if other and other != name:
-            plan["conflict"].append(rec | {"reason": f"{new} already held by {other}"})
-            continue
-        if via != "isin:entity" and twin["isin"]:
-            owner = con.execute(
-                "select entity_name from entity_identifiers where identifier_type = 'isin'"
-                " and identifier_value = ? and entity_name != ? limit 1",
-                [twin["isin"], name],
-            ).fetchone()
-            if owner:
-                plan["conflict"].append(
-                    rec | {"reason": f"ISIN {twin['isin']} registered to {owner[0]}"}
-                )
-                continue
-        plan["move"].append(rec)
+        key, rec = _s1_decide(con, rec, twin, via, holders)
+        plan[key].append(rec)
     # notes whose frontmatter ticker disagrees with the entity on a listing
     # that stays .BO: converge on the entity ticker (price-sidecar form)
     for rec in plan["bse_only"] + plan["review"] + plan["conflict"] + plan["hold"]:
@@ -944,11 +951,10 @@ def apply_folds(con, plan: list[dict], today: str) -> dict:
     )
     # fold_identifiers rewrites this table per entity; a variant row is stale
     # the moment its entity folds
-    con.execute(
-        "delete from entity_resolution_status where entity_name in ("  # noqa: S608  # ?-bound IN-list over live entities
-        + ",".join("?" * len(live))
-        + ")",
-        [r["variant"] for r in live],
+    # one scalar statement per variant: the wire binds scalars only
+    con.executemany(
+        "delete from entity_resolution_status where entity_name = ?",
+        [(r["variant"],) for r in live],
     )
     con.commit()
     res = nd.apply_plan(con, FOLD_PLAN, yes=True)
@@ -973,7 +979,81 @@ def apply_folds(con, plan: list[dict], today: str) -> dict:
 
 
 # --------------------------------------------------------------------- S5
-def plan_s5(con, masters: dict[str, list[dict]]) -> dict:  # noqa: C901  # planner branch lattice (per-master merge/drop/rename classes)
+def _s5_classify_candidate(rec: dict, cands: list[tuple]) -> tuple[str, dict]:
+    """``(bucket, record)`` for a master row with same-stem entity
+    candidates: fill an entity with no ticker, repoint a verified one, else
+    hold (ambiguous stem, or a different ticker)."""
+    e = cands[0]
+    rec |= {"entity": e[0], "entity_ticker": e[1], "note": bool(e[2]), "path": e[2]}
+    verified = VERIFIED_REPOINTS.get(e[0])
+    if len(cands) > 1:
+        return "hold", rec | {"reason": f"ambiguous: {len(cands)} entities share the stem"}
+    if not e[1]:
+        return "fill", rec
+    if verified and verified[0] == rec["symbol"]:
+        return "repoint", rec | {"reason": verified[1]}
+    return "hold", rec | {"reason": "entity carries a different ticker"}
+
+
+def _near_entities(by_stem: dict[str, list[tuple]], k: str) -> list[str]:
+    """Entity names whose stem contains, or is contained in, ``k`` (both at
+    least ``NEAR_MIN`` long) — the 'near miss' review list."""
+    return sorted(
+        {
+            e[0]
+            for s_, es in by_stem.items()
+            if s_ and s_ != k and (s_ in k or k in s_) and min(len(s_), len(k)) >= NEAR_MIN
+            for e in es
+        }
+    )
+
+
+def _s5_open_master_rows(masters: dict[str, list[dict]], registered: set[str]) -> list[dict]:
+    """Master rows still worth a listing: a real, unregistered ISIN, one
+    row per symbol (the master carries a symbol once per series), and not
+    an instrument series. Each row carries its planned ``ticker``."""
+    seen: set[str] = set()
+    rows = []
+    for r in masters.get("NSE", []):
+        if not r["isin"] or not _is_isin(r["isin"]) or r["isin"] in registered:
+            continue
+        if r["symbol"] in seen or xs.is_instrument_series(r["symbol"]):
+            continue
+        seen.add(r["symbol"])
+        rows.append(r | {"ticker": r["symbol"] + ".NS"})
+    return rows
+
+
+def _s5_classify_candidate(rec: dict, cands: list[tuple]) -> tuple[str, dict]:
+    """``(bucket, record)`` for a master row with same-stem entity
+    candidates: fill an entity with no ticker, repoint a verified one, else
+    hold (ambiguous stem, or a different ticker)."""
+    e = cands[0]
+    rec |= {"entity": e[0], "entity_ticker": e[1], "note": bool(e[2]), "path": e[2]}
+    verified = VERIFIED_REPOINTS.get(e[0])
+    if len(cands) > 1:
+        return "hold", rec | {"reason": f"ambiguous: {len(cands)} entities share the stem"}
+    if not e[1]:
+        return "fill", rec
+    if verified and verified[0] == rec["symbol"]:
+        return "repoint", rec | {"reason": verified[1]}
+    return "hold", rec | {"reason": "entity carries a different ticker"}
+
+
+def _near_entities(by_stem: dict[str, list[tuple]], k: str) -> list[str]:
+    """Entity names whose stem contains, or is contained in, ``k`` (both at
+    least ``NEAR_MIN`` long) — the 'near miss' review list."""
+    return sorted(
+        {
+            e[0]
+            for s_, es in by_stem.items()
+            if s_ and s_ != k and (s_ in k or k in s_) and min(len(s_), len(k)) >= NEAR_MIN
+            for e in es
+        }
+    )
+
+
+def plan_s5(con, masters: dict[str, list[dict]]) -> dict:
     """NSE equity rows with no identifier link and no entity ticker. Only a
     real ISIN vouches for a listing — the D16 backfill left pseudo-IDs
     (``NSE:DRAGARWQ``) on rows that are not listings."""
@@ -1001,46 +1081,20 @@ def plan_s5(con, masters: dict[str, list[dict]]) -> dict:  # noqa: C901  # plann
     for name, ticker, _path in ents:
         if ticker == "SMLMAH-RE":  # rights entitlement minted as a company 2026-12-04
             out["delete"].append({"name": name, "ticker": ticker, "refs": _refs(con, name)})
-    seen: set[str] = set()  # the master carries a symbol once per series
-    for r in masters.get("NSE", []):
-        if not r["isin"] or not _is_isin(r["isin"]) or r["isin"] in registered:
-            continue
-        if r["symbol"] in seen or xs.is_instrument_series(r["symbol"]):
-            continue
-        seen.add(r["symbol"])
-        rec = r | {"ticker": r["symbol"] + ".NS"}
-        if by_ticker.get(rec["ticker"].lower()) or by_ticker.get(r["symbol"].lower() + ".bo"):
+    for rec in _s5_open_master_rows(masters, registered):
+        if by_ticker.get(rec["ticker"].lower()) or by_ticker.get(rec["symbol"].lower() + ".bo"):
             continue  # covered: an entity already carries the ticker
-        cands = by_stem.get(stem(r["name"]), [])
-        if not cands and r["symbol"] in S5_ALIASES:
-            cands = [e for e in ents if e[0] == S5_ALIASES[r["symbol"]]]
+        cands = by_stem.get(stem(rec["name"]), [])
+        if not cands and rec["symbol"] in S5_ALIASES:
+            cands = [e for e in ents if e[0] == S5_ALIASES[rec["symbol"]]]
         if cands:
-            e = cands[0]
-            rec |= {"entity": e[0], "entity_ticker": e[1], "note": bool(e[2]), "path": e[2]}
-            verified = VERIFIED_REPOINTS.get(e[0])
-            if len(cands) > 1:
-                out["hold"].append(
-                    rec | {"reason": f"ambiguous: {len(cands)} entities share the stem"}
-                )
-            elif not e[1]:
-                out["fill"].append(rec)
-            elif verified and verified[0] == r["symbol"]:
-                out["repoint"].append(rec | {"reason": verified[1]})
-            else:
-                out["hold"].append(rec | {"reason": "entity carries a different ticker"})
+            key, rec = _s5_classify_candidate(rec, cands)
+            out[key].append(rec)
             continue
-        if r["symbol"] in S5_HOLD:
-            out["hold"].append(rec | {"reason": S5_HOLD[r["symbol"]]})
+        if rec["symbol"] in S5_HOLD:
+            out["hold"].append(rec | {"reason": S5_HOLD[rec["symbol"]]})
             continue
-        k = stem(r["name"])
-        near = sorted(
-            {
-                e[0]
-                for s_, es in by_stem.items()
-                if s_ and s_ != k and (s_ in k or k in s_) and min(len(s_), len(k)) >= NEAR_MIN
-                for e in es
-            }
-        )
+        near = _near_entities(by_stem, stem(rec["name"]))
         if near:
             out["near"].append(rec | {"entities": near[:4]})
             continue
@@ -1092,19 +1146,21 @@ def _price_census(tickers: list[str]) -> dict:
     the ticker — a .BO -> .NS move must be reported against the sidecar)."""
     if not tickers or not PRICE_PARQUET.is_file():
         return {"checked": 0, "with_prices": 0, "rows": 0}
-    con = duckdb.connect(":memory:", **memory_cap_config())  # sidecar via view
+    con = duckdb.connect(":memory:", **memory_cap_config())
     try:
-        con.execute(f"create view px as select symbol from read_parquet('{PRICE_PARQUET}')")  # noqa: S608  # module-constant parquet path
         with_prices = 0
         total = 0
         for i in range(0, len(tickers), 500):
             chunk = tickers[i : i + 500]
-            ph = ",".join("?" * len(chunk))
-            stmt_n = f"select count(distinct symbol) from px where symbol in ({ph})"  # noqa: S608  # ?-bound IN-list chunks
-            row_n = con.execute(stmt_n, chunk).fetchone()
-            row_m = con.execute(f"select count(*) from px where symbol in ({ph})", chunk).fetchone()  # noqa: S608  # ?-bound IN-list chunks
-            with_prices += row_n[0] if row_n else 0
-            total += row_m[0] if row_m else 0
+            # one literal statement: the parquet path and the ticker chunk
+            # ride binds (read_parquet cannot be prepared inside CREATE VIEW)
+            row = con.execute(
+                "select count(distinct symbol), count(*) from read_parquet(?) "
+                "where list_contains(?::VARCHAR[], symbol)",
+                [str(PRICE_PARQUET), chunk],
+            ).fetchone()
+            with_prices += row[0] if row else 0
+            total += row[1] if row else 0
     finally:
         con.close()
     return {"checked": len(tickers), "with_prices": with_prices, "rows": total}

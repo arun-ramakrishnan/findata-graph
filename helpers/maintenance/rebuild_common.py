@@ -541,6 +541,22 @@ def check_query_vector(
     return list(qv.vector)
 
 
+def positive_int(text: str) -> int:
+    """argparse ``type`` for result caps (--limit).
+
+    A 0 or negative cap is a usage error at the parser: the CLIs used to
+    floor it to 1 with ``max(1, …)``, so ``--limit 0`` silently returned a
+    hit instead of saying the value was meaningless. Upper caps stay clamps.
+    """
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid int value: {text!r}") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be >= 1, got {text!r}")
+    return value
+
+
 def parse_query_vector_flag(raw: str | None) -> QueryVector | None:
     """Parse a --query-vector JSON payload (child-CLI side). None on
     missing/garbled input (stderr warning) — the leg falls back to its
@@ -729,7 +745,7 @@ def run_query_cli(argv: list[str] | None, spec: QueryCliSpec) -> int:
     p.add_argument("query", help="free-text query; punctuation is safe")
     if spec.extra_args is not None:
         spec.extra_args(p)
-    p.add_argument("--limit", type=int, default=5, help="max hits (default 5)")
+    p.add_argument("--limit", type=positive_int, default=5, help="max hits (default 5; >= 1)")
     p.add_argument("--db", default=None, help=spec.db_flag_help)
     p.add_argument("--bm25", action="store_true", help="lexical leg only (skip the cosine re-rank)")
     p.add_argument(

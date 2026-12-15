@@ -1159,9 +1159,15 @@ def render_hits(results: list[dict]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from helpers.maintenance.rebuild_common import positive_int
+
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("query", help="free-text query; punctuation is safe")
-    p.add_argument("--limit", type=int, default=5, help="max hits (default 5)")
+    p.add_argument(
+        "query",
+        nargs="?",
+        help="free-text query; punctuation is safe (omit only with --expand)",
+    )
+    p.add_argument("--limit", type=positive_int, default=5, help="max hits (default 5; >= 1)")
     p.add_argument("--db", default=str(DEFAULT_DB), help="convo_search duckdb path")
     p.add_argument("--bm25", action="store_true", help="lexical leg only (skip cosine)")
     p.add_argument(
@@ -1233,12 +1239,19 @@ def main(argv: list[str] | None = None) -> int:
         "--expand",
         default=None,
         metavar="POINTER",
-        help="print the full body of a file.parquet:<row> pointer",
+        help="print the full body of a file.parquet:<part_id> pointer "
+        "(legacy file.parquet:<row_no> still resolves); no query needed",
     )
     args = p.parse_args(argv)
 
     if args.expand:
-        rec = expand(args.expand)
+        try:
+            rec = expand(args.expand)
+        except (ValueError, OSError, IndexError) as exc:
+            # same contract as the TUI preview: a stale or mistyped pointer
+            # is a one-line message, never a traceback
+            print(f"pointer unreadable: {exc}", file=sys.stderr)
+            return 1
         if args.as_json:
             print(json.dumps(rec, indent=2, default=str))
         else:
@@ -1250,6 +1263,8 @@ def main(argv: list[str] | None = None) -> int:
             print(rec["text"] + ("\n[truncated]" if rec["truncated"] else ""))
         return 0
 
+    if not (args.query or "").strip():
+        p.error("empty query (a whitespace-only query cannot be embedded)")
     con = connect(Path(args.db))
     try:
         warning = _stale_warning(con)

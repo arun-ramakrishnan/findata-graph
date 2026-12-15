@@ -351,7 +351,37 @@ _ROLES_EXPECTED_FOR_CLASS = {
 _PERSON_ROLES = ("kmp", "kmp_relative", "related_party_unspecified")
 
 
-def classify_role(text: str | None, rel_group: str | None = None) -> str:  # noqa: C901  # role classification rule lattice (keyword families + group overrides)
+def _classify_kmp(t: str) -> str:
+    """Split the KMP family: entities the KMP control are companies,
+    relatives are persons, the rest are officers."""
+    if any(m in t for m in _KMP_ENTITY_MARKERS):
+        return "kmp_controlled_entity"
+    return "kmp_relative" if any(m in t for m in _RELATIVE_MARKERS) else "kmp"
+
+
+def _classify_tree_tail(t: str, is_sub: bool, g: str) -> str:
+    """The ownership-tail rules, run in order: step-down, lateral, upward,
+    then the loose group / investor labels."""
+    # step-down outranks the lateral tail: "step-down subsidiary of <name>"
+    # names a grandchild of <name> (the A-prime polarity), never a co-member
+    if any(m in t for m in _POLARITY_REV):
+        return "step_down_subsidiary"
+    if "fellow" in t or (is_sub and " of " in t and "of the company" not in t):
+        return "fellow_subsidiary"
+    if "ultimate holding compan" in t or "ultimate parent" in t:
+        return "ultimate_parent"
+    if "holding compan" in t or "parent compan" in t or t in ("parent", "holding"):
+        return "parent"
+    if is_sub or "wholly owned" in t or "wholly-owned" in t:
+        return "subsidiary"
+    if "group compan" in t or "group entit" in t:
+        return "group_company"
+    if "investor" in t or "shareholder" in t or g == "Investor":
+        return "investor"
+    return "related_party_unspecified"
+
+
+def classify_role(text: str | None, rel_group: str | None = None) -> str:
     """Relationship text -> one of :data:`RPT_ROLES` (the S7 first cut).
 
     The order is the census's lesson. Benefit plans first ("post
@@ -370,9 +400,7 @@ def classify_role(text: str | None, rel_group: str | None = None) -> str:  # noq
     if any(m in t for m in _BENEFIT_MARKERS) or g == "Employee Benefits":
         return "benefit_plan"
     if any(m in t for m in _PERSONNEL_MARKERS if m != "promoter of") or g in _KMP_GROUPS:
-        if any(m in t for m in _KMP_ENTITY_MARKERS):
-            return "kmp_controlled_entity"
-        return "kmp_relative" if any(m in t for m in _RELATIVE_MARKERS) else "kmp"
+        return _classify_kmp(t)
     if "trust" in t or g == "Trust":
         return "trust"
     if any(m in t for m in _GOVERNMENT_MARKERS) or g == "Govt/PSU":
@@ -386,23 +414,7 @@ def classify_role(text: str | None, rel_group: str | None = None) -> str:  # noq
     if "associat" in t or "significant influence" in t:
         return "associate"
     is_sub = any(m in t for m in _SUBSIDIARY_MARKERS)
-    # step-down outranks the lateral tail: "step-down subsidiary of <name>"
-    # names a grandchild of <name> (the A-prime polarity), never a co-member
-    if any(m in t for m in _POLARITY_REV):
-        return "step_down_subsidiary"
-    if "fellow" in t or (is_sub and " of " in t and "of the company" not in t):
-        return "fellow_subsidiary"
-    if "ultimate holding compan" in t or "ultimate parent" in t:
-        return "ultimate_parent"
-    if "holding compan" in t or "parent compan" in t or t in ("parent", "holding"):
-        return "parent"
-    if is_sub or "wholly owned" in t or "wholly-owned" in t:
-        return "subsidiary"
-    if "group compan" in t or "group entit" in t:
-        return "group_company"
-    if "investor" in t or "shareholder" in t or g == "Investor":
-        return "investor"
-    return "related_party_unspecified"
+    return _classify_tree_tail(t, is_sub, g)
 
 
 def roles_plan(con) -> dict:

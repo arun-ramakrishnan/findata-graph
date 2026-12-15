@@ -460,6 +460,14 @@ class TestResolverNameTiers:
         t = cq.resolve(src, "TCS")
         assert (t.kind, t.entities) == ("one", ["Tata Consultancy Services"])
 
+    def test_exact_abbreviation_whole_query_only(self, src, monkeypatch):
+        monkeypatch.setitem(cq.EXACT_ABBREVIATIONS, "AT", "Acme Technologies")
+        assert cq.resolve(src, "at").entities == ["Acme Technologies"]
+        # whole-query match: the key inside a longer name is not an abbreviation
+        assert cq.resolve(src, "AT Soft").kind != "one" or cq.resolve(src, "AT Soft").entities != [
+            "Acme Technologies"
+        ]
+
     def test_alias_identifier(self, src):
         t = cq.resolve(src, "ACME Money")
         assert (t.kind, t.entities) == ("one", ["Acme AMC"])
@@ -985,3 +993,58 @@ class TestCli:
             "sources": "snapshot",
             "graph": "snapshot",
         }
+
+    def test_snapshot_json_honors_fields(self, snap_root, capsys):
+        rc = cq.main(
+            [
+                "--repo-root",
+                str(snap_root),
+                "snapshot",
+                "ACME.NS",
+                "--format",
+                "json",
+                "--fields",
+                "entity,figi",
+            ]
+        )
+        payload = json.loads(capsys.readouterr().out)
+        assert rc == 0
+        assert list(payload["sections"]) == ["entity", "figi"]  # SECTION_ORDER, not flag order
+
+    def test_snapshot_unknown_field_is_usage_error(self, snap_root, capsys):
+        rc = cq.main(
+            ["--repo-root", str(snap_root), "snapshot", "ACME.NS", "--fields", "bogus_section"]
+        )
+        err = capsys.readouterr().err
+        assert rc == 2
+        assert "unknown snapshot field(s): bogus_section" in err and "supply_chain" in err
+
+    def test_group_unknown_relation_is_usage_error(self, snap_root, capsys):
+        rc = cq.main(["--repo-root", str(snap_root), "group", "ACME.NS", "--include", "bogus"])
+        err = capsys.readouterr().err
+        assert rc == 2
+        assert "unknown relation(s): bogus" in err and "subsidiaries" in err
+
+    def test_bulk_unknown_index_is_not_in_store(self, snap_root, capsys):
+        rc = cq.main(
+            ["--repo-root", str(snap_root), "bulk", "--index", "NOPE INDEX", "--format", "json"]
+        )
+        cap = capsys.readouterr()
+        assert rc == 1
+        assert "not in store: index NOPE INDEX" in cap.err
+        assert cap.out == ""
+
+    def test_bulk_missing_tickers_file_is_usage_error(self, snap_root, capsys):
+        rc = cq.main(
+            ["--repo-root", str(snap_root), "bulk", "--tickers-file", str(snap_root / "absent.txt")]
+        )
+        err = capsys.readouterr().err
+        assert rc == 2
+        assert "cannot read --tickers-file" in err
+        assert "Traceback" not in err
+
+    def test_bulk_unknown_field_is_usage_error(self, snap_root, capsys):
+        rc = cq.main(["--repo-root", str(snap_root), "bulk", "Banking", "--fields", "entity,bogus"])
+        err = capsys.readouterr().err
+        assert rc == 2
+        assert "unknown bulk field(s): bogus" in err

@@ -351,6 +351,56 @@ def _kernel_exact_chains() -> bool:
     return hasattr(graph_kernels, "all_pairs_bfs_stats")
 
 
+# Lane-member count statements for _edge_touched_count, keyed by
+# (graph_edges has edge_type, both hyper tables exist). Every entry is a
+# literal: a missing edge_type column keeps every row (the ``''`` predicate
+# is always true, as COALESCE(NULL, '') was).
+_LANE_MEMBER_SQL: dict[tuple[bool, bool], str] = {
+    (True, True): """
+        SELECT COUNT(*) FROM entities WHERE name IN (
+            SELECT source FROM graph_edges
+            WHERE COALESCE(edge_type, '') != 'listed_on_index'
+            UNION ALL
+            SELECT target FROM graph_edges
+            WHERE COALESCE(edge_type, '') != 'listed_on_index'
+            UNION ALL
+            SELECT hi.entity_name FROM hyper_incidences hi
+            JOIN hyper_edges he ON he.id = hi.edge_id WHERE he.edge_type = 'sector'
+            UNION ALL
+            SELECT label FROM hyper_edges WHERE edge_type = 'sector'
+        )
+    """,
+    (True, False): """
+        SELECT COUNT(*) FROM entities WHERE name IN (
+            SELECT source FROM graph_edges
+            WHERE COALESCE(edge_type, '') != 'listed_on_index'
+            UNION ALL
+            SELECT target FROM graph_edges
+            WHERE COALESCE(edge_type, '') != 'listed_on_index'
+        )
+    """,
+    (False, True): """
+        SELECT COUNT(*) FROM entities WHERE name IN (
+            SELECT source FROM graph_edges WHERE '' != 'listed_on_index'
+            UNION ALL
+            SELECT target FROM graph_edges WHERE '' != 'listed_on_index'
+            UNION ALL
+            SELECT hi.entity_name FROM hyper_incidences hi
+            JOIN hyper_edges he ON he.id = hi.edge_id WHERE he.edge_type = 'sector'
+            UNION ALL
+            SELECT label FROM hyper_edges WHERE edge_type = 'sector'
+        )
+    """,
+    (False, False): """
+        SELECT COUNT(*) FROM entities WHERE name IN (
+            SELECT source FROM graph_edges WHERE '' != 'listed_on_index'
+            UNION ALL
+            SELECT target FROM graph_edges WHERE '' != 'listed_on_index'
+        )
+    """,
+}
+
+
 def _edge_touched_count(db: Path) -> int:
     """Edge-touched universe — the chains-cap denominator. Same SQL as
     ``stats.longest_chains``: entities touched by at least one non-index
@@ -378,22 +428,13 @@ def _edge_touched_count(db: Path) -> int:
         from helpers.core import db_engine
 
         cols = {r["name"] for r in db_engine.table_info(con, "graph_edges")}
-        et = "COALESCE(edge_type, '')" if "edge_type" in cols else "''"
-        parts = [
-            f"SELECT source FROM graph_edges WHERE {et} != 'listed_on_index'",  # noqa: S608  # edge_type column from schema probe, rest literal
-            f"SELECT target FROM graph_edges WHERE {et} != 'listed_on_index'",  # noqa: S608  # edge_type column from schema probe, rest literal
-        ]
-        if db_engine.table_exists(con, "hyper_incidences") and db_engine.table_exists(
+        hyper_ok = db_engine.table_exists(con, "hyper_incidences") and db_engine.table_exists(
             con, "hyper_edges"
-        ):
-            parts.append(
-                "SELECT hi.entity_name FROM hyper_incidences hi "
-                "JOIN hyper_edges he ON he.id = hi.edge_id WHERE he.edge_type = 'sector'"
-            )
-            parts.append("SELECT label FROM hyper_edges WHERE edge_type = 'sector'")
-        row = con.execute(
-            "SELECT COUNT(*) FROM entities WHERE name IN (" + " UNION ".join(parts) + ")"  # noqa: S608
-        ).fetchone()
+        )
+        # One of four literal statements (_LANE_MEMBER_SQL): nothing is
+        # interpolated, so no schema probe can reach the SQL text.
+        sql = _LANE_MEMBER_SQL[("edge_type" in cols, hyper_ok)]
+        row = con.execute(sql).fetchone()
         return int(row[0]) if row and row[0] is not None else 0
     finally:
         con.close()

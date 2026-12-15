@@ -433,6 +433,89 @@ class TestClusteringProjection:
         assert res2 == {"CompanyA": 0}
 
 
+class TestWireDiffLegs:
+    """The DuckDB batch legs bind UNNEST LIST parameters, which a quack-wire
+    connection cannot carry — over the wire the same diff ships as chunked
+    literal statements (found 2026-12-16: recompute-hyper needed quack down
+    because a first-write metric died on the live wire)."""
+
+    _DDL = (
+        "CREATE TABLE graph_analytics(entity_name VARCHAR, metric VARCHAR, "
+        '"value" VARCHAR NOT NULL, computed_at TIMESTAMP DEFAULT current_timestamp)'
+    )
+
+    @staticmethod
+    def _wire_con():
+        import duckdb as _duckdb
+        from helpers.core import duckdb_shared as _ds
+
+        raw = _duckdb.connect(":memory:")
+        raw.execute(TestWireDiffLegs._DDL)
+        return _ds.WireConnection(raw), raw
+
+    def test_new_changed_unchanged_over_the_wire(self):
+        con, raw = self._wire_con()
+        assert write_analytics("m", {"a": [1, 2], "b": 0.5}, con) == 2
+        raw.execute("UPDATE graph_analytics SET computed_at = '2000-01-01' WHERE entity_name = 'a'")
+        assert write_analytics("m", {"a": [1, 2], "b": 0.75, "c": "x"}, con) == 3
+        rows = {
+            r[0]: (str(r[1]), r[2])
+            for r in raw.execute(
+                "SELECT entity_name, computed_at, value FROM graph_analytics"
+            ).fetchall()
+        }
+        assert {k: v[1] for k, v in rows.items()} == {"a": "[1, 2]", "b": "0.75", "c": '"x"'}
+        assert rows["a"][0] == "2000-01-01 00:00:00", "unchanged row keeps its computed_at"
+        assert not rows["b"][0].startswith("2000-01-01"), "changed row must be stamped"
+
+    def test_replace_population_over_the_wire(self):
+        con, raw = self._wire_con()
+        write_analytics("m", {"a": 1, "ghost": 2}, con)
+        n = write_analytics("m", {"a": 1}, con, replace_population=True)
+        assert n == 1
+        names = [r[0] for r in raw.execute("SELECT entity_name FROM graph_analytics").fetchall()]
+        assert names == ["a"], "dropped entity must be pruned on the wire too"
+
+    def test_quote_doubling_over_the_wire(self):
+        con, raw = self._wire_con()
+        write_analytics("m", {"O'Brien Ltd": 1}, con)
+        names = [r[0] for r in raw.execute("SELECT entity_name FROM graph_analytics").fetchall()]
+        assert names == ["O'Brien Ltd"]
+
+    def test_chunks_large_writes(self, monkeypatch):
+        from helpers.core import duckdb_shared as _ds
+
+        con, raw = self._wire_con()
+        seen = []
+
+        class Recording(_ds.WireConnection):
+            __slots__ = ("seen",)
+
+            def __init__(self, inner):
+                super().__init__(inner)
+                self.seen = seen
+
+            def execute(self, sql, parameters=None, **kw):
+                self.seen.append(sql)
+                return super().execute(sql, parameters, **kw)
+
+        monkeypatch.setattr(algos, "_WIRE_CHUNK", 2)
+        assert write_analytics("m", {f"N{i}": i for i in range(5)}, Recording(raw)) == 5
+        inserts = [s for s in seen if s.startswith("INSERT INTO graph_analytics")]
+        assert len(inserts) == 3, "2 + 2 + 1 rows per chunk"
+        assert all("?" not in s for s in inserts), "wire statements carry no binds"
+        assert raw.execute("SELECT count(*) FROM graph_analytics").fetchone()[0] == 5
+
+    def test_file_mode_legs_bind_lists(self, monkeypatch):
+        """The non-wire legs really do pass LIST parameters: force a wire
+        connection through them and the proxy cannot inline the lists."""
+
+        con, raw = self._wire_con()
+        monkeypatch.setattr(algos._ds, "on_wire", lambda c: False)
+        with pytest.raises(TypeError, match="no literal rendering for list"):
+            write_analytics("m", {"a": 1}, con)
+
+
 class TestDegeneracyGuard:
     """graph_analytics_integrity S2: a metric whose persisted values are ALL
     identical over a large population is informationally empty (the

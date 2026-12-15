@@ -270,6 +270,24 @@ class TestBuildTriage:
         report = tpr.REPORT.read_text(encoding="utf-8")
         assert "confirm? word-overlap alias" in report
 
+    def test_quotes_are_escaped_for_markdown(self, paths):
+        # A transcript redaction gap reads `_ _`; two of them in one paragraph
+        # parse as emphasis and fail the report's md-lint (MD037).
+        paths.write_text(
+            _row(
+                "supplier_to",
+                "Graphite India",
+                "Colgate-Palmolive Company",
+                quote="6%_ _our top line; transfo_ _high-speed",
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        assert tpr.main([]) == 0
+        report = tpr.REPORT.read_text(encoding="utf-8")
+        assert "6%\\_ \\_our top line; transfo\\_ \\_high-speed" in report
+        assert "_ _" not in report
+
 
 class TestPreannotationRendering:
     """Advisory LLM verdicts (triage_preannotate) render beside each row;

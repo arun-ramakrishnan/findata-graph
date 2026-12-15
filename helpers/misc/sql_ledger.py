@@ -216,27 +216,11 @@ class _ConnRecorder:
         return _CursorRecorder(self._con.cursor(), _rec("", f"{self._surface} {_caller(2)}"))
 
 
-def install(top: int = 40, quiet: bool = False, register_atexit: bool = True) -> None:  # noqa: C901  # installer phase branches (discover/register/serve/verify legs)
-    """Hook every SQL surface. Idempotent: a second install() is a no-op
-    (tests install/uninstall around fixtures)."""
-    global _INSTALLED
-    if _INSTALLED:
-        return
-    if str(_REPO_ROOT) not in sys.path:
-        sys.path.insert(0, str(_REPO_ROOT))
-    from helpers.core import db_engine as E
-    from helpers.core import duckdb_shared as DS
-
-    import duckdb
-
-    # --- funnel duckdb classes (proxy + the raw conn it wraps) ---
+def _hook_funnel_conn(E) -> tuple:
+    """Wrap the funnel ``_DuckDBConn`` execute/executemany; returns the
+    originals for ``uninstall()``. Each cursor leaves with the record it
+    belongs to (``_lgr``) and a first-fetch flag (``_lg_first``)."""
     x_exec, x_many = E._DuckDBConn.execute, E._DuckDBConn.executemany
-    c_all, c_one, c_iter = (
-        E._DuckDBCursor.fetchall,
-        E._DuckDBCursor.fetchone,
-        E._DuckDBCursor.__iter__,
-    )
-    _ORIGINALS["funnel"] = (x_exec, x_many, c_all, c_one, c_iter)
 
     def execute(self, sql, parameters=()):
         t0 = time.perf_counter()
@@ -244,8 +228,8 @@ def install(top: int = 40, quiet: bool = False, register_atexit: bool = True) ->
         rec = _rec(sql, _caller(2))
         rec["n"] += 1
         rec["exec_s"] += time.perf_counter() - t0
-        cur._lgr = rec  # ty: ignore[missing-attribute]  # runtime tag, read back via getattr
-        cur._lg_first = True  # ty: ignore[missing-attribute]
+        cur._lgr = rec  # runtime tag, read back via getattr
+        cur._lg_first = True
         return cur
 
     def executemany(self, sql, parameters=()):
@@ -254,9 +238,22 @@ def install(top: int = 40, quiet: bool = False, register_atexit: bool = True) ->
         rec = _rec("MANY " + str(sql), _caller(2))
         rec["n"] += 1
         rec["exec_s"] += time.perf_counter() - t0
-        cur._lgr = rec  # ty: ignore[missing-attribute]
-        cur._lg_first = True  # ty: ignore[missing-attribute]
+        cur._lgr = rec
+        cur._lg_first = True
         return cur
+
+    E._DuckDBConn.execute = execute
+    E._DuckDBConn.executemany = executemany
+    return x_exec, x_many
+
+
+def _hook_funnel_cursor(E) -> tuple:
+    """Wrap the funnel ``_DuckDBCursor`` fetches; returns the originals."""
+    c_all, c_one, c_iter = (
+        E._DuckDBCursor.fetchall,
+        E._DuckDBCursor.fetchone,
+        E._DuckDBCursor.__iter__,
+    )
 
     def fetchall(self):
         t0 = time.perf_counter()
@@ -288,12 +285,19 @@ def install(top: int = 40, quiet: bool = False, register_atexit: bool = True) ->
             rec["rows"] += len(rows)
         return iter(rows)
 
-    E._DuckDBConn.execute = execute
-    E._DuckDBConn.executemany = executemany
     E._DuckDBCursor.fetchall = fetchall
     E._DuckDBCursor.fetchone = fetchone
     E._DuckDBCursor.__iter__ = __iter__
+    return c_all, c_one, c_iter
 
+
+def _hook_funnel(E) -> None:
+    """Wrap the funnel ``_DuckDBConn`` execute/executemany and the cursor fetches."""
+    _ORIGINALS["funnel"] = _hook_funnel_conn(E) + _hook_funnel_cursor(E)
+
+
+def _hook_wire(DS) -> None:
+    """Wrap the quack-wire ``WireConnection.execute`` when the wire class exists."""
     # --- quack-wire statements (F8: previously invisible) ---
     # execute only: the real executemany LOOPS self.execute, so each row
     # already lands in the execute hook — hooking executemany too would
@@ -312,6 +316,9 @@ def install(top: int = 40, quiet: bool = False, register_atexit: bool = True) ->
 
         DS.WireConnection.execute = wire_execute
 
+
+def _hook_connects(duckdb, sqlite3) -> None:
+    """Record opens; sqlite conns additionally wrapped in a recorder."""
     # --- opens; sqlite conns additionally wrapped in a recorder ---
     # duckdb.connect records OPENS ONLY (prototype parity): its native
     # return feeds _DuckDBConn via connect_funnel, and a recorder wrapper
@@ -343,8 +350,30 @@ def install(top: int = 40, quiet: bool = False, register_atexit: bool = True) ->
         o.setdefault("target", str(a[0] if a else k.get("database", "?")))
         return _ConnRecorder(con, "sqlite")
 
-    duckdb.connect = connect  # ty: ignore[invalid-assignment]  # instrumentation patch, restored by uninstall()
-    sqlite3.connect = sqlite_connect  # ty: ignore[invalid-assignment]
+    duckdb.connect = connect
+    sqlite3.connect = sqlite_connect
+
+
+def install(top: int = 40, quiet: bool = False, register_atexit: bool = True) -> None:
+    """Hook every SQL surface. Idempotent: a second install() is a no-op
+    (tests install/uninstall around fixtures)."""
+    global _INSTALLED
+    if _INSTALLED:
+        return
+    if str(_REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(_REPO_ROOT))
+    from helpers.core import db_engine as E
+    from helpers.core import duckdb_shared as DS
+
+    import duckdb
+
+    # --- funnel duckdb classes (proxy + the raw conn it wraps) ---
+    _hook_funnel(E)
+    # --- quack-wire statements (F8: previously invisible) ---
+    _hook_wire(DS)
+
+    # --- opens; sqlite conns additionally wrapped in a recorder ---
+    _hook_connects(duckdb, sqlite3)
 
     _INSTALLED = True
     if register_atexit:
@@ -376,8 +405,8 @@ def uninstall() -> None:
         (x_wexec,) = _ORIGINALS["wire"]
         DS.WireConnection.execute = x_wexec
     x_connect, x_sqlite_connect = _ORIGINALS["connect"]
-    duckdb.connect = x_connect  # ty: ignore[invalid-assignment]
-    sqlite3.connect = x_sqlite_connect  # ty: ignore[invalid-assignment]
+    duckdb.connect = x_connect
+    sqlite3.connect = x_sqlite_connect
     _INSTALLED = False
 
 

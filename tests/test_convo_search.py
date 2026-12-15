@@ -283,7 +283,7 @@ def test_rebuild_index_and_check(convo_env, monkeypatch):
     assert stale["stale_changed"] or stale["stale_new"]
 
 
-def test_pointer_expand_resolves_the_right_row(convo_env, monkeypatch):
+def test_pointer_expand_resolves_the_right_row(convo_env, monkeypatch, capsys):
     """A part-addressed pointer (S4: file:part_id) must read back the EXACT
     corpus row it indexed; legacy row_no pointers still resolve positionally."""
     tmp = convo_env
@@ -325,6 +325,23 @@ def test_pointer_expand_resolves_the_right_row(convo_env, monkeypatch):
         assert rec["part_id"] == part_id
     finally:
         con.close()
+
+    # CLI: a mistyped/stale pointer is one line + exit 1, not a traceback
+    monkeypatch.setattr(cq, "REPO", tmp)
+    for bad in ("not-a-pointer", "nope.parquet:some:part#1"):
+        rc = cq.main(["--expand", bad, "--json"])
+        assert rc == 1
+        cap = capsys.readouterr()
+        assert "pointer unreadable" in cap.err and "Traceback" not in cap.err
+        assert cap.out == ""
+    # a whitespace-only query is a usage error, never an embedder traceback
+    for blank in ("", "   "):
+        with pytest.raises(SystemExit) as e:
+            cq.main([blank])
+        assert e.value.code == 2
+    # the positional is optional when --expand is given, required otherwise
+    with pytest.raises(SystemExit):
+        cq.main([])
 
 
 def test_embed_cache_gc_evicts_dead_keeps_live(tmp_path, monkeypatch):

@@ -109,14 +109,10 @@ def _base(leg: str, name: str, sector: str, content: str) -> str:
 def _companies() -> list[tuple[str, str, str]]:
     """(name, sector, frontmatter-stripped note body) for every embedded
     company, mirroring populate_local's entity_type='company' selection."""
-    import duckdb
-
-    from helpers.core.duckdb_shared import memory_cap_config
+    from helpers.misc.duckdb_lock import open_read_only
 
     # Build-route P4: entities live in the canonical research store.
-    conn = duckdb.connect(
-        str(REPO / "memory/research.duckdb"), read_only=True, **memory_cap_config()
-    )
+    conn = open_read_only(REPO / "memory/research.duckdb")
     rows = conn.execute(
         "SELECT name, file_path, sector_classification FROM entities "
         "WHERE entity_type = 'company' ORDER BY name"
@@ -149,18 +145,13 @@ def _seeds(names_with_notes: list[str]) -> tuple[list[dict], list[dict]]:
 
 def _live_vectors() -> dict[str, list[float]]:
     from helpers.core.vec_codec import load_vec
-
-    import duckdb
-
-    from helpers.core.duckdb_shared import memory_cap_config
+    from helpers.misc.duckdb_lock import open_read_only
 
     # Build-route P4: company_embeddings live in the canonical research
     # store; embeddings are f32 blobs (decode via vec_codec), and the model
     # filter follows the store's dominant stamp (the bge MODEL_ID constant
     # predates the gemma migration).
-    conn = duckdb.connect(
-        str(REPO / "memory/research.duckdb"), read_only=True, **memory_cap_config()
-    )
+    conn = open_read_only(REPO / "memory/research.duckdb")
     row = conn.execute(
         "SELECT model FROM company_embeddings GROUP BY model ORDER BY COUNT(*) DESC LIMIT 1"
     ).fetchone()

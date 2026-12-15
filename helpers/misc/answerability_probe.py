@@ -475,12 +475,16 @@ def _answer_attribute_live(conn: Any, params: dict) -> list[str]:
     The eval gate has no ``attribute`` shape, so the parity path answers it
     here — the shape is defined by its certified attribute body on both
     sides, not by a second implementation in the gate.
+
+    ``con=conn``: on the quack wire (whenever the store is served) a table
+    attribute runs as its body, since its macro cannot be called there
+    (``sql_attributes.wire_statement``). Scalar attributes are unaffected.
     """
     from helpers.core import sql_attributes
 
     attr, args = _attribute_call(params)
     sql_attributes.install(conn)
-    sql, bound = sql_attributes.query(attr, args)
+    sql, bound = sql_attributes.query(attr, args, con=conn)
     return _attribute_rows(attr, conn.execute(sql, bound).fetchall())
 
 

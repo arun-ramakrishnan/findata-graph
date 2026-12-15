@@ -161,6 +161,11 @@ def parse_legs(spec: str) -> list[str]:
     'all' expands to every leg incl. the stateless code/literal tools.
     Unknown names raise ValueError (usage error, exit 2)."""
     names = [n.strip().lower() for n in spec.split(",") if n.strip()]
+    if not names:
+        raise ValueError(
+            "--legs selects no leg (empty or separators only); "
+            f"give names or omit it for the default seven: {', '.join(DEFAULT_LEGS)}"
+        )
     if names == ["all"]:
         return list(ALL_LEGS)
     legs: list[str] = []
@@ -415,6 +420,8 @@ def interpreter_problem() -> str | None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from helpers.maintenance.rebuild_common import positive_int
+
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("query", nargs="?", default="", help="free-text query")
     p.add_argument(
@@ -423,7 +430,7 @@ def main(argv: list[str] | None = None) -> int:
         help=f"comma list: {', '.join(DEFAULT_LEGS)}, company, maint, code, literal, all "
         "(default: the seven corpus legs)",
     )
-    p.add_argument("--limit", type=int, default=4, help="hits per leg (default 4)")
+    p.add_argument("--limit", type=positive_int, default=4, help="hits per leg (default 4; >= 1)")
     p.add_argument(
         "--bm25",
         action="store_true",
@@ -462,6 +469,12 @@ def main(argv: list[str] | None = None) -> int:
         legs = parse_legs(args.legs)
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    if not args.query.strip():
+        # a blank query would fan out to every leg and load the embed models
+        # to return junk; the single-leg CLIs take it as "no hits", the
+        # federated front door calls it what it is
+        print("ERROR: empty query", file=sys.stderr)
         return 2
 
     mode = "bm25" if args.bm25 else "hybrid"

@@ -245,6 +245,26 @@ class TestCli:
         assert mq.main(["alpha", "--legs", "nope"]) == 2
         assert "unknown leg" in capsys.readouterr().err
 
+    def test_blank_query_and_empty_legs_are_usage_errors(self, capsys):
+        for argv in (
+            ["", "--legs", "docs"],
+            ["   "],
+            ["alpha", "--legs", ""],
+            ["alpha", "--legs", ","],
+        ):
+            assert mq.main(argv) == 2, argv
+            assert "ERROR" in capsys.readouterr().err
+        with pytest.raises(ValueError):
+            mq.parse_legs("")
+
+    @pytest.mark.parametrize("argv", [["alpha", "--limit", "0"], ["alpha", "--limit", "-1"]])
+    def test_non_positive_limit_is_usage_error(self, argv, capsys):
+        # the CLI used to floor --limit to 1 and return a hit
+        with pytest.raises(SystemExit) as e:
+            mq.main(argv)
+        assert e.value.code == 2
+        assert "must be >= 1" in capsys.readouterr().err
+
     def test_grouped_render(self, fake_lanes, capsys):
         rc = mq.main(["alpha", "--legs", "docs,notes", "--serial"])
         assert rc == 0

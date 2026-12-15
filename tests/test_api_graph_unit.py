@@ -1972,6 +1972,105 @@ class TestGraphConnectionPool:
 # ----- S4: one research connection per request (sql_read_path_followups_2026_12_12) ----- #
 
 
+def _s4_seed(db_path) -> None:
+    """Unit-store seed for the lease tests: entities, tags, dyads and two
+    sector hyperedges — same rows the conftest unit fixture carries."""
+    import sqlite3
+
+    from tests.conftest import _UNIT_EDGES, _UNIT_ENTITIES, _UNIT_SCHEMA, _UNIT_TAGS
+
+    conn = sqlite3.connect(str(db_path))
+    conn.executescript(_UNIT_SCHEMA)
+    conn.executemany(
+        "INSERT INTO entities "
+        "(name, entity_type, file_path, sector_classification, ticker) "
+        "VALUES (?,?,?,?,?)",
+        _UNIT_ENTITIES,
+    )
+    conn.executemany("INSERT INTO entity_tags (entity_name, tag) VALUES (?,?)", _UNIT_TAGS)
+    conn.executemany(
+        "INSERT INTO graph_edges (source, target, edge_type, source_ref) VALUES (?,?,?,?)",
+        _UNIT_EDGES,
+    )
+    conn.executemany(
+        "INSERT INTO hyper_edges (id, edge_type, label, source_ref) VALUES (?,?,?,?)",
+        [(1, "sector", "Banking", "seed"), (2, "sector", "Technology", "seed")],
+    )
+    conn.executemany(
+        "INSERT INTO hyper_incidences (edge_id, entity_name) VALUES (?,?)",
+        [(1, "HDFC Bank"), (1, "ICICI Bank"), (2, "Infosys"), (2, "No Ticker Co")],
+    )
+    conn.commit()
+    conn.close()
+
+
+def _s4_counting_funnel(db_path, stats: dict):
+    """A ``connect_funnel`` stand-in counting opens per class: lease opens
+    are the calls whose immediate caller frame is ``app.get_db_connection``;
+    everything else (the graph-cache staleness probe via
+    ``research_store_connect``) counts as ``other``, with its OWN close
+    counter — leak assertions compare closes to opens PER CLASS, never
+    netted across the two."""
+    import sys
+
+    class _CloseCounting:
+        def __init__(self, inner, key):
+            self._inner = inner
+            self._key = key
+
+        def close(self):
+            stats[f"closed_{self._key}"] += 1
+            self._inner.close()
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+    def _counting_funnel(*args, **kwargs):
+        frame = sys._getframe(1)
+        key = "other"
+        if frame.f_code.co_name == "get_db_connection" and frame.f_code.co_filename.endswith(
+            "app.py"
+        ):
+            stats["lease"] += 1
+            key = "lease"
+        else:
+            stats["other"] += 1
+        c = sqlite3.connect(str(db_path))
+        c.row_factory = sqlite3.Row
+        return _CloseCounting(c, key)
+
+    return _counting_funnel
+
+
+def _s4_hermetic_layer(monkeypatch, db_path) -> None:
+    """Hermetic graph layer — same shape as the conftest unit fixture
+    (query.connect wrapped onto the temp db; rebuild patched; the generation
+    lookup redirected so nothing opens production stores)."""
+    import helpers.graph.query as _q
+
+    from tests.conftest import _generation_redirect
+
+    _real_q_connect = _q.connect
+    _real_q_rebuild = _q.rebuild
+    _real_q_fresh_rebuild = _q.fresh_rebuild
+    generation_bindings, real_generation, fixture_generation = _generation_redirect(_q)
+
+    def _mock_q_connect(*args, **kwargs):
+        kwargs.pop("db_path", None)
+        return _real_q_connect(db_path, *args, **kwargs)
+
+    def _mock_rebuild(_db_path=db_path, *, fresh=False):
+        _q.clear_graph_cache()
+        c = _real_q_connect(db_path, rebuild=True, fresh=fresh)
+        c.close()
+
+    monkeypatch.setattr(_q, "connect", _mock_q_connect)
+    monkeypatch.setattr(_q, "rebuild", _mock_rebuild)
+    monkeypatch.setattr(_q, "fresh_rebuild", _mock_rebuild)
+    for mod, _binding in generation_bindings:
+        monkeypatch.setattr(mod, "_current_generation_for_cache", fixture_generation)
+
+
 class TestS4ResearchConnLease:
     """S4 (sql_read_path_followups_2026_12_12): the app's research-store
     connection is leased once per request onto flask.g and closed by the
@@ -1997,42 +2096,11 @@ class TestS4ResearchConnLease:
 
     @pytest.fixture()
     def s4_client(self, tmp_path, monkeypatch):  # noqa: C901  # fixture setup branches (per-endpoint seeding legs)
-        import sys
 
         import helpers.core.db_engine as dbe
-        import helpers.graph.query as _q
-        from tests.conftest import (
-            _UNIT_EDGES,
-            _UNIT_ENTITIES,
-            _UNIT_SCHEMA,
-            _UNIT_TAGS,
-            _generation_redirect,
-        )
 
         db_path = tmp_path / "s4_lease.db"
-        conn = sqlite3.connect(str(db_path))
-        conn.executescript(_UNIT_SCHEMA)
-        conn.executemany(
-            "INSERT INTO entities "
-            "(name, entity_type, file_path, sector_classification, ticker) "
-            "VALUES (?,?,?,?,?)",
-            _UNIT_ENTITIES,
-        )
-        conn.executemany("INSERT INTO entity_tags (entity_name, tag) VALUES (?,?)", _UNIT_TAGS)
-        conn.executemany(
-            "INSERT INTO graph_edges (source, target, edge_type, source_ref) VALUES (?,?,?,?)",
-            _UNIT_EDGES,
-        )
-        conn.executemany(
-            "INSERT INTO hyper_edges (id, edge_type, label, source_ref) VALUES (?,?,?,?)",
-            [(1, "sector", "Banking", "seed"), (2, "sector", "Technology", "seed")],
-        )
-        conn.executemany(
-            "INSERT INTO hyper_incidences (edge_id, entity_name) VALUES (?,?)",
-            [(1, "HDFC Bank"), (1, "ICICI Bank"), (2, "Infosys"), (2, "No Ticker Co")],
-        )
-        conn.commit()
-        conn.close()
+        _s4_seed(db_path)
 
         # Counting funnel: lease opens are the calls whose immediate caller
         # frame is app.get_db_connection; everything else (the graph-cache
@@ -2053,44 +2121,12 @@ class TestS4ResearchConnLease:
             def __getattr__(self, name):
                 return getattr(self._inner, name)
 
-        def _counting_funnel(*args, **kwargs):
-            frame = sys._getframe(1)
-            key = "other"
-            if frame.f_code.co_name == "get_db_connection" and frame.f_code.co_filename.endswith(
-                "app.py"
-            ):
-                stats["lease"] += 1
-                key = "lease"
-            else:
-                stats["other"] += 1
-            c = sqlite3.connect(str(db_path))
-            c.row_factory = sqlite3.Row
-            return _CloseCounting(c, key)
-
-        monkeypatch.setattr(dbe, "connect_funnel", _counting_funnel)
+        monkeypatch.setattr(dbe, "connect_funnel", _s4_counting_funnel(db_path, stats))
 
         # Hermetic graph layer — same shape as the conftest unit fixture
         # (query.connect wrapped onto the temp db; rebuild patched; the
         # generation lookup redirected so nothing opens production stores).
-        _real_q_connect = _q.connect
-        _real_q_rebuild = _q.rebuild
-        _real_q_fresh_rebuild = _q.fresh_rebuild
-        generation_bindings, real_generation, fixture_generation = _generation_redirect(_q)
-
-        def _mock_q_connect(*args, **kwargs):
-            kwargs.pop("db_path", None)
-            return _real_q_connect(db_path, *args, **kwargs)
-
-        def _mock_rebuild(_db_path=db_path, *, fresh=False):
-            _q.clear_graph_cache()
-            c = _real_q_connect(db_path, rebuild=True, fresh=fresh)
-            c.close()
-
-        monkeypatch.setattr(_q, "connect", _mock_q_connect)
-        monkeypatch.setattr(_q, "rebuild", _mock_rebuild)
-        monkeypatch.setattr(_q, "fresh_rebuild", _mock_rebuild)
-        for mod, _binding in generation_bindings:
-            monkeypatch.setattr(mod, "_current_generation_for_cache", fixture_generation)
+        _s4_hermetic_layer(monkeypatch, db_path)
         try:
             A._reset_graph_connection()
         except Exception:  # noqa: S110  # defensive

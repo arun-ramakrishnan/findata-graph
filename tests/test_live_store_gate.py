@@ -5,7 +5,8 @@ engine/override/sibling combination, and no test or bench script names the
 retired ``memory/research.db`` as its live path outside the allowlist below
 (each entry is hermetic or an explicitly open port). Before this pin the
 cutover retired the file and eleven live legs skipped or exited 0 on it,
-silently (see ``tests/_live_store.py``).
+silently (see ``tests/_live_store.py``). A third pin keeps live legs off a
+file-mode open of the resolved store, which a serving quack server locks.
 """
 
 from __future__ import annotations
@@ -37,6 +38,12 @@ _ALLOWED: dict[str, str] = {
 
 #: The two code spellings of the live path.
 _RETIRED = re.compile(r'Path\("memory/research\.db"\)|"memory" / "research\.db"')
+
+#: A file-mode open of the resolved live store. While a quack server serves
+#: the store that errors with "Could not set lock" (test_sql_attributes.py's
+#: live fixture did, until 2026-12-16); the reader door is
+#: ``helpers.misc.duckdb_lock.open_read_only``, which wire-routes.
+_DIRECT_OPEN = re.compile(r"duckdb\.connect\(\s*str\(\s*(?:require_live_store|live_store_path)\(")
 
 
 def _box(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, sqlite: bool, duck: bool) -> Path:
@@ -117,6 +124,27 @@ def test_no_leg_names_the_retired_store_outside_the_allowlist():
         "live path spelled as the retired memory/research.db — gate through "
         "tests/_live_store.live_store_path() instead (or allowlist with a reason): "
         + ", ".join(offenders)
+    )
+
+
+def test_no_leg_opens_the_live_store_as_a_file():
+    """The live store is opened through a door that attaches over the wire
+    when a quack server serves it — never ``duckdb.connect`` on the resolved
+    path, which errors for as long as the server holds the file lock."""
+    offenders: list[str] = []
+    for path in sorted(TESTS.glob("*.py")):
+        if path.name == Path(__file__).name:
+            continue  # this file carries the pattern
+        hits = [
+            n
+            for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+            if _DIRECT_OPEN.search(line)
+        ]
+        if hits:
+            offenders.append(f"{path.name}:{hits[0]}")
+    assert not offenders, (
+        "live store opened as a file — use helpers.misc.duckdb_lock.open_read_only "
+        "(wire-routes when served): " + ", ".join(offenders)
     )
 
 

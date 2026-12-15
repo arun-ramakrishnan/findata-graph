@@ -39,9 +39,7 @@ def _select_store(explicit: str | None) -> tuple[Path, str]:
 def main(argv: list[str] | None = None) -> int:
     import argparse
 
-    import duckdb  # local: only needed on the check path
-
-    from helpers.core.duckdb_shared import memory_cap_config
+    from helpers.misc.duckdb_lock import open_read_only  # local: check path only
 
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
@@ -58,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"swap-fk-gate: status=error ({e})")
         return 0
 
-    con = duckdb.connect(str(store), read_only=True, **memory_cap_config())
+    con = open_read_only(store)  # wire-routes when the store is served
     try:
         findings, checked = scan_orphans(con)
     finally:

@@ -212,3 +212,102 @@ def test_out_of_scope_mints_do_not_flag(tmp_path: Path):
     rc, lines = hf.check_hyper_freshness(store)
     assert rc == 0  # country is not in SCOPE_FAMILIES
     assert not any("STALE" in ln for ln in lines)
+
+
+def test_sql_in_lists_match_the_constants():
+    """The scope reads spell their IN-lists in the SQL text (the quack wire
+    binds scalars only); each list must stay equal to the constant it mirrors."""
+    import re
+
+    metrics = set(re.findall(r"'([a-z_]+)'", hf._METRIC_ROWS_SQL))
+    families = set(re.findall(r"'([a-z_]+)'", hf._SCOPE_MINTS_SQL))
+    assert metrics == set(hf.HYPER_METRICS)
+    assert families == set(hf.SCOPE_FAMILIES)
+
+
+def _run_stamps(store: Path) -> dict[str, str]:
+    conn = connect(store)
+    try:
+        return dict(conn.execute("SELECT key, value FROM db_meta").fetchall())
+    finally:
+        conn.close()
+
+
+def _analytics_store(store: Path) -> None:
+    """graph_analytics with the computed_at DEFAULT + db_meta — the two
+    tables ``write_analytics`` touches."""
+    conn = connect(store)
+    conn.execute(
+        "CREATE TABLE graph_analytics (entity_name VARCHAR, metric VARCHAR, value VARCHAR, "
+        "computed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (metric, entity_name))"
+    )
+    conn.execute("CREATE TABLE db_meta (key VARCHAR PRIMARY KEY, value VARCHAR)")
+    conn.close()
+
+
+def test_write_analytics_records_a_run_stamp_even_when_no_value_changes(tmp_path: Path):
+    from helpers.graph.algorithms import write_analytics
+
+    store = tmp_path / "runs.duckdb"
+    _analytics_store(store)
+    # explicit conn: the default would open the PRODUCTION research store
+    conn = connect(store)
+    values = {"Alpha": {"value": 0.5}, "Beta": {"value": 0.25}}
+    write_analytics("ho_pagerank", values, conn, replace_population=True)
+    before = _run_stamps(store)
+    assert set(before) == {"analytics_run:ho_pagerank"}
+    first = dict(conn.execute("SELECT entity_name, computed_at FROM graph_analytics").fetchall())
+    # the recompute that reproduces every value: rows untouched, run advanced
+    write_analytics("ho_pagerank", values, conn, replace_population=True)
+    assert (
+        dict(conn.execute("SELECT entity_name, computed_at FROM graph_analytics").fetchall())
+        == first
+    )
+    conn.close()
+    after = _run_stamps(store)
+    assert after["analytics_run:ho_pagerank"] > before["analytics_run:ho_pagerank"]
+
+
+def test_write_analytics_without_db_meta_still_writes(tmp_path: Path):
+    from helpers.graph.algorithms import write_analytics
+
+    store = tmp_path / "nodm.duckdb"
+    _analytics_store(store)
+    conn = connect(store)
+    conn.execute("DROP TABLE db_meta")  # prune the bookkeeping table
+    n = write_analytics("ho_pagerank", {"Alpha": {"value": 0.5}}, conn)
+    assert n == 1
+    assert conn.execute("SELECT count(*) FROM graph_analytics").fetchone()[0] == 1
+    conn.close()
+
+
+def test_run_stamp_clears_stale_when_the_recompute_changed_no_value(tmp_path: Path):
+    # the 2026-12-16 live shape: every metric older than the newest
+    # hyperedge, recompute reproduced all values -> computed_at never moved
+    store = tmp_path / "rerun.duckdb"
+    _store(store, created=REDERIVED, computed_at="2026-12-03 18:20:32")
+    assert hf.check_hyper_freshness(store)[0] == 1
+    conn = connect(store)
+    conn.execute("CREATE TABLE db_meta (key VARCHAR PRIMARY KEY, value VARCHAR)")
+    for metric in hf.HYPER_METRICS:
+        conn.execute(
+            "INSERT INTO db_meta VALUES (?, ?)", (f"analytics_run:{metric}", "2026-12-06 09:00:00")
+        )
+    conn.close()
+    rc, lines = hf.check_hyper_freshness(store)
+    assert rc == 0, lines
+    assert "every metric ran after it" in "\n".join(lines)
+
+
+def test_a_run_stamp_older_than_the_rows_never_moves_last_run_backwards(tmp_path: Path):
+    store = tmp_path / "older.duckdb"
+    # rows ran AFTER the mints (green); an older run stamp must not re-flag
+    _store(store, created=REDERIVED, computed_at="2026-12-04 22:03:24")
+    conn = connect(store)
+    conn.execute("CREATE TABLE db_meta (key VARCHAR PRIMARY KEY, value VARCHAR)")
+    for metric in hf.HYPER_METRICS:
+        conn.execute(
+            "INSERT INTO db_meta VALUES (?, ?)", (f"analytics_run:{metric}", "2026-12-01 00:00:00")
+        )
+    conn.close()
+    assert hf.check_hyper_freshness(store)[0] == 0
