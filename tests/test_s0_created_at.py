@@ -49,6 +49,25 @@ def test_restore_puts_the_old_stamp_on_the_surviving_label(tmp_path):
     con.close()
 
 
+def test_restore_takes_the_literal_values_path_on_the_wire(tmp_path, monkeypatch):
+    """A wire conn cannot plan UPDATE ... FROM a registered relation, so the
+    restore renders literal VALUES instead; same rows, same stamps."""
+    from helpers.core import duckdb_shared as ds
+
+    monkeypatch.setattr(ds, "on_wire", lambda _conn: True)
+    con = _store(tmp_path)
+    stamps = dh._capture_created_stamps(con, ["subsidiary"])
+    con.execute("DELETE FROM hyper_edges WHERE id IN (1, 2)")
+    con.execute(
+        "INSERT INTO hyper_edges (id, edge_type, label, weight, source_ref) "
+        "VALUES (3, 'subsidiary', 'Old Parent', 1.0, 'derive:hyperedges:subsidiary_of')"
+    )
+    assert dh._restore_created_stamps(con, stamps) == 1
+    row = con.execute("SELECT created_at FROM hyper_edges WHERE label = 'Old Parent'").fetchone()
+    assert str(row[0]) == OLD
+    con.close()
+
+
 def test_capture_reads_only_the_derived_rows_of_the_given_families(tmp_path):
     con = _store(tmp_path)
     con.execute(

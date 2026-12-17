@@ -63,8 +63,6 @@ import duckdb
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
-from helpers.core.duckdb_shared import memory_cap_config  # noqa: E402
-
 DB_PATH = REPO / "memory" / "data" / "agent_traces.duckdb"
 HARNESSES = ("prime", "opencode", "zcode", "dsh")
 
@@ -630,7 +628,10 @@ def _sweep_mode(args: argparse.Namespace) -> int:
     """Resolve every agent-trace: token found under the given PATH(s)."""
     roots = args.sweep if args.sweep else [REPO / "doc"]
     try:
-        con = duckdb.connect(str(args.db), **memory_cap_config())
+        from helpers.misc.duckdb_lock import open_read_only
+
+        # Read-only use: wire-routes if the trace store is ever served.
+        con = open_read_only(args.db)
     except Exception as exc:  # noqa: BLE001
         print(f"error: could not open trace store: {exc}", file=sys.stderr)
         return 1
@@ -722,7 +723,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     try:
-        con = duckdb.connect(args.db, **memory_cap_config())
+        from helpers.misc.duckdb_lock import open_read_only
+
+        # Read-only use: wire-routes if the trace store is ever served.
+        con = open_read_only(args.db)
     except Exception as exc:  # noqa: BLE001
         print(f"error: could not open trace store: {exc}", file=sys.stderr)
         return 1

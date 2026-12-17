@@ -63,15 +63,11 @@ def _load_history(
         print(f"gate-timing-watch: SKIP - no index at {db}")
         return None
     try:
-        import duckdb
+        from helpers.misc.duckdb_lock import open_read_only
 
-        from helpers.misc.duckdb_lock import connect_with_lock_retry
-
-        from helpers.core.duckdb_shared import memory_cap_config
-
-        con = connect_with_lock_retry(
-            lambda: duckdb.connect(str(db), read_only=True, **memory_cap_config())
-        )
+        # Wire-routes when the index store is served; file-mode keeps the
+        # lock ladder (duckdb_lock.open_read_only).
+        con = open_read_only(db)
     except Exception as exc:
         print(f"gate-timing-watch: SKIP - index unreadable ({type(exc).__name__}: {exc})")
         return None

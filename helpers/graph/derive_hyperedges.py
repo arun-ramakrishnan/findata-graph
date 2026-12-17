@@ -635,6 +635,40 @@ def _restore_created_stamps(conn, stamps: dict[tuple[str, str], object]) -> int:
     if not stamps:
         return 0
     pairs = [(ht, label, created) for (ht, label), created in stamps.items()]
+    from helpers.core.duckdb_shared import on_wire, sql_lit
+
+    if on_wire(conn):
+        # The quack wire cannot plan an UPDATE whose source is a
+        # client-registered relation ("PlanUpdate not implemented yet",
+        # matrix-probed 2026-12-17), but it plans a literal VALUES source.
+        # Same statement semantics, one chunked statement per batch; the
+        # wire reports rowcount = -1 for every write, so the restored count
+        # is taken from a matching SELECT before each update.
+        restored = 0
+        for i in range(0, len(pairs), _SQL_CHUNK):
+            part = pairs[i : i + _SQL_CHUNK]
+            values = ", ".join(
+                f"({sql_lit(ht)}, {sql_lit(label)}, {sql_lit(created)})"
+                for ht, label, created in part
+            )
+            matched = conn.execute(
+                "SELECT count(*) FROM hyper_edges "  # noqa: S608  # sql_lit-rendered literals
+                "JOIN (VALUES " + values + ") AS s(edge_type, label, created_at) "
+                "ON hyper_edges.edge_type = s.edge_type "
+                "AND hyper_edges.label = s.label "
+                "AND hyper_edges.created_at <> CAST(s.created_at AS TIMESTAMP)"
+            ).fetchone()[0]
+            if not matched:
+                continue
+            conn.execute(
+                "UPDATE hyper_edges SET created_at = CAST(s.created_at AS TIMESTAMP) "  # noqa: S608  # sql_lit-rendered literals: the wire carries no bound parameters
+                "FROM (VALUES " + values + ") AS s(edge_type, label, created_at) "
+                "WHERE hyper_edges.edge_type = s.edge_type "
+                "AND hyper_edges.label = s.label "
+                "AND hyper_edges.created_at <> CAST(s.created_at AS TIMESTAMP)"
+            )
+            restored += int(matched)
+        return restored
     rel = pa.table(
         {
             "edge_type": pa.array([p[0] for p in pairs], type=pa.string()),

@@ -16,8 +16,6 @@ REPO = Path(__file__).resolve().parents[2]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-from helpers.core.duckdb_shared import memory_cap_config  # noqa: E402
-
 DB_PATH = REPO / "memory" / "data" / "agent_traces.duckdb"
 AGENT_TRACES = REPO / "helpers" / "analytics" / "agent_traces.py"
 
@@ -57,11 +55,14 @@ def load_all():
 
 
 def run_census(db=DB_PATH):
-    con = duckdb.connect(str(db), **memory_cap_config())
+    from helpers.misc.duckdb_lock import open_read_only
+
+    # Read-only census: wire-routes if the trace store is ever served.
+    con = open_read_only(db)
     before = snapshot(con)
     con.close()
     load_all()
-    con = duckdb.connect(str(db), **memory_cap_config())
+    con = open_read_only(db)
     after = snapshot(con)
     con.close()
     rows = []

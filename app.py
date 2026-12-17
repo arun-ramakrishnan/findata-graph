@@ -1258,16 +1258,16 @@ def _search_notes_duckdb(
     Python <mark> snippet) lives in helpers/misc/note_query.py, where the
     sidecar build tests can exercise it without the Flask app.
     """
-    import duckdb
-
-    from helpers.core.duckdb_shared import memory_cap_config
+    from helpers.misc.duckdb_lock import open_read_only
     from helpers.misc.note_query import search_notes_duckdb
 
     sidecar = _NOTE_SEARCH_SIDECAR_PATH
     if not sidecar.exists():
         return None
     try:
-        conn = duckdb.connect(str(sidecar), read_only=True, **memory_cap_config())
+        # Wire-routes if the sidecar ever joins the quack line-up; today it
+        # is file-mode (duckdb_lock.open_read_only keeps that behaviour).
+        conn = open_read_only(sidecar)
         conn.execute("INSTALL fts")  # noqa: S608  # constant
         conn.execute("LOAD fts")  # noqa: S608  # constant
     except Exception:  # noqa: BLE001  # absent/corrupt/locked -> legacy rollback

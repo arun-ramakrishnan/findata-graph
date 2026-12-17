@@ -549,7 +549,10 @@ def load_masters() -> dict[str, list[dict]]:
     """Equity masters from the exchange store. Only segmented rows count: the
     D16 bhavcopy residue (``segment IS NULL``, no ISIN, names cut at 30
     characters) is not a master and never vouches for a ticker."""
-    con = duckdb.connect(str(SOURCES_DB), read_only=True, **memory_cap_config())
+    from helpers.misc.duckdb_lock import open_read_only
+
+    # Wire-routes if sources.duckdb is ever served; identical read today.
+    con = open_read_only(SOURCES_DB)
     try:
         rows = con.execute(
             "select exchange, symbol, name, isin, segment, asset_type, fetched_at::varchar"
@@ -1259,11 +1262,9 @@ def main() -> int:  # noqa: C901  # CLI arg dispatcher (one branch per mode/flag
     con = connect()
     log: dict[str, object] = {"date": today, "apply": args.apply}
     if "S8" in slices:
-        scon = (
-            xs._connect()
-            if args.apply
-            else duckdb.connect(str(SOURCES_DB), read_only=True, **memory_cap_config())
-        )
+        from helpers.misc.duckdb_lock import open_read_only
+
+        scon = xs._connect() if args.apply else open_read_only(SOURCES_DB)
         try:
             p8 = plan_s8(scon)
             log["S8_plan"] = p8

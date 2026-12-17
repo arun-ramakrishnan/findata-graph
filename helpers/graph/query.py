@@ -1215,9 +1215,10 @@ def _sidecar_info(sidecar: Path) -> dict:
     note-search sidecar; ``{}`` when the read fails (best-effort, optional
     read)."""
     try:
-        from helpers.core.duckdb_shared import memory_cap_config
+        from helpers.misc.duckdb_lock import open_read_only
 
-        scon = duckdb.connect(str(sidecar), read_only=True, **memory_cap_config())
+        # Wire-routes if the sidecar is ever served; identical read today.
+        scon = open_read_only(sidecar)
         try:
             rows = scon.execute(
                 "SELECT key, value FROM note_search_info WHERE key IN ('embed_dims', 'embed_model')"
