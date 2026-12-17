@@ -220,6 +220,17 @@ def test_write_worklist(tmp_path):
     assert data["unmapped_industries"] == {"Services": ["Mystery Co"]}
 
 
+def test_default_worklist_path_follows_the_module_constant(tmp_path, monkeypatch):
+    """No explicit path -> ``WORKLIST`` as it is NOW, not as it was at
+    import: the hermetic maint chain repoints the constant and must not
+    touch the tracked vault file (qa rewrote it on every run)."""
+    redirected = tmp_path / "sandbox" / "index_worklist.json"
+    monkeypatch.setattr(di, "WORKLIST", redirected)
+    n = di.write_worklist([{"index": "Nifty 50", "symbol": "NOPE", "reason": "no_entity"}], {})
+    assert n == 1
+    assert redirected.is_file()
+
+
 # --------------------------------------------------------------------------- #
 # S3: listed_on_index valid_from backfill
 # --------------------------------------------------------------------------- #

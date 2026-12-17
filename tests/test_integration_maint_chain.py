@@ -786,11 +786,21 @@ class TestCorpusFastpath:
 
 
 class TestMaintChain:
+    @staticmethod
+    def _hermetic_serving(monkeypatch, graph_served: bool) -> None:
+        """Pin BOTH served probes for the hermetic chain. ``_graph_store_served``
+        is the one the file-lane skip reads; ``_research_store_served`` gates
+        ``rederive-hyper`` (_served_wire_unsafe_skip) — unpinned, it asked the
+        LIVE quack discovery, so the chain test depended on whether the real
+        server was up (qa run 5260: the step vanished whenever it was)."""
+        monkeypatch.setattr(maint, "_graph_store_served", lambda: graph_served)
+        monkeypatch.setattr(maint, "_research_store_served", lambda: False)
+
     def test_tier1_executes_all_steps_green(self, project, monkeypatch):
         # The served-skip must not fire in the hermetic chain: the
         # dispatcher shims query.py, and the live quack server (if any) is
         # not this project's store.
-        monkeypatch.setattr(maint, "_graph_store_served", lambda: False)
+        self._hermetic_serving(monkeypatch, graph_served=False)
         record = _make_dispatcher(project, monkeypatch, [])
         assert maint.main([]) == 0
         assert _scripts(record) == [cmd[1] for _, cmd in maint.TIER1_STEPS]
@@ -800,7 +810,7 @@ class TestMaintChain:
         stamp-centrality — both end in _rebuild_via_swap) refuse by design
         (split-brain guard); maint must skip them with a warning instead
         of aborting the chain (2026-10-22)."""
-        monkeypatch.setattr(maint, "_graph_store_served", lambda: True)
+        self._hermetic_serving(monkeypatch, graph_served=True)
         record = _make_dispatcher(project, monkeypatch, [])
         assert maint.main([]) == 0
         executed = _scripts(record)

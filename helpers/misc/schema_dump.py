@@ -22,10 +22,19 @@ Rules that make drift meaningful (a diff is schema intent, not churn):
   make the file non-replayable and churn on every rebuild;
 - internal sqlite_% objects excluded;
 - header comment carries the repo-relative source path and a sha256 of
-  the DDL body, so `--check` is a byte compare.
+  the DDL body, so `--check` is a byte compare — EXCEPT on a quack-served
+  store: the wire catalog is lossy (FOREIGN KEY clauses dropped, view
+  bodies replaced by their quack wrapper), so there `--check` compares the
+  wire-visible projection and `make schema-dump` leaves the tracked file
+  alone (stop the server first for a faithful dump).
 
 Run via `make schema-dump` (write) / `make schema-check` (drift report).
 Advisory on its own; the BLOCKING gate is tests/test_schema_drift.py.
+
+Mutations: (M4) drop the served skip in `dump_all` → the served-store
+tests fail (a lossy dump overwrites the faithful tracked file).
+(M5) compare raw bodies on a served store → the wire-projection tests
+fail (a faithful tracked file reads as stale whenever the server is up).
 """
 
 from __future__ import annotations
@@ -52,6 +61,11 @@ DUCKDB_MAGIC = b"DUCK"
 # A pytest-xdist shared copy is scratch, not an index (same bytes as
 # graph.duckdb, different inode). Anything matching is never a source.
 SKIP_NAME_PARTS = (".xdist-",)
+
+_SERVED_HINT = (
+    "served stores: `make quack-stop` first — a faithful dump (and the full"
+    " byte compare) needs file mode; `make quack-start` after."
+)
 
 
 def classify(path: Path) -> str | None:
@@ -159,8 +173,15 @@ def duckdb_ddl(path: Path) -> str:
 
     Opens through the Slice B funnel — a resident quack server holding
     the store excludes every file-mode open (schema-check leg, run 1757).
-    Wire and file connections expose the same catalog, so the rendered
-    DDL is identical either way.
+
+    FAITHFUL only in file mode. Over the wire the catalog is lossy:
+    `duckdb_tables().sql` comes back without its FOREIGN KEY clauses and
+    every view is its quack wrapper
+    (``CREATE VIEW v AS SELECT * FROM quack_query_by_name(...)``), so a
+    wire dump reads like schema intent and is never replayable —
+    db_sync (c2f530869) committed such a dump of research.duckdb (six FK
+    constraints gone, three views as wrappers). `dump_all` therefore skips
+    a served store and `check` compares `wire_projection` there.
 
     Waits out a bounded long holder: the md-lint leg writes its
     ``md_lint_cache`` sidecar with an exclusive DuckDB lock for the whole
@@ -188,6 +209,34 @@ def duckdb_ddl(path: Path) -> str:
         con.close()
 
 
+def is_served(path: Path) -> bool:
+    """True when a live quack server holds `path` — then `duckdb_ddl`
+    reads the wire, which is a lossy view of the catalog."""
+    from helpers.core.duckdb_shared import is_served as _served
+
+    return _served(path)
+
+
+# What the wire hides: the FOREIGN KEY clause of a CREATE TABLE, and the
+# body of a view (it comes back as its quack wrapper).
+_FK_CLAUSE = re.compile(r",\s*FOREIGN KEY\s*\([^)]*\)\s*REFERENCES\s+\"?[\w.]+\"?\s*\([^)]*\)")
+_VIEW_BODY = re.compile(r"CREATE(?: OR REPLACE)? VIEW\s+([\w.\"]+)\s+AS\b.*?;(?=\n|$)", re.S)
+
+
+def wire_projection(body: str) -> str:
+    """What the wire shows of a DDL body: FOREIGN KEY clauses removed,
+    every view body masked to its name. Applied to BOTH sides of a
+    served-store compare, so a faithful tracked file and the lossy wire
+    render agree on everything the wire can actually show."""
+    masked = _VIEW_BODY.sub(lambda m: f"CREATE VIEW {m.group(1)} AS <body>;", body)
+    return _FK_CLAUSE.sub("", masked)
+
+
+def _body_of(rendered: str) -> str:
+    """The DDL body under `render`'s four-line header."""
+    return "\n".join(rendered.split("\n")[4:]).rstrip("\n")
+
+
 def render(rel_source: str, engine: str, body: str) -> str:
     digest = hashlib.sha256(body.encode()).hexdigest()[:12]
     header = (
@@ -199,22 +248,38 @@ def render(rel_source: str, engine: str, body: str) -> str:
     return header + body + "\n"
 
 
-def dump_all(out_dir: Path = SCHEMA_DIR) -> list[Path]:
-    """Write every DB's DDL; returns the files written."""
+def dump_all(out_dir: Path = SCHEMA_DIR) -> tuple[list[Path], list[Path]]:
+    """Write every DB's DDL; returns (files written, sources skipped).
+
+    A quack-served duckdb store is skipped, not dumped: the wire render is
+    lossy (`duckdb_ddl`), and writing it would replace a faithful tracked
+    file with one that has no FOREIGN KEY constraints and wrapper views.
+    Its tracked file is left as-is; `make quack-stop` then `make
+    schema-dump` gives the faithful dump."""
     written: list[Path] = []
+    skipped: list[Path] = []
     for path, engine in source_dbs():
+        if engine == "duckdb" and is_served(path):
+            print(
+                f"  SKIPPED {path.relative_to(REPO_ROOT)} — quack-served; the wire catalog is lossy"
+            )
+            skipped.append(path)
+            continue
         body = sqlite_ddl(path) if engine == "sqlite" else duckdb_ddl(path)
         target = out_dir / engine / f"{path.stem}.sql"
         target.parent.mkdir(parents=True, exist_ok=True)
         rel = path.relative_to(REPO_ROOT)
         target.write_text(render(str(rel), engine, body), encoding="utf-8")
         written.append(target)
-    return written
+    return written, skipped
 
 
 def check(out_dir: Path = SCHEMA_DIR) -> list[str]:
     """Drift: (a) tracked file vs fresh render, (b) source DB with no
-    tracked file. Returns human-readable drift lines; empty = fresh."""
+    tracked file. Returns human-readable drift lines; empty = fresh.
+
+    A quack-served duckdb store is compared on `wire_projection` of both
+    sides (the wire render is lossy); everything else is a byte compare."""
 
     def disp(p: Path) -> str:
         # relative to the repo when inside it, absolute otherwise —
@@ -234,6 +299,12 @@ def check(out_dir: Path = SCHEMA_DIR) -> list[str]:
         expected = render(str(rel), engine, body)
         if not target.exists():
             drift.append(f"missing: {disp(target)} (source {rel})")
+        elif engine == "duckdb" and is_served(path):
+            tracked = _body_of(target.read_text(encoding="utf-8"))
+            if wire_projection(tracked) != wire_projection(body):
+                drift.append(
+                    f"stale: {disp(target)} (source {rel} changed; wire-visible projection)"
+                )
         elif target.read_text(encoding="utf-8") != expected:
             drift.append(f"stale: {disp(target)} (source {rel} changed)")
     for tracked in sorted(out_dir.rglob("*.sql")):
@@ -259,6 +330,7 @@ def main(argv: list[str] | None = None) -> int:
     if not sources:
         print("no readable DBs under memory/ — nothing to dump (SKIP, not a failure)")
         return 0
+    served = [p for p, engine in sources if engine == "duckdb" and is_served(p)]
     if args.check:
         drift = check(out_dir)
         if drift:
@@ -266,16 +338,26 @@ def main(argv: list[str] | None = None) -> int:
             for line in drift:
                 print(f"  {line}")
             print("refresh with: make schema-dump")
+            if served:
+                print(_SERVED_HINT)
             return 1
         print(f"schema ok: {len(sources)} DBs match their tracked DDL")
+        if served:
+            print(
+                f"  {len(served)} of them quack-served, compared on the wire-visible"
+                " projection (FOREIGN KEY clauses and view bodies are not wire-visible)"
+            )
         return 0
-    written = dump_all(out_dir)
+    written, skipped = dump_all(out_dir)
     for f in written:
         print(f"  {f.relative_to(REPO_ROOT)}")
     drift = check(out_dir)
     print(
         f"schema-dump: wrote {len(written)} files; drift check: {'clean' if not drift else 'FAILED'}"
     )
+    if skipped:
+        print(f"  SKIPPED {len(skipped)} quack-served store(s); their tracked DDL is unchanged.")
+        print(f"  {_SERVED_HINT}")
     return 0
 
 

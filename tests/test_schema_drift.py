@@ -9,6 +9,12 @@ SKIP doctrine: `memory/` is gitignored, so a fresh clone has NO live DBs —
 there the gate must skip cleanly, not fail (qa must stay runnable off this
 machine). Drift only means anything when the source DBs exist.
 
+SERVED doctrine (TestServedStore): a quack-served duckdb store is read over
+the wire, whose catalog is lossy — FOREIGN KEY clauses dropped, view bodies
+replaced by quack wrappers. `dump_all` must leave it alone and `check` must
+compare the wire-visible projection, so a faithful tracked file stays green
+whether the server is up or down.
+
 Mutations: (M1) append a comment line to schema/sqlite/corpus.sql → the
 drift test goes red naming the file; restore re-green. (M2) an orphan
 tracked file in a scratch out-dir → reported by check(); (M3) drop the
@@ -108,3 +114,89 @@ class TestCheckOrphans:
             and line.startswith("missing:")
             for line in drift
         )
+
+
+def _no_read(path):  # pragma: no cover - reaching this is the failure
+    raise AssertionError(f"dump_all read a served store over the wire: {path}")
+
+
+class TestServedStore:
+    FAITHFUL = (
+        "CREATE TABLE things(id INTEGER, tid INTEGER, "
+        "FOREIGN KEY(tid) REFERENCES others(id));\n"
+        "CREATE VIEW relations AS SELECT t.id FROM things t WHERE t.id > 1;"
+    )
+    WIRE = (
+        "CREATE TABLE things(id INTEGER, tid INTEGER);\n"
+        "CREATE VIEW relations AS SELECT * FROM quack_query_by_name('research',"
+        " 'FROM main.relations');"
+    )
+
+    @pytest.fixture
+    def served(self, monkeypatch):
+        """One duckdb source, held by a live quack server, whose wire
+        render is WIRE; no real DB is touched."""
+        db = sd.MEMORY_DIR / "served_fixture.duckdb"
+        monkeypatch.setattr(sd, "source_dbs", lambda: [(db, "duckdb")])
+        monkeypatch.setattr(sd, "is_served", lambda path: True)
+        monkeypatch.setattr(sd, "duckdb_ddl", lambda path: self.WIRE)
+        return db
+
+    def _track(self, out_dir, source, body):
+        target = out_dir / "duckdb" / f"{source.stem}.sql"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        rel = source.relative_to(sd.REPO_ROOT)
+        target.write_text(sd.render(str(rel), "duckdb", body), encoding="utf-8")
+        return target
+
+    def test_dump_all_leaves_a_served_store_alone(self, served, tmp_path, monkeypatch):
+        """M4: drop the served skip and the lossy wire render overwrites
+        the faithful tracked file."""
+        monkeypatch.setattr(sd, "duckdb_ddl", _no_read)
+        tracked = self._track(tmp_path, served, self.FAITHFUL)
+        before = tracked.read_text(encoding="utf-8")
+        written, skipped = sd.dump_all(tmp_path)
+        assert written == [] and skipped == [served]
+        assert tracked.read_text(encoding="utf-8") == before
+
+    def test_faithful_tracked_file_passes_on_the_wire(self, served, tmp_path):
+        """M5: compare raw bodies on a served store and this fails — the
+        FK clause and the real view are simply not wire-visible."""
+        self._track(tmp_path, served, self.FAITHFUL)
+        assert sd.check(tmp_path) == []
+
+    def test_lossy_tracked_file_also_passes(self, served, tmp_path):
+        """The db_sync state: a wire dump tracks a served store cleanly
+        until it is redumped in file mode."""
+        self._track(tmp_path, served, self.WIRE)
+        assert sd.check(tmp_path) == []
+
+    def test_wire_visible_change_is_drift(self, served, tmp_path):
+        self._track(tmp_path, served, self.FAITHFUL.split("\n")[0])
+        drift = sd.check(tmp_path)
+        assert len(drift) == 1
+        assert drift[0].startswith("stale:") and "wire-visible projection" in drift[0]
+
+    def test_unserved_stays_a_byte_compare(self, served, tmp_path, monkeypatch):
+        """Same files, server down: the lossy render is now stale DDL."""
+        monkeypatch.setattr(sd, "is_served", lambda path: False)
+        self._track(tmp_path, served, self.FAITHFUL)
+        drift = sd.check(tmp_path)
+        assert len(drift) == 1
+        assert drift[0].startswith("stale:") and "wire-visible projection" not in drift[0]
+
+    def test_wire_projection(self):
+        body = (
+            "CREATE TABLE a(id INTEGER, b_id INTEGER, "
+            'FOREIGN KEY(b_id) REFERENCES "main.b"(id));\n'
+            "CREATE OR REPLACE VIEW v AS SELECT 1;\n"
+            "CREATE TABLE keep(x INTEGER);\n"
+            "CREATE VIEW v2 AS SELECT '; --' AS s;"
+        )
+        assert sd.wire_projection(body) == (
+            "CREATE TABLE a(id INTEGER, b_id INTEGER);\n"
+            "CREATE VIEW v AS <body>;\n"
+            "CREATE TABLE keep(x INTEGER);\n"
+            "CREATE VIEW v2 AS <body>;"
+        )
+        assert sd.wire_projection(self.WIRE) == sd.wire_projection(self.FAITHFUL)

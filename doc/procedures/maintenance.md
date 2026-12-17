@@ -151,6 +151,14 @@ bookkeeping.
   (regenerate, don't hand-edit; header carries the source path + digest).
   Drift report without writing: `make schema-check`. Fresh clone (no
   `memory/` DBs) skips the gate cleanly.
+- **Served stores and the DDL dump**: the quack wire catalog is lossy —
+  `FOREIGN KEY` clauses are dropped and view bodies come back as quack
+  wrappers — so `make schema-dump` SKIPS a quack-served store and
+  `make schema-check` compares only its wire-visible projection. A faithful
+  dump needs file mode: `make quack-stop` → `make schema-dump` →
+  `make quack-start` (db_sync `c2f530869` committed a lossy
+  `schema/duckdb/research.sql` that way: six FK constraints and three view
+  bodies gone; restored 2026-12-17, byte-identical to the pre-db_sync file).
 
 Run history appends to `outputs/maint_report.md` (summary table always;
 failed-step output tails on abort).

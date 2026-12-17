@@ -740,6 +740,17 @@ class TestVssRunIndex:
         wal = live.with_name(live.name + ".wal")
         if wal.exists():
             shutil.copy2(wal, tmp_path / wal.name)
+            # A served store keeps its WAL open, and the copy replays it on
+            # its first write-capable open — the close then rewrites the
+            # file. That is the COPY settling, not the parity read writing:
+            # settle before the read-only measurement, and drop a WAL the
+            # copy cannot replay rather than failing on it.
+            import duckdb
+
+            try:
+                duckdb.connect(str(db)).close()
+            except duckdb.Error:
+                (tmp_path / wal.name).unlink(missing_ok=True)
 
         dims = self._live_dims(db)
 

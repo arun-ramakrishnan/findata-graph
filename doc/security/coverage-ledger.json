@@ -58,17 +58,15 @@
   "surface": "/api/docs/search",
   "kind": "route",
   "attack_class": "injection",
-  "reviewed": "2026-08-17",
+  "reviewed": "2026-12-17",
   "method": "source+live",
   "verdict": "clean",
-  "fingerprint": "40709b6ab6ba7a11",
+  "fingerprint": "39f972fad370d493",
   "helpers": [
-   "_doc_title",
    "_docs_index_search",
-   "_iter_doc_files",
-   "_snippet"
+   "_docs_scan_fallback"
   ],
-  "helpers_fingerprint": "c15a41397dc778b0"
+  "helpers_fingerprint": "96d7e22f09c7964f"
  },
  {
   "scope": "app",
@@ -142,7 +140,7 @@
   "surface": "/api/graph/cloud",
   "kind": "route",
   "attack_class": "injection",
-  "reviewed": "2026-12-13",
+  "reviewed": "2026-12-17",
   "method": "source",
   "verdict": "clean",
   "fingerprint": "cc0e64452235e766",
@@ -152,7 +150,7 @@
    "_sqlite_edge_union_sql",
    "get_db_connection"
   ],
-  "helpers_fingerprint": "9af24a336ce4f300",
+  "helpers_fingerprint": "f8bab01a0b390884",
   "note": "re-stamp 2026-12-13 after the S3 final form + gate_fixes edit (make_response over app.response_class): delta since the 2026-12-12 re-review is response assembly only - the same orjson dumps_bytes payload with sort_keys=True and explicit application/json content type, and the request-scoped read-only lease released via _release_research_conn; no new input flow, SQL text or auth surface changed"
  },
  {
@@ -326,16 +324,19 @@
   "surface": "/api/graph/metrics/<metric>",
   "kind": "route",
   "attack_class": "injection",
-  "reviewed": "2026-12-12",
+  "reviewed": "2026-12-17",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "76aed211f59e7f56",
+  "fingerprint": "9520e6fc75192f53",
   "note": "re-review after S3-S6 of sql_read_path_followups_2026_12_12: delta is connection lifecycle (conn.close() -> _release_research_conn over a request-scoped read-only lease), a generation-keyed memo and, on /api/graph/cloud, orjson serialization of the same payload - no SQL text, parameter binding or input flow changed (staled by: HELPER CHANGED, STALE)",
   "helpers": [
+   "_graph_metric_labels",
+   "_graph_metric_payload",
+   "_graph_metric_scalar",
    "_release_research_conn",
    "get_db_connection"
   ],
-  "helpers_fingerprint": "7aceadb50c9666e5"
+  "helpers_fingerprint": "998d7f8c83e56fb1"
  },
  {
   "scope": "app",
@@ -912,36 +913,32 @@
   "surface": "/api/docs/search",
   "kind": "route",
   "attack_class": "availability",
-  "reviewed": "2026-10-20",
+  "reviewed": "2026-12-17",
   "method": "source",
-  "fingerprint": "40709b6ab6ba7a11",
+  "fingerprint": "39f972fad370d493",
   "status": "out_of_scope",
   "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
   "helpers": [
-   "_doc_title",
    "_docs_index_search",
-   "_iter_doc_files",
-   "_snippet"
+   "_docs_scan_fallback"
   ],
-  "helpers_fingerprint": "c15a41397dc778b0"
+  "helpers_fingerprint": "96d7e22f09c7964f"
  },
  {
   "scope": "app",
   "surface": "/api/docs/search",
   "kind": "route",
   "attack_class": "concurrency",
-  "reviewed": "2026-10-20",
+  "reviewed": "2026-12-17",
   "method": "source",
-  "fingerprint": "40709b6ab6ba7a11",
+  "fingerprint": "39f972fad370d493",
   "status": "out_of_scope",
   "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
   "helpers": [
-   "_doc_title",
    "_docs_index_search",
-   "_iter_doc_files",
-   "_snippet"
+   "_docs_scan_fallback"
   ],
-  "helpers_fingerprint": "c15a41397dc778b0"
+  "helpers_fingerprint": "96d7e22f09c7964f"
  },
  {
   "scope": "app",
@@ -1090,7 +1087,7 @@
   "surface": "/api/graph/cloud",
   "kind": "route",
   "attack_class": "availability",
-  "reviewed": "2026-12-13",
+  "reviewed": "2026-12-17",
   "method": "source",
   "fingerprint": "cc0e64452235e766",
   "status": "out_of_scope",
@@ -1101,7 +1098,7 @@
    "_sqlite_edge_union_sql",
    "get_db_connection"
   ],
-  "helpers_fingerprint": "9af24a336ce4f300",
+  "helpers_fingerprint": "f8bab01a0b390884",
   "verdict": "clean"
  },
  {
@@ -1109,7 +1106,7 @@
   "surface": "/api/graph/cloud",
   "kind": "route",
   "attack_class": "concurrency",
-  "reviewed": "2026-12-13",
+  "reviewed": "2026-12-17",
   "method": "source",
   "fingerprint": "cc0e64452235e766",
   "status": "out_of_scope",
@@ -1120,7 +1117,7 @@
    "_sqlite_edge_union_sql",
    "get_db_connection"
   ],
-  "helpers_fingerprint": "9af24a336ce4f300",
+  "helpers_fingerprint": "f8bab01a0b390884",
   "verdict": "clean"
  },
  {
@@ -1372,34 +1369,40 @@
   "surface": "/api/graph/metrics/<metric>",
   "kind": "route",
   "attack_class": "availability",
-  "reviewed": "2026-12-12",
+  "reviewed": "2026-12-17",
   "method": "source",
-  "fingerprint": "76aed211f59e7f56",
+  "fingerprint": "9520e6fc75192f53",
   "status": "out_of_scope",
   "note": "re-review after S3-S6 of sql_read_path_followups_2026_12_12: the lease is closed by teardown_request on success and error paths; memo entries are plain dict ops with a TTL, a 16-entry bound and clear-on-refresh; the orjson body is pinned to the stdlib shape and returned 200 on the live 13.5 MB payload (staled by: HELPER CHANGED, STALE)",
   "verdict": "clean",
   "helpers": [
+   "_graph_metric_labels",
+   "_graph_metric_payload",
+   "_graph_metric_scalar",
    "_release_research_conn",
    "get_db_connection"
   ],
-  "helpers_fingerprint": "7aceadb50c9666e5"
+  "helpers_fingerprint": "998d7f8c83e56fb1"
  },
  {
   "scope": "app",
   "surface": "/api/graph/metrics/<metric>",
   "kind": "route",
   "attack_class": "concurrency",
-  "reviewed": "2026-12-12",
+  "reviewed": "2026-12-17",
   "method": "source",
-  "fingerprint": "76aed211f59e7f56",
+  "fingerprint": "9520e6fc75192f53",
   "status": "out_of_scope",
   "note": "re-review after S3-S6 of sql_read_path_followups_2026_12_12: the lease lives on flask.g (context-local, never shared across threads); the memo dicts are module-level with atomic get/set/clear, worst case a recompute; no shared mutable state crosses requests (staled by: HELPER CHANGED, STALE)",
   "verdict": "clean",
   "helpers": [
+   "_graph_metric_labels",
+   "_graph_metric_payload",
+   "_graph_metric_scalar",
    "_release_research_conn",
    "get_db_connection"
   ],
-  "helpers_fingerprint": "7aceadb50c9666e5"
+  "helpers_fingerprint": "998d7f8c83e56fb1"
  },
  {
   "scope": "app",
@@ -2003,17 +2006,15 @@
   "surface": "/api/docs/search",
   "kind": "route",
   "attack_class": "web-protocol/auth",
-  "reviewed": "2026-10-20",
+  "reviewed": "2026-12-17",
   "method": "source",
-  "fingerprint": "40709b6ab6ba7a11",
+  "fingerprint": "39f972fad370d493",
   "verdict": "note:low",
   "helpers": [
-   "_doc_title",
    "_docs_index_search",
-   "_iter_doc_files",
-   "_snippet"
+   "_docs_scan_fallback"
   ],
-  "helpers_fingerprint": "c15a41397dc778b0"
+  "helpers_fingerprint": "96d7e22f09c7964f"
  },
  {
   "scope": "app",
@@ -2087,7 +2088,7 @@
   "surface": "/api/graph/cloud",
   "kind": "route",
   "attack_class": "web-protocol/auth",
-  "reviewed": "2026-12-13",
+  "reviewed": "2026-12-17",
   "method": "source",
   "fingerprint": "cc0e64452235e766",
   "verdict": "clean",
@@ -2097,7 +2098,7 @@
    "_sqlite_edge_union_sql",
    "get_db_connection"
   ],
-  "helpers_fingerprint": "9af24a336ce4f300",
+  "helpers_fingerprint": "f8bab01a0b390884",
   "note": "re-stamp 2026-12-13 after the S3 final form + gate_fixes edit (make_response over app.response_class): delta since the 2026-12-12 re-review is response assembly only - the same orjson dumps_bytes payload with sort_keys=True and explicit application/json content type, and the request-scoped read-only lease released via _release_research_conn; no new input flow, SQL text or auth surface changed"
  },
  {
@@ -2237,16 +2238,19 @@
   "surface": "/api/graph/metrics/<metric>",
   "kind": "route",
   "attack_class": "web-protocol/auth",
-  "reviewed": "2026-12-12",
+  "reviewed": "2026-12-17",
   "method": "source",
-  "fingerprint": "76aed211f59e7f56",
+  "fingerprint": "9520e6fc75192f53",
   "verdict": "clean",
   "note": "re-review after S3-S6 of sql_read_path_followups_2026_12_12: GET shape, status codes and error envelopes are unchanged; no new input is accepted - the memo key is built from the already-validated params (staled by: HELPER CHANGED, STALE)",
   "helpers": [
+   "_graph_metric_labels",
+   "_graph_metric_payload",
+   "_graph_metric_scalar",
    "_release_research_conn",
    "get_db_connection"
   ],
-  "helpers_fingerprint": "7aceadb50c9666e5"
+  "helpers_fingerprint": "998d7f8c83e56fb1"
  },
  {
   "scope": "app",
@@ -2732,16 +2736,19 @@
   "surface": "/api/graph/personalized-pagerank",
   "kind": "route",
   "attack_class": "injection",
-  "reviewed": "2026-12-15",
+  "reviewed": "2026-12-17",
   "method": "source",
-  "fingerprint": "e31ac9311444f5d0",
+  "fingerprint": "4c2e93a0f70eabb1",
   "verdict": "clean",
   "helpers": [
    "_memo_generation",
+   "_ppr_memo_get",
+   "_ppr_memo_put",
+   "_ppr_params",
    "_release_research_conn",
    "get_db_connection"
   ],
-  "helpers_fingerprint": "17aa8ca2b378d20a",
+  "helpers_fingerprint": "0f7ee3f8b61b856a",
   "note": "re-review 2026-12-15 (index_and_read_path_reclaim S2): the handler gained a generation-keyed request memo - key (seed, alpha, sector, generation) via _memo_generation, value exact n + sorted top-100 slice, OrderedDict LRU cap 128 under a lock, cleared by _clear_header_memos on refresh; response gained an additive source: memo|compute field; the compute path itself is unchanged (compute(\"pagerank_personalized\", seed, alpha, sector_scope)), sector branches untouched; no SQL text or parameter flow changed"
  },
  {
@@ -2749,16 +2756,19 @@
   "surface": "/api/graph/personalized-pagerank",
   "kind": "route",
   "attack_class": "web-protocol/auth",
-  "reviewed": "2026-12-15",
+  "reviewed": "2026-12-17",
   "method": "source",
-  "fingerprint": "e31ac9311444f5d0",
+  "fingerprint": "4c2e93a0f70eabb1",
   "verdict": "clean",
   "helpers": [
    "_memo_generation",
+   "_ppr_memo_get",
+   "_ppr_memo_put",
+   "_ppr_params",
    "_release_research_conn",
    "get_db_connection"
   ],
-  "helpers_fingerprint": "17aa8ca2b378d20a",
+  "helpers_fingerprint": "0f7ee3f8b61b856a",
   "note": "re-review 2026-12-15 (index_and_read_path_reclaim S2): the handler gained a generation-keyed request memo - key (seed, alpha, sector, generation) via _memo_generation, value exact n + sorted top-100 slice, OrderedDict LRU cap 128 under a lock, cleared by _clear_header_memos on refresh; response gained an additive source: memo|compute field; the compute path itself is unchanged (compute(\"pagerank_personalized\", seed, alpha, sector_scope)), sector branches untouched; no SQL text or parameter flow changed"
  },
  {
@@ -2766,36 +2776,42 @@
   "surface": "/api/graph/personalized-pagerank",
   "kind": "route",
   "attack_class": "availability",
-  "reviewed": "2026-12-15",
+  "reviewed": "2026-12-17",
   "method": "source",
-  "fingerprint": "e31ac9311444f5d0",
+  "fingerprint": "4c2e93a0f70eabb1",
   "verdict": "clean",
   "status": "out_of_scope",
   "note": "re-review 2026-12-15 (index_and_read_path_reclaim S2): the handler gained a generation-keyed request memo - key (seed, alpha, sector, generation) via _memo_generation, value exact n + sorted top-100 slice, OrderedDict LRU cap 128 under a lock, cleared by _clear_header_memos on refresh; response gained an additive source: memo|compute field; the compute path itself is unchanged (compute(\"pagerank_personalized\", seed, alpha, sector_scope)), sector branches untouched; no SQL text or parameter flow changed",
   "helpers": [
    "_memo_generation",
+   "_ppr_memo_get",
+   "_ppr_memo_put",
+   "_ppr_params",
    "_release_research_conn",
    "get_db_connection"
   ],
-  "helpers_fingerprint": "17aa8ca2b378d20a"
+  "helpers_fingerprint": "0f7ee3f8b61b856a"
  },
  {
   "scope": "app",
   "surface": "/api/graph/personalized-pagerank",
   "kind": "route",
   "attack_class": "concurrency",
-  "reviewed": "2026-12-15",
+  "reviewed": "2026-12-17",
   "method": "source",
-  "fingerprint": "e31ac9311444f5d0",
+  "fingerprint": "4c2e93a0f70eabb1",
   "verdict": "clean",
   "status": "out_of_scope",
   "note": "re-review 2026-12-15 (index_and_read_path_reclaim S2): the handler gained a generation-keyed request memo - key (seed, alpha, sector, generation) via _memo_generation, value exact n + sorted top-100 slice, OrderedDict LRU cap 128 under a lock, cleared by _clear_header_memos on refresh; response gained an additive source: memo|compute field; the compute path itself is unchanged (compute(\"pagerank_personalized\", seed, alpha, sector_scope)), sector branches untouched; no SQL text or parameter flow changed",
   "helpers": [
    "_memo_generation",
+   "_ppr_memo_get",
+   "_ppr_memo_put",
+   "_ppr_params",
    "_release_research_conn",
    "get_db_connection"
   ],
-  "helpers_fingerprint": "17aa8ca2b378d20a"
+  "helpers_fingerprint": "0f7ee3f8b61b856a"
  },
  {
   "scope": "app",

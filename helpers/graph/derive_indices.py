@@ -859,11 +859,16 @@ def converge_industry(conn, industry_map: dict[str, list[str]], *, apply: bool =
     return (filled if apply else planned), unmapped
 
 
-def write_worklist(worklist: list, unmapped: dict[str, list[str]], path: Path = WORKLIST) -> int:
+def write_worklist(worklist: list, unmapped: dict[str, list[str]], path: Path | None = None) -> int:
     """Persist unresolved constituents + unmapped industry labels.
 
     Same git-tracked operator surface as ``country_worklist.json``.
+    ``path`` defaults to ``WORKLIST`` resolved at call time — a def-time
+    default froze the real vault path, so a test repointing the module
+    constant still rewrote ``findata/Misc/index_worklist.json``.
     """
+    if path is None:
+        path = WORKLIST
     payload = {
         "generated": utc_now(),
         "count": len(worklist),

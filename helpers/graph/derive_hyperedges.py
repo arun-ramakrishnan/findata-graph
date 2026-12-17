@@ -2020,10 +2020,16 @@ def compact_membership(
     def _predicate(outer: str) -> str:
         """Keep exactly the wanted members of the wanted edges; ``outer``
         qualifies the scanned table (``hyper_incidences.`` or an alias)."""
+        # Concatenation, not an f-string: the only variable is a fixed
+        # qualifier ("hyper_incidences." / "hi."), never data.
         return (
-            f"{outer}edge_id IN (SELECT edge_id FROM _compact_want) AND NOT EXISTS ("
-            "SELECT 1 FROM _compact_want w WHERE w.edge_id = "
-            f"{outer}edge_id AND w.entity_name = {outer}entity_name)"
+            outer  # noqa: S608  # `outer` is a fixed table qualifier passed by the two callers, never data
+            + "edge_id IN (SELECT edge_id FROM _compact_want) AND NOT EXISTS ("
+            + "SELECT 1 FROM _compact_want w WHERE w.edge_id = "
+            + outer
+            + "edge_id AND w.entity_name = "
+            + outer
+            + "entity_name)"
         )
 
     predicate = _predicate("hyper_incidences.")

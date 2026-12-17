@@ -2095,7 +2095,7 @@ class TestS4ResearchConnLease:
     )
 
     @pytest.fixture()
-    def s4_client(self, tmp_path, monkeypatch):  # noqa: C901  # fixture setup branches (per-endpoint seeding legs)
+    def s4_client(self, tmp_path, monkeypatch):
 
         import helpers.core.db_engine as dbe
 

@@ -1418,20 +1418,64 @@ def _wire_diff_legs(
     """
     for i in range(0, len(new), _WIRE_CHUNK):
         rows = new[i : i + _WIRE_CHUNK]
-        conn.execute(  # noqa: S608  every value is a sql_lit literal
-            "INSERT INTO graph_analytics(entity_name, metric, value) VALUES "
-            + ", ".join(
-                f"({_ds.sql_lit(r[0])}, {_ds.sql_lit(metric)}, {_ds.sql_lit(r[1])})"
-                for r in rows
-            )
+        values = ", ".join(
+            f"({_ds.sql_lit(r[0])}, {_ds.sql_lit(metric)}, {_ds.sql_lit(r[1])})" for r in rows
         )
+        conn.execute("INSERT INTO graph_analytics(entity_name, metric, value) VALUES " + values)  # noqa: S608  # sql_lit-rendered literal list: the wire carries no bound parameters
     for i in range(0, len(changed), _WIRE_CHUNK):
         rows = changed[i : i + _WIRE_CHUNK]
-        conn.execute(  # noqa: S608  every value is a sql_lit literal
-            f"UPDATE graph_analytics SET value = b.u2, computed_at = {_ds.sql_lit(now)} "
-            f"FROM (VALUES {_wire_values(rows)}) AS b(u1, u2) "
-            f"WHERE graph_analytics.metric = {_ds.sql_lit(metric)} "
-            f"AND graph_analytics.entity_name = b.u1"
+        # Plain concatenation of sql_lit-rendered pieces (no f-string): the
+        # literal VALUES list is the whole point of the wire leg.
+        conn.execute(
+            "UPDATE graph_analytics SET value = b.u2, computed_at = "  # noqa: S608  # sql_lit-rendered literals: the wire carries no bound parameters
+            + _ds.sql_lit(now)
+            + " FROM (VALUES "
+            + _wire_values(rows)
+            + ") AS b(u1, u2) WHERE graph_analytics.metric = "
+            + _ds.sql_lit(metric)
+            + " AND graph_analytics.entity_name = b.u1"
+        )
+
+
+def _duckdb_diff_write(conn: Any, metric: str, now: str, payload: dict[str, str]) -> None:
+    """DuckDB legs of ``write_analytics``: one fetch + Python diff + set-based writes.
+
+    DuckDB executes per-statement rows at ~ms each (native executemany
+    re-binds per row, 2026-11-25 bench: 22k plain INSERTs = 145 s; the
+    per-row upsert loop measured minutes per metric on the live store —
+    SQLite never paid this, which is why the old loop survived its audit).
+    Batch legs instead: unchanged rows are not written, matching the legacy
+    upsert's `WHERE value != excluded.value` no-op semantics; new rows keep
+    the computed_at DEFAULT like the legacy INSERT.
+    """
+    stored = dict(
+        conn.execute(
+            "SELECT entity_name, value FROM graph_analytics WHERE metric = ?",
+            (metric,),
+        ).fetchall()
+    )
+    new = [[n, v] for n, v in payload.items() if n not in stored]
+    changed = [[n, v] for n, v in payload.items() if n in stored and stored[n] != v]
+    if _ds.on_wire(conn):
+        _wire_diff_legs(conn, metric, now, new, changed)
+        return
+    if new:
+        conn.execute(
+            "INSERT INTO graph_analytics(entity_name, metric, value) "
+            "SELECT u1, ?, u2 FROM ("
+            "SELECT UNNEST(?::VARCHAR[]) AS u1, UNNEST(?::VARCHAR[]) AS u2"
+            ")",
+            (metric, [r[0] for r in new], [r[1] for r in new]),
+        )
+    if changed:
+        conn.execute(
+            "UPDATE graph_analytics SET value = b.u2, computed_at = ? "
+            "FROM ("
+            "SELECT UNNEST(?::VARCHAR[]) AS u1, UNNEST(?::VARCHAR[]) AS u2"
+            ") b "
+            "WHERE graph_analytics.metric = ? "
+            "AND graph_analytics.entity_name = b.u1",
+            (now, [r[0] for r in changed], [r[1] for r in changed], metric),
         )
 
 
@@ -1481,46 +1525,8 @@ def write_analytics(
             )
         if values:
             if is_duckdb_conn(conn):
-                # DuckDB executes per-statement rows at ~ms each (native
-                # executemany re-binds per row, 2026-11-25 bench: 22k plain
-                # INSERTs = 145 s; the per-row upsert loop measured
-                # minutes per metric on the live store — SQLite never paid
-                # this, which is why the old loop survived its audit).
-                # Batch legs instead: one fetch + Python diff + set-based
-                # INSERT/UPDATE. Unchanged rows are not written, matching
-                # the legacy upsert's `WHERE value != excluded.value`
-                # no-op semantics; new rows keep the computed_at DEFAULT
-                # like the legacy INSERT.
-                stored = dict(
-                    conn.execute(
-                        "SELECT entity_name, value FROM graph_analytics WHERE metric = ?",
-                        (metric,),
-                    ).fetchall()
-                )
                 payload = {name: json.dumps(value) for name, value in values.items()}
-                new = [[n, v] for n, v in payload.items() if n not in stored]
-                changed = [[n, v] for n, v in payload.items() if n in stored and stored[n] != v]
-                if _ds.on_wire(conn):
-                    _wire_diff_legs(conn, metric, now, new, changed)
-                else:
-                    if new:
-                        conn.execute(
-                            "INSERT INTO graph_analytics(entity_name, metric, value) "
-                            "SELECT u1, ?, u2 FROM ("
-                            "SELECT UNNEST(?::VARCHAR[]) AS u1, UNNEST(?::VARCHAR[]) AS u2"
-                            ")",
-                            (metric, [r[0] for r in new], [r[1] for r in new]),
-                        )
-                    if changed:
-                        conn.execute(
-                            "UPDATE graph_analytics SET value = b.u2, computed_at = ? "
-                            "FROM ("
-                            "SELECT UNNEST(?::VARCHAR[]) AS u1, UNNEST(?::VARCHAR[]) AS u2"
-                            ") b "
-                            "WHERE graph_analytics.metric = ? "
-                            "AND graph_analytics.entity_name = b.u1",
-                            (now, [r[0] for r in changed], [r[1] for r in changed], metric),
-                        )
+                _duckdb_diff_write(conn, metric, now, payload)
             else:
                 for entity_name, value in values.items():
                     conn.execute(

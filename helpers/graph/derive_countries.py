@@ -287,7 +287,7 @@ def create_exchange_entities(conn, exchanges, *, apply: bool = True) -> int:
 PARKING_JOURNAL = _REPO_ROOT / "outputs" / "worklist_parking" / "countries" / "journal.jsonl"
 
 
-def write_worklist(worklist: list, path: Path = WORKLIST) -> int:
+def write_worklist(worklist: list, path: Path | None = None) -> int:
     """Persist the no-ticker/unmapped companies for human assignment.
 
     Same pattern as the quote worklists: a git-tracked operator surface
@@ -295,9 +295,16 @@ def write_worklist(worklist: list, path: Path = WORKLIST) -> int:
     ticker lands moves the company onto an edge automatically).
     Parked companies (``worklist_park.py --queue countries``) are
     suppressed — decided once, never re-asked (review-kit S4).
+
+    ``path`` defaults to ``WORKLIST`` resolved AT CALL TIME: a def-time
+    default froze the real vault path at import, so the hermetic maint
+    chain (which repoints the module constant) kept rewriting
+    ``findata/Misc/country_worklist.json`` on every qa run (2026-12-17).
     """
     from helpers.core.review_kit import latest_action_by
 
+    if path is None:
+        path = WORKLIST
     parked = latest_action_by(PARKING_JOURNAL, key_field="name")
     companies = sorted(worklist, key=lambda w: w["name"])
     if parked:

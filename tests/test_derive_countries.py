@@ -361,6 +361,17 @@ def test_write_worklist(tmp_path):
     assert data["companies"][0]["reason"] == "unmapped_suffix"
 
 
+def test_default_worklist_path_follows_the_module_constant(tmp_path, monkeypatch):
+    """No explicit path -> ``WORKLIST`` as it is NOW, not as it was at
+    import: the hermetic maint chain repoints the constant and must not
+    touch the tracked vault file (qa rewrote it on every run)."""
+    redirected = tmp_path / "sandbox" / "country_worklist.json"
+    monkeypatch.setattr(dc, "WORKLIST", redirected)
+    n = dc.write_worklist([{"name": "B", "reason": "no_ticker"}])
+    assert n == 1
+    assert redirected.is_file()
+
+
 class TestWorklistParking:
     """review-kit S4: parked companies are suppressed on export."""
 
