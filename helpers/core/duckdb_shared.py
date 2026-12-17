@@ -32,6 +32,7 @@ identity passthrough and existing file-mode behaviour is unchanged.
 
 from __future__ import annotations
 
+import datetime
 import fcntl
 import json
 import math
@@ -531,7 +532,10 @@ def sql_lit(v: Any) -> str:
     """Render a Python value as a SQL literal (quack wire writes ship
     literal SQL only — prepared params do not cross the wire). Strings
     escape single quotes by doubling; bytes become blob literals;
-    None → NULL; bool → TRUE/FALSE; float nan/inf spelled out."""
+    None → NULL; bool → TRUE/FALSE; float nan/inf spelled out;
+    date/datetime/time render as ISO literals with explicit casts so
+    DATE/TIMESTAMP/TIME columns bind cleanly (derive_events passes
+    date objects for ``valid_from``)."""
     if v is None:
         return "NULL"
     if isinstance(v, bool):
@@ -546,6 +550,14 @@ def sql_lit(v: Any) -> str:
         return repr(v)
     if isinstance(v, bytes):
         return "'" + "".join(f"\\x{b:02x}" for b in v) + "'::BLOB"
+    if isinstance(v, datetime.datetime):
+        if v.tzinfo is not None:
+            return "'" + v.isoformat() + "'::TIMESTAMPTZ"
+        return "'" + v.isoformat(sep=" ") + "'::TIMESTAMP"
+    if isinstance(v, datetime.date):
+        return "'" + v.isoformat() + "'::DATE"
+    if isinstance(v, datetime.time):
+        return "'" + v.isoformat() + "'::TIME"
     if isinstance(v, str):
         return "'" + v.replace("'", "''") + "'"
     raise TypeError(f"no literal rendering for {type(v).__name__}")

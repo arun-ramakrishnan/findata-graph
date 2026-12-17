@@ -16,11 +16,11 @@ tags:
 - risk_investment/growth
 - sector/retail
 created: '2025-11-16'
-last_modified: '2026-09-10'
+last_modified: '2026-12-17'
 generated:
   by: derive_insights.py/v1
   at: '2026-12-12T15:47:38Z'
-stale_after: '2027-02-11'
+stale_after: '2027-06-15'
 sources:
 - id: A_Quarter_That_Refuses_To_Behave
   resource: /findata/The_Chatter/A_Quarter_That_Refuses_To_Behave.md
@@ -42,6 +42,10 @@ sources:
   resource: /findata/The_Chatter/The_Push_and_Pull.md
   title: 'The Chatter: The Push and Pull'
   last_modified: '2026-08-15'
+- id: Nykaa_Carlsberg_Karnataka_Bank
+  resource: /findata/The_Chatter/Nykaa_Carlsberg_Karnataka_Bank.md
+  title: 'The Chatter: Nykaa, Carlsberg, Karnataka Bank & More'
+  last_modified: '2026-12-17'
 ---
 
 # FSN E-Commerce (Nykaa)
@@ -467,3 +471,20 @@ Gross margin improvements driven by advertising revenue and increasing scale of 
 > — Falguni Nayar, MD & CEO
 
 *Source: The Chatter — Marico DLF BSE*
+
+## The Chatter — Nykaa Carlsberg Karnataka Bank
+
+**House of Brands at ₹2,300 cr NSV:** The owned-brand portfolio (~8 brands) now runs at roughly ₹2,300 crore annualized NSV, led by Dot & Key (~₹1,300 cr, a top skincare brand) with Kay Beauty and Nykaa Cosmetics both top-10 makeup brands. The 82°E acquisition (Deepika Padukone) adds a premium skincare tier.
+
+**Four brand-building archetypes:** celebrity-built (Kay Beauty, 82°E), entrepreneur-built (Dot & Key, Earth Rhythm), makeup-artist-built (Simply Nam), and in-house (Nykaa Cosmetics, Wanderlust) — deliberately diversified across price points and segments.
+
+**Three growth pillars:** Indian-specific formulations, premiumization/expertise, and fragrance — the latter built fully in-house (Maison Moi launched at ₹2,000–3,000 per 100 ml).
+
+**Nykaa Now vs quick commerce:** 30–60 minute delivery live in several cities; management says QC has taken no market share because QC skews personal care while Nykaa leans beauty.
+
+**Fashion turnaround milestone:** beauty growing mid-20s, fashion early-40s; fashion EBITDA-breakeven three consecutive quarters, H1 NSV up ~50%, and the Nike India digital account won.
+
+> "Both sides of the business, beauty and fashion, have been performing very well. Beauty is growing in the mid-20s, while fashion is growing in the early 40s... the business has been EBITDA breakeven for three consecutive quarters, which is no small feat in fashion."
+> — Adwaita Nayar, Co-founder & Executive Director, Nykaa & CEO, House of Nykaa
+
+*Source: The Chatter — Nykaa Carlsberg Karnataka Bank*

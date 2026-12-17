@@ -12,6 +12,8 @@ import json
 import os
 import socket
 
+import datetime as dt
+
 import duckdb
 import pytest
 
@@ -42,6 +44,18 @@ class TestSqlLit:
     def test_bytes_are_hex_blobs(self):
         # one \xNN escape per byte (DuckDB blob-literal syntax)
         assert ds.sql_lit(b"\x00\xff") == "'\\x00\\xff'::BLOB"
+
+    def test_dates_datetimes_times_are_iso_cast(self):
+        assert ds.sql_lit(dt.date(2026, 12, 17)) == "'2026-12-17'::DATE"
+        assert (
+            ds.sql_lit(dt.datetime(2026, 12, 17, 15, 33))
+            == "'2026-12-17 15:33:00'::TIMESTAMP"
+        )
+        assert (
+            ds.sql_lit(dt.datetime(2026, 12, 17, 15, 33, tzinfo=dt.timezone.utc))
+            == "'2026-12-17T15:33:00+00:00'::TIMESTAMPTZ"
+        )
+        assert ds.sql_lit(dt.time(9, 30)) == "'09:30:00'::TIME"
 
 
 class TestInlineParams:
