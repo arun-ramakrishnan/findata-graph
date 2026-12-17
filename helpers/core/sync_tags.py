@@ -49,6 +49,7 @@ DUCKDB_DEFAULT_PATH = _REPO_ROOT / "memory" / "research.duckdb"
 
 from helpers.core.countries import COUNTRY_VOCABULARY  # noqa: E402
 from helpers.core.db import connect  # noqa: E402
+from helpers.core.duckdb_shared import on_wire  # noqa: E402
 from helpers.core.vec_search import _is_duckdb_conn  # noqa: E402
 from helpers.graph.sector_membership import SECTOR_HYPER_TYPE  # noqa: E402
 from helpers.validators.static_checks import CANONICAL_SECTORS  # noqa: E402
@@ -200,7 +201,10 @@ def _bulk_insert(conn, table: str, cols: tuple[str, str], rows: list[tuple[str, 
             f"SELECT DISTINCT {cols[0]}, {cols[1]} FROM _sync_tags_bulk"  # noqa: S608  # same literals
         )
     finally:
-        raw.unregister("_sync_tags_bulk")
+        try:
+            raw.unregister("_sync_tags_bulk")
+        except Exception:  # noqa: S110  # cleanup best-effort; never mask the write error
+            pass
 
 
 def _apply_sector_updates(conn, sector_updates: list[tuple[str, str]]) -> int:
@@ -209,6 +213,12 @@ def _apply_sector_updates(conn, sector_updates: list[tuple[str, str]]) -> int:
     Same IS DISTINCT FROM guard as the old per-row sweep: already-matching
     rows are untouched. DuckDB wire connections report rowcount -1 for
     UPDATE — clamp to 0 as the old code did. SQLite keeps ``executemany``.
+
+    Quack-wire exception (2026-12-17): the wire has no plan for
+    ``UPDATE ... FROM`` (``PlanUpdate not implemented`` — same family as
+    its PlanDelete limit), so a served store takes plain per-row UPDATEs
+    with inlined params instead; the batch is pre-filtered mismatches,
+    tens of rows, milliseconds.
     """
     if not sector_updates:
         return 0
@@ -221,6 +231,17 @@ def _apply_sector_updates(conn, sector_updates: list[tuple[str, str]]) -> int:
             [(canonical, name, canonical) for canonical, name in updates],
         )
         return max(cur.rowcount or 0, 0)
+    if on_wire(conn):
+        changed = 0
+        for canonical, name in updates:
+            cur = conn.execute(
+                "UPDATE entities SET sector_classification = ? "
+                "WHERE name = ? AND sector_classification IS DISTINCT FROM ?",
+                (canonical, name, canonical),
+            )
+            changed += max(cur.rowcount or 0, 0)
+        return changed
+
     import pyarrow as pa  # lazy: only the DuckDB research store needs it
 
     raw = getattr(conn, "raw", conn)
@@ -239,7 +260,10 @@ def _apply_sector_updates(conn, sector_updates: list[tuple[str, str]]) -> int:
             "AND entities.sector_classification IS DISTINCT FROM s.canonical"
         )
     finally:
-        raw.unregister("_sync_tags_sector")
+        try:
+            raw.unregister("_sync_tags_sector")
+        except Exception:  # noqa: S110  # cleanup best-effort; never mask the write error
+            pass
     return max(cur.rowcount or 0, 0)
 
 
@@ -269,6 +293,57 @@ def _bulk_put_sector_membership(conn, pairs: list[tuple[str, str]]) -> int:
                 preserve_source_ref=True,
             ):
                 added += 1
+        return added
+
+    if on_wire(conn):
+        # The wire cannot plan statements referencing a client-registered
+        # relation (same family as its PlanUpdate/PlanDelete limits), so
+        # the registered-Arrow set-based path below is out. pairs are
+        # pre-filtered to real tag additions (tens of rows): resolve each
+        # edge id, skip existing incidences via SELECT, INSERT VALUES for
+        # the rest — plain param statements only.
+        from helpers.graph.sector_membership import _refresh_member_count
+
+        edges = {
+            label: int(edge_id)
+            for label, edge_id in conn.execute(
+                "SELECT label, id FROM hyper_edges WHERE edge_type = ?",
+                (SECTOR_HYPER_TYPE,),
+            ).fetchall()
+        }
+        for label in sorted({canonical for canonical, _ in pairs} - edges.keys()):
+            conn.execute(
+                "INSERT INTO hyper_edges (edge_type, label, source_ref) VALUES (?, ?, ?)",
+                (SECTOR_HYPER_TYPE, label, "sector_membership"),
+            )
+        edges = {
+            label: int(edge_id)
+            for label, edge_id in conn.execute(
+                "SELECT label, id FROM hyper_edges WHERE edge_type = ?",
+                (SECTOR_HYPER_TYPE,),
+            ).fetchall()
+        }
+        added = 0
+        touched: set[int] = set()
+        for canonical, name in pairs:
+            edge_id = edges.get(canonical)
+            if edge_id is None:
+                continue
+            hit = conn.execute(
+                "SELECT 1 FROM hyper_incidences WHERE edge_id = ? AND entity_name = ? LIMIT 1",
+                (edge_id, name),
+            ).fetchone()
+            if hit:
+                continue
+            conn.execute(
+                "INSERT INTO hyper_incidences (edge_id, entity_name, valid_from, valid_to) "
+                "VALUES (?, ?, NULL, NULL)",
+                (edge_id, name),
+            )
+            added += 1
+            touched.add(edge_id)
+        for edge_id in sorted(touched):  # steady state is none — rare restamp
+            _refresh_member_count(conn, edge_id)
         return added
 
     import pyarrow as pa  # lazy: only the DuckDB research store needs it
@@ -316,7 +391,10 @@ def _bulk_put_sector_membership(conn, pairs: list[tuple[str, str]]) -> int:
             (SECTOR_HYPER_TYPE,),
         )
     finally:
-        raw.unregister("_sync_tags_membership")
+        try:
+            raw.unregister("_sync_tags_membership")
+        except Exception:  # noqa: S110  # cleanup best-effort; never mask the write error
+            pass
     if new_pairs:
         # Mirror put_sector_membership's n_members restamp for edges that
         # actually gained rows (rare — steady state is 0 new incidences).

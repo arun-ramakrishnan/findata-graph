@@ -965,6 +965,27 @@ def _detect_listed_contradictions(content: str, company_names: set) -> list[dict
     return contradictions
 
 
+def _fill_db_tickers(conn, existing_cos: list, tickers: dict) -> dict:
+    """Fill each existing entity's ticker from the DB (2026-12-17).
+
+    `tickers` only ever held exchange-seeded STUB tickers plus NEW-entity
+    resolutions, so the worklist's listed_missing ("no ticker on file",
+    S8) false-flagged well-known companies — Indian Bank, Karnataka Bank
+    and Hero Motors all carry verified tickers (INDIANB.NS, KTKBANK.NS,
+    HEROMOTORS.NS) yet were reported missing. DB rows are truth: an
+    existing entity's stored ticker wins over nothing (fill-only) and is
+    never overwritten by later resolution maps.
+    """
+    for name, _line, _sector in existing_cos:
+        row = conn.execute(
+            "SELECT ticker FROM entities WHERE name = ? AND ticker IS NOT NULL",
+            (name,),
+        ).fetchone()
+        if row and row[0] and not tickers.get(name):
+            tickers[name] = row[0]
+    return tickers
+
+
 def _missing_ticker_items(
     new_cos: list, existing_cos: list, stubs: set, tickers: dict
 ) -> list[dict]:
@@ -1258,6 +1279,7 @@ def main(argv: list[str] | None = None):  # noqa: C901
     new_cos, existing_cos, uncertain_cos = classify(
         companies, existing, alias_map, fuzzy_candidates=fuzzy_candidates
     )
+    _fill_db_tickers(conn, existing_cos, tickers)
 
     log("1", f"extracted {len(companies)} candidate sections")
     log(
@@ -1303,15 +1325,18 @@ def main(argv: list[str] | None = None):  # noqa: C901
         resolved.append((name, line, sector))
 
     # Resolve tickers concurrently in --apply mode (network I/O bound).
-    # In dry-run, skip ticker resolution entirely (ticker=None).
+    # In dry-run, skip ticker resolution entirely. Either way MERGE the
+    # results into `tickers` — the census above already holds stub tickers
+    # and _fill_db_tickers holds existing entities' DB tickers; a wholesale
+    # replace used to drop both.
     if args.apply and resolved:
         from concurrent.futures import ThreadPoolExecutor
 
         with ThreadPoolExecutor(max_workers=4) as pool:
             ticker_results = list(pool.map(lambda ns: search_ticker(ns[0]), resolved))
-        tickers = {resolved[i][0]: (r[0] if r else None) for i, r in enumerate(ticker_results)}
-    else:
-        tickers = {}
+        tickers.update(
+            {resolved[i][0]: (r[0] if r else None) for i, r in enumerate(ticker_results)}
+        )
 
     # Bundle U2: wrap the create loop in `with conn:` so a mid-batch failure
     # (e.g. yfinance timeout in resolve_ticker) rolls back the DB writes

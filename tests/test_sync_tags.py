@@ -711,6 +711,86 @@ def test_duckdb_sector_sweep_is_one_update_and_skips_matching_rows():
     assert "UPDATE entities SET" in wrapped.statements[0]
 
 
+def test_wire_sector_sweep_takes_plain_per_row_updates(monkeypatch):
+    """The quack wire has no UPDATE..FROM plan ("PlanUpdate not
+    implemented", 2026-12-17 sync_tags crash on the served store): a wire
+    conn must take plain single-table per-row UPDATEs (which the wire
+    supports), keeping the IS DISTINCT FROM guard."""
+    duckdb = pytest.importorskip("duckdb")
+    con = duckdb.connect(":memory:")
+    con.execute("CREATE TABLE entities (name VARCHAR, sector_classification VARCHAR)")
+    con.execute("INSERT INTO entities VALUES ('Alpha', NULL), ('Beta', 'Automotive')")
+    monkeypatch.setattr(sync_tags, "on_wire", lambda _conn: True)
+    changed = sync_tags._apply_sector_updates(
+        con, [("Automotive", "Alpha"), ("Automotive", "Beta")]
+    )
+    assert changed == 1  # Beta already matched — guard skipped it
+    assert con.execute(
+        "SELECT name, sector_classification FROM entities ORDER BY name"
+    ).fetchall() == [
+        ("Alpha", "Automotive"),
+        ("Beta", "Automotive"),
+    ]
+
+
+def test_wire_membership_sweep_takes_plain_param_writes(monkeypatch):
+    """The wire cannot plan statements against a client-registered
+    relation, so on a wire conn the D17 membership sweep must take the
+    per-pair SELECT-guard + VALUES INSERT path — and keep the idempotence
+    contract (existing incidences are not re-added)."""
+    duckdb = pytest.importorskip("duckdb")
+    con = duckdb.connect(":memory:")
+    con.execute(
+        "CREATE TABLE hyper_edges (id INTEGER PRIMARY KEY, edge_type VARCHAR, "
+        "label VARCHAR, source_ref VARCHAR, properties VARCHAR)"
+    )
+    con.execute(
+        "CREATE TABLE hyper_incidences (edge_id INTEGER, entity_name VARCHAR, "
+        "valid_from DATE, valid_to DATE, PRIMARY KEY (edge_id, entity_name))"
+    )
+    con.execute("INSERT INTO hyper_edges VALUES (1, 'part_of_sector', 'Retail', 'x', '{}')")
+    con.execute("INSERT INTO hyper_incidences VALUES (1, 'Alpha', NULL, NULL)")
+    monkeypatch.setattr(sync_tags, "on_wire", lambda _conn: True)
+    monkeypatch.setattr(sync_tags, "SECTOR_HYPER_TYPE", "part_of_sector")
+    added = sync_tags._bulk_put_sector_membership(
+        con, [("Retail", "Alpha"), ("Retail", "Beta")]
+    )
+    assert added == 1  # Alpha exists — skipped; Beta inserted
+    rows = con.execute(
+        "SELECT entity_name FROM hyper_incidences ORDER BY entity_name"
+    ).fetchall()
+    assert rows == [("Alpha",), ("Beta",)]
+
+
+def test_unregister_failure_never_masks_the_write_error():
+    """A failing statement aborts the transaction, so the finally-block
+    unregister used to raise 'Current transaction is aborted' and bury the
+    real error. The cleanup must be best-effort."""
+    duckdb = pytest.importorskip("duckdb")
+    con = duckdb.connect(":memory:")
+    con.execute("CREATE TABLE entity_tags (entity_name VARCHAR, tag VARCHAR)")
+    wrapped = _CountingDuckDBConn(con)
+
+    class _ExplodingUnregister:
+        def __getattr__(self, name):
+            return getattr(wrapped, name)
+
+        def register(self, *a, **k):
+            return wrapped.register(*a, **k)
+
+        def unregister(self, *a, **k):
+            raise RuntimeError("Current transaction is aborted (please ROLLBACK)")
+
+    sync_tags._bulk_insert(
+        _ExplodingUnregister(),
+        "entity_tags",
+        ("entity_name", "tag"),
+        [("A", "sector/x")],
+    )  # the INSERT error path is what matters; here the happy path must
+    # simply survive an unregister that throws
+    assert con.execute("SELECT COUNT(*) FROM entity_tags").fetchone()[0] == 1
+
+
 def test_duckdb_membership_sweep_is_batched():
     """D17 sweep (S4): 1,216 per-company edge lookups + incidence INSERTs
     cost 7.57 s on the scratch store; the batch path must issue ONE
