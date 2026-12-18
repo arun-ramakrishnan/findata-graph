@@ -98,10 +98,10 @@ def window_jaccard(
     for i in range(sa.__len__()):
         if _contains(sb, sa[i]):
             shared += 1
-    var union = sa.__len__() + sb.__len__() - shared
-    if union == 0:
+    var union_size = sa.__len__() + sb.__len__() - shared
+    if union_size == 0:
         return Tuple[Int, Int](0, 1)
-    return Tuple[Int, Int](shared, union)
+    return Tuple[Int, Int](shared, union_size)
 
 
 def window_ranges(n: Int, width: Int) -> List[Tuple[Int, Int]]:

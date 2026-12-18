@@ -84,6 +84,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from helpers.core import jsonio  # noqa: E402  (orjson parse cutover; dumps stay stdlib per db_scaling_tuning §6.3 criteria)
+from helpers.core.db_engine import is_duckdb_conn  # noqa: E402  (engine dispatch: raw conn OR _DuckDBConn proxy)
 from helpers.core import gemma_embedder  # noqa: E402
 from helpers.core.embed_cache import CachedEmbed  # noqa: E402
 from helpers.core.vec_codec import load_vec, pack_f32  # noqa: E402
@@ -1604,9 +1605,13 @@ def _print_staleness(stats: dict) -> None:
 
 
 def script_index_ready(conn) -> bool:
-    """True when the script_search table exists (at least one rebuild ran)."""
+    """True when the script_search table exists (at least one rebuild ran).
+
+    Uses the funnel's shared ``is_duckdb_conn`` so the ``_DuckDBConn`` proxy
+    takes the DuckDB branch, exactly like :func:`search_scripts` should.
+    """
     try:
-        if isinstance(conn, duckdb.DuckDBPyConnection):
+        if is_duckdb_conn(conn):
             row = conn.execute(
                 "SELECT 1 FROM information_schema.tables "
                 "WHERE table_schema = 'main' AND table_name = 'script_search'"
@@ -2099,7 +2104,7 @@ def search_scripts(
     Granite-stamped indexes keep today's hybrid default untouched.
     Explicit vector_only=True forces the vector shape on any index;
     explicit hybrid=False keeps the BM25 shape on any index."""
-    if isinstance(conn, duckdb.DuckDBPyConnection):
+    if is_duckdb_conn(conn):
         return _search_scripts_duckdb(
             conn,
             q,

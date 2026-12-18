@@ -638,9 +638,9 @@ def refresh_fts_shadow(conn, table: str, *, key: str = "id", text_col: str = "se
     (2026-11-17). DuckDB connections are the ones exposing
     `duckdb.DuckDBPyConnection`.
     """
-    import duckdb
+    from helpers.core.db_engine import is_duckdb_conn
 
-    if not isinstance(conn, duckdb.DuckDBPyConnection):
+    if not is_duckdb_conn(conn):
         return
     try:
         conn.execute(f"PRAGMA drop_fts_index('{table}')")

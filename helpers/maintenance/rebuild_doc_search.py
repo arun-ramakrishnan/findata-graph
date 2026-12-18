@@ -68,6 +68,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from helpers.core.embed_cache import CachedEmbed  # noqa: E402
 from helpers.core import gemma_embedder  # noqa: E402
+from helpers.core.db_engine import is_duckdb_conn  # noqa: E402  (engine dispatch: raw conn OR _DuckDBConn proxy)
 from helpers.core.vec_codec import load_vec, pack_f32  # noqa: E402
 from helpers.core.fs_walk import iter_tree_files  # noqa: E402
 from helpers.maintenance import rebuild_common as rbc  # noqa: E402
@@ -975,7 +976,7 @@ def fts_match_expr(q: str) -> str:
 def doc_index_ready(conn) -> bool:
     """True when the doc_search table exists (i.e. at least one rebuild ran)."""
     try:
-        if isinstance(conn, duckdb.DuckDBPyConnection):
+        if is_duckdb_conn(conn):
             row = conn.execute(
                 "SELECT 1 FROM information_schema.tables WHERE table_name = 'doc_search'"
             ).fetchone()
@@ -1004,7 +1005,7 @@ def doc_index_stale(conn, root: Path | None = None) -> bool:
     Fails closed: unreadable file or missing meta hash ⇒ stale.
     """
     try:
-        if isinstance(conn, duckdb.DuckDBPyConnection):
+        if is_duckdb_conn(conn):
             rows = conn.execute(
                 "SELECT file_path, mtime, content_hash FROM doc_search_meta"
             ).fetchall()

@@ -72,7 +72,6 @@ def _destructure_list(xs: List[Int]) -> Int:
     return -99  # unreachable; satisfies definite-return analysis
 
 
-@__parameter
 def _comptime_kind(kind: Int) -> String:
     # comptime match over a compile-time Int
     match kind:

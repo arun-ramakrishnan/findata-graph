@@ -24,7 +24,7 @@
 # to this script's repo).
 set -euo pipefail
 
-PINNED_COMMIT=ea84d7090302e8cb9fa1e49d34c08fde5e5c2c55  # 2026-11-20 (b12564); qwen2vl head_dim patch still required (verified)
+PINNED_COMMIT=e922afc6eaafefa3aafe1ef5a806643171b46841  # 2026-12-18 (master, post-v1.2.0); qwen2vl head_dim patch still required (git apply --check verified 2026-12-19)
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PATCH="$HERE/patches/qwen2vl_head_dim.patch"
 SRC_DIR="${LLAMACPP_SRC_DIR:-"$HERE/../../models/llamacpp/src/llama.cpp"}"
