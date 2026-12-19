@@ -987,6 +987,40 @@ def _parse_last_seen(value) -> datetime | None:
     return stamp.replace(tzinfo=UTC) if stamp.tzinfo is None else stamp
 
 
+def order_by_lineage(rows: list[dict], parent_of: Mapping[str, str] | None = None) -> list[dict]:
+    """Reorder rows so a parent always renders before its children.
+
+    `rows` arrives time-sorted (newest first) and is otherwise left in that
+    order; only a child that precedes its kept parent is moved down to just
+    after the parent's ancestor chain. Ids are bare (any `session-` prefix
+    already stripped). A child whose parent is not in the kept set (hidden
+    by --since/--top) stands alone; a cycle (bad dashboard data) is cut at
+    the repeated id so every row appears exactly once.
+    """
+    by_sid = {str(r.get("session")): r for r in rows}
+    parents = {
+        sid: str((parent_of or {}).get(sid) or r.get("parent") or "").removeprefix("session-")
+        for sid, r in by_sid.items()
+    }
+    ordered: list[dict] = []
+    placed: set[str] = set()
+
+    def place(sid: str, chain: frozenset[str]) -> None:
+        if sid in placed or sid not in by_sid:
+            return
+        pid = parents.get(sid) or ""
+        if pid and pid not in placed and pid not in chain:
+            place(pid, chain | {sid})
+        if sid in placed:  # a cycle cut: the parent placed us first
+            return
+        ordered.append(by_sid[sid])
+        placed.add(sid)
+
+    for r in rows:
+        place(str(r.get("session")), frozenset())
+    return ordered
+
+
 def main(argv: list[str]) -> int:  # noqa: C901
     ap = argparse.ArgumentParser(description="Discover and aggregate billion-context sessions.")
     ap.add_argument("--json", action="store_true")
@@ -1099,16 +1133,23 @@ def main(argv: list[str]) -> int:  # noqa: C901
     # come from the FULL dashboard map, not just the kept rows, so a child
     # hidden by --since still marks its parent; a session that is both a
     # parent and a child renders [PC].
-    _parents = {
-        str(v.get("parentSessionId") or "").removeprefix("session-")
-        for v in dashboard_sessions_map().values()
+    _parent_of = {
+        str(sid).removeprefix("session-"): str(v.get("parentSessionId") or "").removeprefix(
+            "session-"
+        )
+        for sid, v in dashboard_sessions_map().items()
         if v.get("parentSessionId")
     }
+    _parents = set(_parent_of.values())
     for r in rows:
         _pid = str(r.get("parent") or "").removeprefix("session-")
         r["role"] = ("P" if r["session"] in _parents else "") + ("C" if _pid else "")
 
     rows.sort(key=lambda r: r.get("last_seen") or "", reverse=True)
+    # Display: a parent renders above its children. The dashboard lists a
+    # subagent under its own lastSeen, which can be newer than the
+    # parent's, so time order alone interleaves families.
+    rows = order_by_lineage(rows, _parent_of)
 
     if since_cutoff is not None and not meta_sessions:
         # Fallback only (no dashboard meta): last_seen exists on the row
