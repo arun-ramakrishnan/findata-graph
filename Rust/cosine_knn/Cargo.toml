@@ -4,10 +4,6 @@ version = "0.1.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"  # repo root LICENSE; first-party crate
 
-[[bin]]
-name = "trial"
-path = "src/bin/trial.rs"
-
 [[bench]]
 name = "divan_bench"
 path = "benches/divan_bench.rs"

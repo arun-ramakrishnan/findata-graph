@@ -67,9 +67,15 @@ def _attach_src_sql(db_path: str | Path | None) -> str:
 
 
 def _src_path(db_path: str | Path | None) -> Path:
-    """Resolve the HIF source path (the P4 tombstone rule above)."""
+    """Resolve the HIF source path (the P4 tombstone rule above).
+
+    A 0-byte ``research.db`` counts as absent, not as a store: the tombstone
+    is re-creatable by any raw ``sqlite3.connect`` and DuckDB otherwise
+    fails to ATTACH it ("exists, but it is not a valid DuckDB database
+    file"). Same size rule as snapshot_db's anchor check.
+    """
     path = Path(db_path) if db_path else DEFAULT_DB_PATH
-    if db_path is None and path.suffix == ".db" and not path.exists():
+    if db_path is None and path.suffix == ".db" and (not path.exists() or path.stat().st_size == 0):
         path = path.with_suffix(".duckdb")
     return path
 

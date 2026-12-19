@@ -47,10 +47,7 @@ class TestSqlLit:
 
     def test_dates_datetimes_times_are_iso_cast(self):
         assert ds.sql_lit(dt.date(2026, 12, 17)) == "'2026-12-17'::DATE"
-        assert (
-            ds.sql_lit(dt.datetime(2026, 12, 17, 15, 33))
-            == "'2026-12-17 15:33:00'::TIMESTAMP"
-        )
+        assert ds.sql_lit(dt.datetime(2026, 12, 17, 15, 33)) == "'2026-12-17 15:33:00'::TIMESTAMP"
         assert (
             ds.sql_lit(dt.datetime(2026, 12, 17, 15, 33, tzinfo=dt.timezone.utc))
             == "'2026-12-17T15:33:00+00:00'::TIMESTAMPTZ"

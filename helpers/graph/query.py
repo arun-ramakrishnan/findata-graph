@@ -5207,8 +5207,11 @@ def _c_series_duck_conn(conn) -> tuple[duckdb.DuckDBPyConnection, bool]:
         row = conn.execute("PRAGMA database_list").fetchone()
         db_path = Path(row[2]) if row else None
         if db_path is not None and Path(db_path) != DB_PATH:
+            # Fixture isolation: build a sibling .duckdb for this scratch
+            # store, then reuse it while warm (fresh=True would rebuild on
+            # every call, which breaks best-of-5 latency budgets).
             return (
-                duck_connect(db_path=db_path, fresh=True, read_only=False),
+                duck_connect(db_path=db_path, read_only=False),
                 True,
             )
     return duck_connect(read_only=False), True

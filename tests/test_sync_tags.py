@@ -752,13 +752,9 @@ def test_wire_membership_sweep_takes_plain_param_writes(monkeypatch):
     con.execute("INSERT INTO hyper_incidences VALUES (1, 'Alpha', NULL, NULL)")
     monkeypatch.setattr(sync_tags, "on_wire", lambda _conn: True)
     monkeypatch.setattr(sync_tags, "SECTOR_HYPER_TYPE", "part_of_sector")
-    added = sync_tags._bulk_put_sector_membership(
-        con, [("Retail", "Alpha"), ("Retail", "Beta")]
-    )
+    added = sync_tags._bulk_put_sector_membership(con, [("Retail", "Alpha"), ("Retail", "Beta")])
     assert added == 1  # Alpha exists — skipped; Beta inserted
-    rows = con.execute(
-        "SELECT entity_name FROM hyper_incidences ORDER BY entity_name"
-    ).fetchall()
+    rows = con.execute("SELECT entity_name FROM hyper_incidences ORDER BY entity_name").fetchall()
     assert rows == [("Alpha",), ("Beta",)]
 
 

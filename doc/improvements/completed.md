@@ -18123,3 +18123,20 @@ close, 148 static_checks at archive time (includes the Proposal
 lifecycle + Makefile-help checks), fast-path 29, quack_health suite
 green; ruff and md-lint clean on touched files; `search-fresh` applied.
 No full gate ran (operator call).
+
+## 621. OKF concept notes — ontology rosters rendered as OKF
+
+One OKF note per ontology registry value under `memory/okf_concepts/`
+(gitignored, operator-local), emitted by the new
+`helpers/misc/okf_concepts.py` and checked in both directions against
+the registries (missing, extra, duplicate, schema-invalid). The note
+type is `concept` (`doc/okf/frontmatter.concept.v1.json`, registered in
+`SCHEMA_FILES`); `doc/design/ontology.md` stays the normative master and
+no store truth moved. 55 notes: 23 edge types, 17 hyperedge families, 4
+event types, 11 concept schemes. `check_okf_concept_notes` joins the
+static checks with a silent skip while the directory is absent; `make
+okf-concepts` checks, `APPLY=1` emits. Motivated by the 2026-12-19
+Unity Catalog assessment (typed pages = the one adaptable part).
+`entity_type` deferred (no shared constant); no Turtle export (no
+consumer). 9 new tests; 84 passed across the frontmatter/concept suites;
+ruff, md-lint and `search-fresh` clean.

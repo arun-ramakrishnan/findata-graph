@@ -90,6 +90,10 @@ SCHEMA_FILES = {
     # load_validator/--emit-doc; the walk is the decoupled second loop in
     # check_frontmatter_schema (proposals/ + archive/**, READMEs skipped).
     "proposal": "frontmatter.proposal.v1.json",
+    # Ontology concept notes (helpers/misc/okf_concepts.py) are not a
+    # findata note type either: generated into memory/okf_concepts and
+    # registered here for load_validator/--emit-doc.
+    "concept": "frontmatter.concept.v1.json",
 }
 # Source trees registered above (used for chrome skipping in the corpus walk).
 _NEWSLETTER_TREES = frozenset(d for d, t in DIR_TO_TYPE.items() if t == "newsletter")

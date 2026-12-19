@@ -64,7 +64,7 @@ try:
     import numpy as np
 except ImportError:  # pragma: no cover
     np = None  # type: ignore[assignment]
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from pathlib import Path
@@ -1344,7 +1344,7 @@ def _warn_degenerate_metric(metric: str, conn: Any) -> None:
 
 
 @contextmanager
-def _detached_fin(con: Any) -> Iterator[None]:
+def _detached_fin(con: Any) -> Generator[None]:
     """Temporarily DETACH the graph lane's ``fin`` attach (the research
     store) so funnel writers can open the same file in-process.
 

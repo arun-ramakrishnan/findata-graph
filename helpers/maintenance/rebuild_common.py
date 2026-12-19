@@ -642,6 +642,8 @@ def refresh_fts_shadow(conn, table: str, *, key: str = "id", text_col: str = "se
 
     if not is_duckdb_conn(conn):
         return
+    import duckdb  # lazy: only DuckDB connections reach the FTS path
+
     try:
         conn.execute(f"PRAGMA drop_fts_index('{table}')")
     except duckdb.Error:

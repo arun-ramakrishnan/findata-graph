@@ -113,3 +113,30 @@ Source: [`frontmatter.proposal.v1.json`](frontmatter.proposal.v1.json)
 | `slices` | no | array | items: string | OPTIONAL partial-execution tracking for multi-slice proposals. Additive; not required; absent = single-unit proposal. Top-level `status` stays 'proposed' (and `executed` null, `completed_md` null) while ANY slice is not 'executed'; flip top-level to 'executed' + set `executed`/`completed_md` + archive only when every slice is executed. Body prose records mechanism; this block is the machine-checkable slice status. Lifecycle directory agreement is still enforced by static_checks 'Proposal lifecycle' on TOP-LEVEL status only. |
 | `status` | yes | string | one of `proposed`, `executed`, `deferred` | 'proposed' while in proposals/; 'executed' once archived; 'deferred' once archived with a deferred remainder tracked in the archived copy (directory agreement enforced by static_checks). |
 | `title` | yes | string | min length 1 | From the # heading; imperative, names the mechanism. |
+
+## concept
+
+Source: [`frontmatter.concept.v1.json`](frontmatter.concept.v1.json)
+
+| key | required | type | constraint | description |
+|---|---|---|---|---|
+| `broader` | no | array | items: min length 1 | Parent concepts (SKOS broader-shaped). |
+| `concept` | yes | string | pattern `^[a-z0-9_]+$` | The registry value exactly as the code constant carries it. |
+| `created` | yes | string | pattern `^\d{4}-\d{2}-\d{2}$` | ISO calendar date (YYYY-MM-DD); PyYAML date objects are normalized to ISO strings before checking. |
+| `generated` | no | object | — | OKF v0.2 §5.2 — who wrote this content and when (provenance). |
+| `last_modified` | yes | string | pattern `^\d{4}-\d{2}-\d{2}$` | ISO calendar date (YYYY-MM-DD); PyYAML date objects are normalized to ISO strings before checking. |
+| `mapped_store` | no | array | items: min length 1 | Store tables/artifacts where the concept is realized (graph_edges, hyper_edges, ...). |
+| `narrower` | no | array | items: min length 1 | Child concepts (SKOS narrower-shaped). |
+| `normalized_name` | yes | string | pattern `^[A-Za-z0-9&._\- ]+$` | Filename-derived canonical name; matches filename minus .md. |
+| `permalink` | yes | string | pattern `^/concepts/[a-z0-9_]+/[a-z0-9_]+$` | Stable identifier: /concepts/<scheme>/<concept>. |
+| `related` | no | array | items: min length 1 | Associative links (SKOS related-shaped). |
+| `scheme` | yes | string | one of `edge_type`, `hyperedge_type`, `event_type`, `concept_scheme` | Which ontology roster this concept belongs to (doc/design/ontology.md §2). |
+| `source_ref` | yes | string | min length 1 | Authoritative registry: <module path>::<symbol>. |
+| `sources` | no | array | items: string | OKF v0.2 §5.1 — materials this concept derives from. |
+| `stale_after` | no | string | pattern `^\d{4}-\d{2}-\d{2}$` | OKF v0.2 §5.5 — absolute stale date (YYYY-MM-DD); today >= stale_after => stale. |
+| `status` | no | string | one of `draft`, `stable`, `deprecated` | OKF v0.2 §5.4 — lifecycle state; absent = stable. |
+| `synonyms` | no | array | items: min length 1 | Alternative labels (SKOS altLabel-shaped). |
+| `tags` | yes | array | items: pattern `^[a-z0-9_]+/[a-z0-9_]+$`; min 1 item(s) | Namespaced lowercase tags (ontology/concept, scheme/<scheme>). |
+| `title` | yes | string | min length 1 | Human-readable label; the registry value with underscores expanded. |
+| `type` | yes | string | always `concept` | Note type discriminator — always 'concept'. |
+| `verified` | no | array | items: string | OKF v0.2 §5.2/§5.3 — independent confirmations. Array (never bare map) at write time. |

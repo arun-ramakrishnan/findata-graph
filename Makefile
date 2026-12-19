@@ -57,7 +57,7 @@ export PATH := $(CURDIR)/.venv/bin:$(PATH)
 export TMPDIR ?= $(shell test -d /mnt/data/tmp && { mkdir -p /mnt/data/tmp/findata; echo /mnt/data/tmp/findata; } || echo /tmp)
 
 
-.PHONY: help qa test live-invariants perf cover fuzz integration snapshot snapshot-check snapshot-restore archify-validate archify-render archify-install archify-syncsqlite sync-tags sync-coverage-tags sync-sector-links static-checks license-check tmp-sweep install-dev triage-quotes gate-fresh graph-smoke graph-stats graph-algos graph-matching graph-mst graph-rebuild graph-rebuild-bench update-extensions recompute-graph recompute-hyper search-fresh convo-fresh embed-gc search-tui signal-sweep signal-sweep-smoke tier-nudge tier-watch derive-relations derive-co-mentions derive-org-membership derive-event-participants derive-merger-hyperedges dup-census person-census derive-themes derive-events derive-insights derive-indices quote-coverage derive-themes-rebuild derive-cited-in derive-cited-in-rebuild derive-hyperedges derive-relational-insights derive-all refresh-indices refresh-vigil refresh-shp rust-clippy rust-format rust-install rust-test rust-deny frontend frontend-check desktop-contract fold-identifiers format maint maint-full md-lint metrics-rebuild mojo-bench mojo-parity mojo-build mojo-test mojo-format relations-enrich lint types types-tests lint-audit deptry advisory ocr-version-check onager-build secret-scan cargo-audit script-search-rebuild memory-search-rebuild triage-relations teleocr-server embgemma-server granite-server llamacpp-build llamacpp-health llamacpp-start llamacpp-stop llamacpp-status llamacpp-restart quack-start quack-stop quack-status quack-restart quack-health hyper-star-centrality hyper-spectral-check hyper-predict-bank hyper-check hyper-fresh hyper-core-periphery-check csr csr-check csr-rebuild convo-search-rebuild convo-search-check analytics-parquet analytics-fresh app-server schema-check schema-dump bili-status bili-monitor bili-stop-monitor bili-report bili-snap bili-watch-event bili-thresh-replay cosupply-score answerability-probe answerability-router answerability-coverage write-census
+.PHONY: help qa test live-invariants perf cover fuzz integration snapshot snapshot-check snapshot-restore archify-validate archify-render archify-install archify-syncsqlite sync-tags sync-coverage-tags sync-sector-links static-checks license-check tmp-sweep install-dev triage-quotes gate-fresh graph-smoke graph-stats graph-algos graph-matching graph-mst graph-mst-resilience graph-rebuild graph-rebuild-bench update-extensions recompute-graph recompute-hyper search-fresh convo-fresh embed-gc search-tui signal-sweep signal-sweep-smoke tier-nudge tier-watch derive-relations derive-co-mentions derive-org-membership derive-event-participants derive-merger-hyperedges dup-census person-census derive-themes derive-events derive-insights derive-indices quote-coverage derive-themes-rebuild derive-cited-in derive-cited-in-rebuild derive-hyperedges derive-relational-insights derive-all refresh-indices refresh-vigil refresh-shp rust-clippy rust-format rust-install rust-test rust-deny frontend frontend-check desktop-contract fold-identifiers format maint maint-full md-lint metrics-rebuild mojo-bench mojo-parity mojo-build mojo-test mojo-format relations-enrich lint types types-tests lint-audit deptry advisory ocr-version-check onager-build secret-scan cargo-audit script-search-rebuild memory-search-rebuild triage-relations teleocr-server embgemma-server granite-server llamacpp-build llamacpp-health llamacpp-start llamacpp-stop llamacpp-status llamacpp-restart quack-start quack-stop quack-status quack-restart quack-health hyper-star-centrality hyper-spectral-check hyper-predict-bank hyper-check hyper-fresh hyper-core-periphery-check csr csr-check csr-rebuild convo-search-rebuild convo-search-check analytics-parquet analytics-fresh app-server schema-check schema-dump bili-status bili-monitor bili-stop-monitor bili-report bili-snap bili-watch-event bili-thresh-replay cosupply-score answerability-probe answerability-router answerability-coverage write-census okf-concepts
 
 help:           ## Show available targets (alphabetical; entries generated from the ## annotations — keep both in sync)
 > @echo "FinData targets (alphabetical):"
@@ -119,6 +119,7 @@ help:           ## Show available targets (alphabetical; entries generated from 
 > @echo "  graph-algos              Smoke test the Onager algorithm layer (all 14 metrics, no writes)"
 > @echo "  graph-matching           Print supplier→consumer max bipartite matching (S2 SciPy lane)"
 > @echo "  graph-mst                Print the MST/MSF backbone (S1 SciPy lane) whole-graph spanning forest"
+> @echo "  graph-mst-resilience     Print the full-graph bridge census cross-referenced with the MSF backbone (graph_lane_unlocks S4)"
 > @echo "  graph-rebuild            Rebuild the disk-based DuckDB cache from SQLite, data-only (run after parse_newsletter --apply / derive-relations)"
 > @echo "  graph-rebuild-bench      Measure the production graph-rebuild cost ladder (tests/bench_rebuild_scale.py; opt-in, NOT a perf leg)"
 > @echo "  graph-smoke              Quick smoke test of the graph query layer (sector-of + neighbors)"
@@ -156,6 +157,7 @@ help:           ## Show available targets (alphabetical; entries generated from 
 > @echo "  mojo-test                Run Mojo/tests/*.mojo test suites via mojo run (qa leg 2026-11-24; machinery in Makefile.mojo)"
 > @echo "  near-duplicates          Report near-duplicate note pairs above cosine 0.9 (rename tripwire; READ-ONLY)"
 > @echo "  ocr-version-check        Assert the OCR binary matches the pinned version (helpers/misc/ocr_pin.py; advisory)"
+> @echo "  okf-concepts             Check the OKF concept-note set against the ontology rosters (APPLY=1 emits into memory/okf_concepts)"
 > @echo "  onager-build             RETIRED 2026-11-20 — onager loads from the signed upstream 2.0.1 distribution (INSTALL onager FROM community;); the vendored build is superseded (see vendor/onager/PROVENANCE.md). Target kept as a no-op guide."
 > @echo "  parity                   Byte-compare registered refactor targets against REF (default HEAD) across pinned hash seeds (warns; STRICT=1 to gate)"
 > @echo "  perf                     Run wall-clock perf benchmarks, print timing table, and append to outputs/perf_report.md"
@@ -433,6 +435,9 @@ co-supply-peers: ## Print co-supply buyer-pair report, shared-supplier ranking (
 
 graph-mst:      ## Print the MST/MSF backbone (S1 SciPy lane) whole-graph spanning forest
 > python3 helpers/graph/l1_mst.py mst-backbone --format summary
+
+graph-mst-resilience: ## Print the full-graph bridge census cross-referenced with the MSF backbone (graph_lane_unlocks S4)
+> python3 helpers/graph/l1_mst.py mst-backbone --format resilience
 
 analytics:       ## Read-only analytics over the git-tracked Parquet snapshot (A3; arg = report name)
 > python3 helpers/graph/analytics.py $(REPORT)
@@ -871,6 +876,13 @@ derive-cited-in-rebuild: ## derive-cited-in + graph-rebuild — the paired run c
 > python3 helpers/graph/derive_cited_in.py --apply
 > python3 helpers/graph/query.py rebuild
 > @echo "✓ editions derived AND DuckDB cache rebuilt (derive-cited-in + graph-rebuild)"
+
+# Ontology concept notes (prototype, 2026-12-19): the rosters of
+# doc/design/ontology.md rendered as OKF notes under memory/okf_concepts.
+# Check is read-only; APPLY=1 emits + prunes.
+okf-concepts: ## Check the OKF concept-note set against the ontology rosters (APPLY=1 emits into memory/okf_concepts)
+> python3 helpers/misc/okf_concepts.py $(if $(APPLY),--apply) $(if $(OUT),--out $(OUT))
+> @echo "✓ concept notes $(if $(APPLY),emitted,checked)"
 
 # READ-ONLY preview of the whole derive-* family (2026-08-19): the companion
 # to the all-writes-explicit doctrine — every apply is opt-in, so this is the

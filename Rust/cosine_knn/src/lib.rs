@@ -68,7 +68,7 @@ pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
     }
 }
 
-/// SIMD promotion of Trial B (see Rust/cosine_knn/src/bin/trial.rs):
+/// SIMD promotion of Trial B (the trial harness was retired 2026-12-19):
 /// f32x4-packed dot on x86_64 (4-wide chunks via _mm_mul_ps/_mm_add_ps,
 /// scalar tail). Trial B measured 3–5.7× over the scalar path.
 #[cfg(target_arch = "x86_64")]

@@ -2860,6 +2860,24 @@ def check_ontology_doc_rosters(doc_path: Path | None = None) -> list[str]:
     return failures
 
 
+# --- OKF concept notes: ontology rosters rendered as OKF ------------------- #
+
+OKF_CONCEPTS_DIR = Path("memory/okf_concepts")
+
+
+def check_okf_concept_notes() -> list[str]:
+    """Validate the generated concept-note set against the ontology rosters.
+
+    The note set is operator-local (``memory/`` is gitignored), so an absent
+    directory is a silent skip; when present, every registry value must have
+    exactly one valid note and no note may name a value the registries no
+    longer carry (helpers/misc/okf_concepts.py --check).
+    """
+    from helpers.misc.okf_concepts import check_concept_notes
+
+    return check_concept_notes(REPO_ROOT / OKF_CONCEPTS_DIR)
+
+
 def check_coverage_ledger() -> tuple[list[str], list[str]]:
     """security-coverage arc (#247b S3): API-route coverage ledger enforcement.
 
@@ -3089,6 +3107,9 @@ CHECKS = [
     ("Data format (parquet zstd + Arrow in flight)", check_data_format),
     # ontology_governance S0: master-doc rosters vs code registries
     ("Ontology doc rosters", check_ontology_doc_rosters),
+    # OKF concept notes: the ontology rosters rendered as OKF notes
+    # (operator-local memory/okf_concepts; silent skip when absent)
+    ("OKF concept notes", check_okf_concept_notes),
     # c901_complexity_debt S1: suppressions that no longer suppress anything
     # (advisory — surfaces drift, never gates the QA leg)
     ("Dead C901 noqas", check_dead_c901_noqa),

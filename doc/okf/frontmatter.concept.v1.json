@@ -1,0 +1,210 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "frontmatter.concept.v1.json",
+  "title": "Concept note frontmatter (v1)",
+  "description": "Structural contract for generated ontology concept notes (<out>/<scheme>/<concept>.md, emitted by helpers/misc/okf_concepts.py). One note per registry value; the registries stay authoritative and this note set is a machine-readable OKF rendering of them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "title",
+    "type",
+    "scheme",
+    "concept",
+    "normalized_name",
+    "permalink",
+    "tags",
+    "created",
+    "last_modified",
+    "source_ref"
+  ],
+  "properties": {
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Human-readable label; the registry value with underscores expanded."
+    },
+    "type": {
+      "const": "concept",
+      "description": "Note type discriminator \u2014 always 'concept'."
+    },
+    "scheme": {
+      "enum": [
+        "edge_type",
+        "hyperedge_type",
+        "event_type",
+        "concept_scheme"
+      ],
+      "description": "Which ontology roster this concept belongs to (doc/design/ontology.md \u00a72)."
+    },
+    "concept": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]+$",
+      "description": "The registry value exactly as the code constant carries it."
+    },
+    "normalized_name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9&._\\- ]+$",
+      "description": "Filename-derived canonical name; matches filename minus .md."
+    },
+    "permalink": {
+      "type": "string",
+      "pattern": "^/concepts/[a-z0-9_]+/[a-z0-9_]+$",
+      "description": "Stable identifier: /concepts/<scheme>/<concept>."
+    },
+    "tags": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9_]+/[a-z0-9_]+$"
+      },
+      "description": "Namespaced lowercase tags (ontology/concept, scheme/<scheme>)."
+    },
+    "created": {
+      "$ref": "#/$defs/isoDate"
+    },
+    "last_modified": {
+      "$ref": "#/$defs/isoDate"
+    },
+    "source_ref": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Authoritative registry: <module path>::<symbol>."
+    },
+    "mapped_store": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Store tables/artifacts where the concept is realized (graph_edges, hyper_edges, ...)."
+    },
+    "synonyms": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Alternative labels (SKOS altLabel-shaped)."
+    },
+    "broader": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Parent concepts (SKOS broader-shaped)."
+    },
+    "narrower": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Child concepts (SKOS narrower-shaped)."
+    },
+    "related": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Associative links (SKOS related-shaped)."
+    },
+    "generated": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "OKF v0.2 \u00a75.2 \u2014 who wrote this content and when (provenance).",
+      "properties": {
+        "by": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Actor convention: <producer>/<version> | human:<id> | process:<id>."
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}[Tt].*$",
+          "description": "ISO 8601 datetime of last meaningful content change (UTC recommended)."
+        }
+      },
+      "required": [
+        "by",
+        "at"
+      ],
+      "x-okf-version": "0.2"
+    },
+    "verified": {
+      "type": "array",
+      "description": "OKF v0.2 \u00a75.2/\u00a75.3 \u2014 independent confirmations. Array (never bare map) at write time.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "by": {
+            "type": "string",
+            "description": "Verifier; human:<id> => human-reviewed trust tier."
+          },
+          "at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}[Tt].*$",
+            "description": "ISO 8601 datetime of the verification."
+          }
+        },
+        "required": [
+          "by",
+          "at"
+        ]
+      },
+      "x-okf-version": "0.2"
+    },
+    "sources": {
+      "type": "array",
+      "description": "OKF v0.2 \u00a75.1 \u2014 materials this concept derives from.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Stable key; joins body footnotes [^id]."
+          },
+          "resource": {
+            "type": "string",
+            "minLength": 1,
+            "description": "REQUIRED. URL or bundle-relative (/Reports/...) path."
+          },
+          "title": {
+            "type": "string",
+            "description": "Human-readable source title."
+          }
+        },
+        "required": [
+          "id",
+          "resource"
+        ]
+      },
+      "x-okf-version": "0.2"
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "stable",
+        "deprecated"
+      ],
+      "description": "OKF v0.2 \u00a75.4 \u2014 lifecycle state; absent = stable.",
+      "x-okf-version": "0.2"
+    },
+    "stale_after": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "OKF v0.2 \u00a75.5 \u2014 absolute stale date (YYYY-MM-DD); today >= stale_after => stale.",
+      "x-okf-version": "0.2"
+    }
+  },
+  "$defs": {
+    "isoDate": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "ISO calendar date (YYYY-MM-DD); PyYAML date objects are normalized to ISO strings before checking."
+    }
+  }
+}

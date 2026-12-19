@@ -352,10 +352,14 @@ distinct classes over 14,965 role-tagged `group` incidences on 2026-12-05
 (4,210 `group` incidences untagged). The
 proposal's original shape — class-split sets, one label per
 filer:class, exact per-incidence roles — is a one-line keying change
-away if the dominant-class rule proves too coarse. Known limitation
-shared with all non-event families: apply is ADD/UPDATE only, so a
-disclosure set whose filer stops reporting lingers until a convergence
-pass exists for `group` (the event family has one; `group` does not).
+away if the dominant-class rule proves too coarse. Convergence (graph_lane_unlocks S2, #460): apply is still ADD/UPDATE
+only, but `group` now converges like the event family in
+`derive_hyperedges.py`'s apply path — `prune_stale_group_edges` drops
+whole labels the collector no longer produces (a filer that stopped
+reporting, an edited curated `$.group` dyad; live at landing: 1 stale of
+507 dropped) and `compact_group_membership` drops member incidences with
+no current dyad under a surviving label (`family:*`/`mnc:*` seed labels
+are exempt from the member-level compaction).
 
 ### 2.6 Entity types (documented)
 
@@ -381,6 +385,7 @@ Spine proposal filing the full resolution:
 - company
 - country
 - edition
+- exchange
 - index
 - institution
 - person
@@ -390,6 +395,13 @@ Spine proposal filing the full resolution:
 - theme
 
 <!-- /roster -->
+
+`exchange` joined 2026-12-04 with the `home_country`/`listed_in`
+split (§2.1): venues are entities of their own kind, not countries.
+The roster is documented-only (no shared code constant exports the
+live `entities.entity_type` set), so it is verified against the store
+rather than gated: `memory/graph.duckdb` `v_node.kind` carries exactly
+these kinds.
 
 ### 2.7 Concept schemes (documented)
 

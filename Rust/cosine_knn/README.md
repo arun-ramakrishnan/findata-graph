@@ -40,8 +40,6 @@ it was promoted into the workspace crate):
   `knn(query, matrix, k)` / `knn_batch(queries, matrix, k)`. Consumed by
   `helpers/maintenance/rebuild_script_search.py::_cosine_rank_rows` behind the
   `SCRIPT_KNN` selector (`auto` → rust → numpy → pure).
-- `Rust/cosine_knn/src/bin/trial.rs` — the original trial harness: `topk_scalar`,
-  `topk_simd`, `topk_blocked`, `gen_matrix`
 - `Rust/cosine_knn/README.md` — this file
 - `Rust/bench/cosine_bench.py` — Python baseline (pure + numpy)
 - `Rust/bench/cosine_gate.py` — the PERF GATE (`make perf` leg

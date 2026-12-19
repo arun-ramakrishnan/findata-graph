@@ -37,8 +37,7 @@ before it became a workspace crate):
 
 - `Rust/embed_cache/Cargo.toml` — sha2 0.10 (with `asm`), rusqlite 0.41.1 (bundled; RUSTSEC-2026-0459 bump 2026-11-09), hex 0.4
 - `Rust/embed_cache/src/lib.rs` — `sha256_hex`, `lookup_batch`, `decode_embedding`
-- `Rust/embed_cache/src/bin/trial.rs` — `bench_sha256`, `bench_sqlite_insert`, `bench_sqlite_lookup`, `bench_full_pipeline`; prints the `openssl speed sha256` reference at startup
-- `Rust/embed_cache/src/bin/embed-cache-lookup.rs`, `Rust/embed_cache/src/bin/sha_s2.rs`
+- `Rust/embed_cache/src/bin/embed-cache-lookup.rs`
 - `Rust/embed_cache/README.md` — this file
 - `Rust/bench/embed_cache_bench.py` — Python baseline (same corpus sizes)
 
@@ -70,7 +69,7 @@ stores always use Python.
 
 Settles the parked S2 item above. Prerequisites now satisfied on this host
 (`libssl-dev` 3.5.5, pkg-config; `openssl` crate 0.10.81). Same corpus and
-harness as `trial.rs`, hashed with the reusable `Hasher` (new/update/finish —
+harness as the retired `trial.rs` (removed 2026-12-19), hashed with the reusable `Hasher` (new/update/finish —
 mirrors hashlib's per-call churn), timed the same minute as a Python hashlib
 best-of run:
 
@@ -91,4 +90,4 @@ setup + digest alloc, <1% of pipeline wall. embed_cache stays
 backup-only — raw SHA-256 was never the bottleneck — but the S2 gap is
 now measured-settled instead of parked on prerequisites.
 
-Build: `cd Rust && cargo build --release -p embed_cache --bin sha_s2 && ./target/release/sha_s2`
+Build: `cd Rust && cargo build --release -p embed_cache --bin embed-cache-lookup`

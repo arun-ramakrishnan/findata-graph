@@ -182,8 +182,10 @@ class TestSchemasSelfValidate:
     def test_dir_to_type_covers_all_schema_files(self):
         # "proposal" is deliberately NOT in DIR_TO_TYPE (corpus_uniformity
         # S3): proposals live under doc/improvements, walked by the
-        # decoupled second loop in check_frontmatter_schema.
-        expected = set(FMS.SCHEMA_FILES) - {"proposal"}
+        # decoupled second loop in check_frontmatter_schema. "concept" is
+        # not either: ontology concept notes are generated into
+        # memory/okf_concepts (helpers/misc/okf_concepts.py).
+        expected = set(FMS.SCHEMA_FILES) - {"proposal", "concept"}
         assert set(FMS.DIR_TO_TYPE.values()) == expected
 
 

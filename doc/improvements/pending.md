@@ -1488,9 +1488,13 @@ Open items below keep their revisit triggers inline; executed work is compressed
 - **Coverage-sweep #569 parked operator calls — OPEN, filed 2026-11-25**
   (`test_coverage_gap_sweep_nov24`, archived as #569): (1) `db_engine_2k` leg added alongside `db_engine_10k` in
   `tests/run_perf_benchmarks.py` (budget 25.0; 2000 rows ≈ 12.7 s
-  measured) — operator can drop the 10k leg if the run is too long; (2) T2 triage: `Rust/embed_cache/src/bin/sha_s2.rs` and
-  `trial.rs` have zero production callers — propose deletion, operator
-  call; (3) five SQLite-dialect schema guards in `tests/test_static_checks.py`
+  measured) — operator can drop the 10k leg if the run is too long;
+  (2) T2 triage: `Rust/embed_cache/src/bin/sha_s2.rs` and
+  `trial.rs` (and `Rust/cosine_knn/src/bin/trial.rs`) have zero
+  production callers (re-verified 2026-12-19) — propose deletion,
+  operator call; tracked in
+  `proposals/graph_lane_unlocks_residual_2026_12_19.md` S3/S4;
+  (3) five SQLite-dialect schema guards in `tests/test_static_checks.py`
   (engine-aware via `_is_duckdb_conn` since the DuckDB cutover) — DONE; pending.md stale; (4) `convo-fresh-check` stays
   parked on live-session drift; (5) gate-timing-watch contended pair
   (`maint/graph-rebuild` 0.6→6.8, `maint/stamp-centrality` 31→87.1)

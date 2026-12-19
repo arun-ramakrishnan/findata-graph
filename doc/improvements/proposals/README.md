@@ -38,7 +38,9 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
-*(none)*
+- `graph_lane_unlocks_residual_2026_12_19.md` (graph/, filed 2026-12-19) —
+  MST backbone resilience consumer wiring + the group/index record close-out
+  + two parked operator calls (dead Rust trial bins, the 2k perf leg).
 
 ## Archived proposals
 
