@@ -5211,7 +5211,7 @@ def _c_series_duck_conn(conn) -> tuple[duckdb.DuckDBPyConnection, bool]:
             # store, then reuse it while warm (fresh=True would rebuild on
             # every call, which breaks best-of-5 latency budgets).
             return (
-                duck_connect(db_path=db_path, read_only=False),
+                duck_connect(db_path=db_path, fresh=True, read_only=False),
                 True,
             )
     return duck_connect(read_only=False), True

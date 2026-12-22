@@ -2,6 +2,8 @@
 # 2026-10-26) — the Mojo-pinned-toolchain analogue: reproducible builds, and
 # the lint/format components are declared here rather than remembered.
 # Bumps are a deliberate diff; Cargo.lock updates may trail rustup updates.
+# Bumped 1.99.1 → 1.100.1 on 2026-12-22 (operator go; stable-only pin policy
+# 2026-12-22: never a nightly pin).
 [toolchain]
-channel = "1.99.1"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]

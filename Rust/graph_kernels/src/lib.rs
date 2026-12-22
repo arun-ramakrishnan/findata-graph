@@ -12,7 +12,7 @@
 //!
 //! Semantics — byte-for-byte the numbers `helpers/graph/stats.py`
 //! derives from a full scipy all-pairs matrix (`_chain_dist_stats`):
-//! - hist[d] counts ORDERED pairs (a, b), a != b, with dist(a, b) = d
+//! - `hist[d]` counts ORDERED pairs (a, b), a != b, with dist(a, b) = d
 //!   under BFS over out-neighbours only; callers pass symmetric CSR for
 //!   undirected graphs (same orientation contract as the incumbent
 //!   frontier BFS in stats.py).
@@ -20,8 +20,8 @@
 //! - median = mean of order statistics k1 = (total-1)//2 and
 //!   k2 = total//2 over the integer vals>0 population — np.median of
 //!   the same multiset;
-//! - diameter = max d with hist[d] > 0 (0 when no edges), ties =
-//!   hist[diameter], total = hist.sum() (all ordered, i.e. NOT halved;
+//! - diameter = max d with `hist[d]` > 0 (0 when no edges), ties =
+//!   `hist[diameter]`, total = hist.sum() (all ordered, i.e. NOT halved;
 //!   callers halve for canonical a<b counting where their mode does).
 //!
 //! Performance (i5-6500, 4C/4T, 2026-11-09 survey): live ALL projection
@@ -53,7 +53,7 @@ pub const PARALLEL_THRESHOLD: usize = 1_024;
 /// Roots per rayon task; each task owns scratch (stamp + two frontiers).
 const ROOT_CHUNK: usize = 256;
 
-/// Per-sweep scratch for [`bfs_hist`]: the epoch stamp array plus the two
+/// Per-sweep scratch for `bfs_hist`: the epoch stamp array plus the two
 /// frontier buffers. One struct so the sweep signature stays under
 /// clippy's argument ceiling and the caller owns exactly one lifetime.
 pub struct BfsScratch {

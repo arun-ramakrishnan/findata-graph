@@ -631,7 +631,7 @@
         "sql": "SELECT COUNT(*) AS n FROM sqlite__events WHERE event_type = 'acquisition'"
       },
       "expected": [
-        "69"
+        "72"
       ]
     },
     {

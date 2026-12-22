@@ -18140,3 +18140,32 @@ Unity Catalog assessment (typed pages = the one adaptable part).
 `entity_type` deferred (no shared constant); no Turtle export (no
 consumer). 9 new tests; 84 passed across the frontmatter/concept suites;
 ruff, md-lint and `search-fresh` clean.
+
+## 622. Rust compiler tools 2026-12-22 — rustdoc warning gate, coverage lane, toolchain pin bump
+
+The Rust build tooling gained two plain compiler tools on top of the
+existing gates (`rustfmt` qa check, `clippy -D warnings`, `cargo-deny`,
+`cargo-audit`, `cargo test --workspace`). `make rust-doc` runs
+`RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` and rides the
+qa pytest leg as `tests/test_lint_gates.py::test_rust_doc_footprint_clean`
+(SKIPs without cargo); its first run surfaced four real warnings in
+`Rust/graph_kernels/src/lib.rs` (bare `hist[d]` / `hist[diameter]`
+fragments parsed as intra-doc links, `BfsScratch` linking the private
+`bfs_hist`), all fixed. `make rust-coverage` (advisory) wraps
+`cargo llvm-cov --workspace --html --output-dir target/llvm-cov`; the
+first summary after the pin bump read TOTAL 58.78% lines (`embed_cache`
+lib 96.35%, `graph_kernels` 52.77%, `cosine_knn` 70.00%, the
+`embed-cache-lookup` bin 0% because its integration path is driven from
+the Python tests). The toolchain pin moved 1.99.1 → 1.100.1 (stable;
+stable-only policy, never nightly) with rust-doc / rust-clippy /
+rust-test / rust-coverage green and no formatting churn. Miri was
+declined (nightly-only, and it cannot interpret the AVX2 intrinsics that
+carry the UB risk) and kept as a manual forensic recipe in
+`doc/local/engineering/rust_analyzers.md`; TSan parked (no
+shared-mutable state), LVing declined (research CPG stack over LLVM IR).
+ASan stays deferred (nightly `-Zsanitizer`). The jemalloc caveat is
+recorded: the repo's jemalloc is the Makefile `LD_PRELOAD` for Python
+recipes, so sanitizer lanes must run without `JEMALLOC=1` (Miri is
+unaffected), and no Rust-side jemalloc was adopted (operator call
+2026-12-22). Targeted suites only: lint gates, proposal lifecycle,
+Makefile help, md-lint, search-fresh.

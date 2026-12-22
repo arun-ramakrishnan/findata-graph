@@ -34,6 +34,7 @@ scaling assertions belong in pytest.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -184,3 +185,30 @@ def test_rust_format_footprint_clean():
     assert r.returncode == 0, (
         f"cargo fmt would change files (run: make rust-format):\n{r.stdout}\n{r.stderr}"
     )
+
+
+# ---------------------------------------------------------------------------
+# 5 — rustdoc warnings over the Rust footprint
+# ---------------------------------------------------------------------------
+def test_rust_doc_footprint_clean():
+    """`cargo doc --workspace --no-deps` with `RUSTDOCFLAGS=-D warnings`.
+
+    Catches broken intra-doc links and rustdoc/code-block drift that the
+    compile-only gates miss (rust_compiler_tools S1). Read-only probe (writes
+    target/doc only); fix is `make rust-doc`. SKIPs cleanly without cargo
+    (frozen-toolchain machines keep qa green).
+    """
+    cargo = shutil.which("cargo") or Path.home() / ".cargo" / "bin" / "cargo"
+    if not Path(cargo).is_file():
+        pytest.skip("cargo not installed — Rust/ docs ungated")
+    env = os.environ.copy()
+    env["RUSTDOCFLAGS"] = "-D warnings"
+    r = subprocess.run(  # noqa: S603  # resolved binary, no shell
+        [str(cargo), "doc", "--workspace", "--no-deps"],
+        capture_output=True,
+        text=True,
+        cwd=REPO_ROOT / "Rust",
+        env=env,
+        check=False,
+    )
+    assert r.returncode == 0, f"rustdoc warnings (run: make rust-doc):\n{r.stdout}\n{r.stderr}"

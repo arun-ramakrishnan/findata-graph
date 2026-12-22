@@ -180,6 +180,11 @@ def test_note_schemas_and_templates_paired():
     assert schemas, "doc/okf frontmatter schemas went missing"
     on_disk: set[tuple[str, str]] = set()
     for schema in schemas:
+        if schema.name == "frontmatter.concept.v1.json":
+            # Generated notes (helpers/misc/okf_concepts.py) render from the
+            # schema directly; there is no seed template, so the seed<->schema
+            # pairing model (corpus_uniformity §2.1) does not apply. Exempt.
+            continue
         doc = json.loads(schema.read_text(encoding="utf-8"))
         target = doc.get("x-template")
         assert target, f"{schema.name} lost its x-template back-pointer"

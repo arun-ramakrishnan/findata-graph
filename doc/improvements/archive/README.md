@@ -89,6 +89,12 @@ commit, referenced by nothing). Entry numbers point at
   two fusion fixes, bank 24/24 top-3. Measured: 414 commits, 740 KB WHY/WHAT
   messages, patch text 165.6 MB → 74.5 MB after noise-exclude — completed.md #407
 
+## rust/ — Rust toolchain and kernel lanes
+- [`rust_compiler_tools_2026_12_22.md`](rust/rust_compiler_tools_2026_12_22.md) —
+  rustdoc warning gate + coverage lane + toolchain pin 1.100.1; Miri
+  declined (manual recipe kept), TSan parked, LVing declined, ASan
+  deferred — completed.md #622
+
 ## security/ — Security arcs over the API + ingestion surface
 
 - [`cloudflare_audit_adoption.md`](security/cloudflare_audit_adoption.md) —
