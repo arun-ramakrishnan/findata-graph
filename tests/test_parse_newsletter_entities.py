@@ -396,6 +396,40 @@ class TestSectorCommentary:
         )
         assert pn._detect_sector_commentary(content, {"HDFC Bank"}) == []
 
+    def test_s9_uncovered_attribution_styles_route(self):
+        """S9 calibration (2026-12-24): the attribution styles named in
+        pending.md as uncovered by S6's first cut route to the sector note."""
+        names = {"HDFC Bank", "ICICI Bank", "Axis Bank"}
+        for marker in (
+            "In a note dated 3 March, the desk flagged margin pressure across lenders.",
+            "The street expects private banks to re-rate from here.",
+            "— Rahul Jain, Research Associate, JM Financial",
+            "Our equity research desk turned positive on lenders.",
+            "Channel checks suggest deposit growth is bottoming.",
+        ):
+            content = (
+                "## BFSI Sector Preview\n"
+                "\n"
+                f"{marker}\n"
+                "\n"
+                "HDFC Bank, ICICI Bank and Axis Bank are the three names we track here.\n"
+            )
+            out = pn._detect_sector_commentary(content, names)
+            assert len(out) == 1, marker
+            assert set(out[0][2]) == names
+
+    def test_s9_management_voice_never_routes(self):
+        """Management language with forward-looking words still does NOT
+        count as an analyst marker when no attribution phrase is present."""
+        content = (
+            "## Capital allocation outlook\n"
+            "\n"
+            "Management expects HDFC Bank, ICICI Bank and Axis Bank to grow "
+            "credit at 12-14% next year; our guidance is unchanged.\n"
+        )
+        names = {"HDFC Bank", "ICICI Bank", "Axis Bank"}
+        assert pn._detect_sector_commentary(content, names) == []
+
 
 class TestListedIssues:
     """S8: listing prose contradicts a stub's listed: false; entities

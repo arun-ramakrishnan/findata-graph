@@ -856,10 +856,19 @@ def _mentioned_in(text: str, index: list[tuple[re.Pattern, str]]) -> set:
     return {name for rx, name in index if rx.search(text)}
 
 
+# S6/S9: phrases that attribute a view to a non-management speaker (analyst,
+# brokerage, research desk, street, channel-check-based note). A section
+# routes to the sector note only when it is a free-form heading (never a
+# `## <Company> | ...` heading), carries one of these markers, and names
+# >= 3 companies. S9 calibration (2026-12-24) added the uncovered styles
+# named in pending.md: "in a note dated…", "street expects", research title
+# lines ("equity research", "research associate"), and channel checks.
 _ANALYST_MARKER_RE = re.compile(
-    r"\banalysts?\b|\bresearch (?:analyst|lead|head)\b|\bhead of research\b"
+    r"\banalysts?\b|\bresearch (?:analyst|associate|lead|head)\b"
+    r"|\bequity research\b|\bhead of research\b"
     r"|\bbrokerage\b|\bsell[- ]side\b|\bbuy[- ]side\b|\binvestment bank\b"
-    r"|\bbroker note\b",
+    r"|\bbroker note\b|\bnote dated\b"
+    r"|\bstreet (?:is )?expect(?:s|ing|ations?)\b|\bchannel[- ]checks?\b",
     re.IGNORECASE,
 )
 

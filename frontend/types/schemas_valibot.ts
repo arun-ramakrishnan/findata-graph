@@ -438,6 +438,56 @@ export const SemanticResponseSchema = v.object({
     neighbors: v.array(SemanticNeighborSchema),
 });
 
+export const HyperFamilyCountSchema = v.object({ edge_type: v.string(), n: v.number() });
+
+export const HyperTopEdgeSchema = v.object({
+    edge_type: v.string(),
+    label: v.string(),
+    members: v.number(),
+});
+
+export const HyperBlocksSchema = v.object({ n: v.number(), largest: v.number() });
+
+export const HyperStructureResponseSchema = v.object({
+    n_hyperedges: v.number(),
+    n_incidences: v.number(),
+    families: v.array(HyperFamilyCountSchema),
+    top: v.array(HyperTopEdgeSchema),
+    blocks: v.nullable(HyperBlocksSchema),
+    min_k: v.optional(v.number()),
+    dropped: v.optional(v.number()),
+});
+
+export const HyperEdgeMemberSchema = v.object({
+    name: v.string(),
+    role: v.nullable(v.string()),
+    valid_from: v.nullable(v.string()),
+});
+
+export const HyperEdgeResponseSchema = v.object({
+    edge_type: v.string(),
+    label: v.string(),
+    members: v.array(HyperEdgeMemberSchema),
+    min_k: v.optional(v.number()),
+    dropped: v.optional(v.number()),
+});
+
+export const HyperNeighborEdgeSchema = v.object({
+    edge_type: v.string(),
+    label: v.string(),
+    role: v.nullable(v.string()),
+});
+
+export const HyperCoMemberSchema = v.object({ name: v.string(), shared: v.number() });
+
+export const HyperNeighborsResponseSchema = v.object({
+    entity: v.string(),
+    hyperedges: v.array(HyperNeighborEdgeSchema),
+    co_members: v.array(HyperCoMemberSchema),
+    min_k: v.optional(v.number()),
+    dropped: v.optional(v.number()),
+});
+
 export const EntitiesResponseSchema = v.object({
     entities: v.array(VaultEntitySchema),
     total_count: v.number(),

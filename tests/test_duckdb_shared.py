@@ -49,7 +49,7 @@ class TestSqlLit:
         assert ds.sql_lit(dt.date(2026, 12, 17)) == "'2026-12-17'::DATE"
         assert ds.sql_lit(dt.datetime(2026, 12, 17, 15, 33)) == "'2026-12-17 15:33:00'::TIMESTAMP"
         assert (
-            ds.sql_lit(dt.datetime(2026, 12, 17, 15, 33, tzinfo=dt.timezone.utc))
+            ds.sql_lit(dt.datetime(2026, 12, 17, 15, 33, tzinfo=dt.UTC))
             == "'2026-12-17T15:33:00+00:00'::TIMESTAMPTZ"
         )
         assert ds.sql_lit(dt.time(9, 30)) == "'09:30:00'::TIME"

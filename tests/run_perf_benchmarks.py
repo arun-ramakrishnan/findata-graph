@@ -726,6 +726,14 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     # The leg still guards the in-transaction per-statement class (~0.48
     # ms/row) against the set-based one; a regression back to per-row
     # autocommit lands at ~70 s and must stay red.
+    # 2026-12-24 (graph_lane_unlocks_residual S4): the db_engine_2k twin
+    # was DROPPED as redundant — same script and code path, and after the
+    # S1 one-txn fix the 10k leg no longer needs the cheap twin.
+    # Measured 2026-12-24 (box load ~3.4), executemany / bulk rewrite:
+    #   db_engine_10k  5.3697 / 5.7994 / 5.5619 s · 0.4266 / 0.3287 / 0.2981 s
+    #   db_engine_2k   1.1586 / 1.1982 / 1.1260 s · 0.2623 / 0.2506 / 0.2607 s
+    # Keep the 10k leg: larger n = lower relative noise, and the per-row
+    # autocommit regression class lands at ~70 s (2k would land ~14 s).
     #   hyper_trails   0.94/0.87/0.94s (--sources 200, build_bipartite
     #                   from the live research store each invocation).
     #   context_pack   1.21/1.26/1.17s (INFY.NS read over the live
@@ -740,17 +748,6 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
             "10000",
         ],
         12.0,
-    ),
-    (
-        "db_engine_2k",
-        [
-            "helpers/bench/db_engine_write_bench.py",
-            "--db",
-            "{scratch}/db_engine_bench_2k.duckdb",
-            "--rows",
-            "2000",
-        ],
-        4.0,
     ),
     (
         "hyper_trails",

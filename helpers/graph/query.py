@@ -5208,10 +5208,26 @@ def _c_series_duck_conn(conn) -> tuple[duckdb.DuckDBPyConnection, bool]:
         db_path = Path(row[2]) if row else None
         if db_path is not None and Path(db_path) != DB_PATH:
             # Fixture isolation: build a sibling .duckdb for this scratch
-            # store, then reuse it while warm (fresh=True would rebuild on
-            # every call, which breaks best-of-5 latency budgets).
+            # store, then reuse it while warm (fresh=True on every call
+            # rebuilds per request and breaks best-of-5 latency budgets —
+            # test_api_availability_budgets /api/graph/co-mentions).
+            # Rebuild only when the sqlite source is newer than the sibling
+            # cache: fixture callers insert rows directly, which never bumps
+            # db_meta.generation, so _is_warm alone cannot see the change
+            # (test_wrapper_parity_fuzz caught stale sibling reads).
+            sibling = db_path.with_suffix(".duckdb")
+            fresh = True
+            try:
+                if (
+                    sibling != db_path
+                    and sibling.exists()
+                    and sibling.stat().st_mtime_ns > db_path.stat().st_mtime_ns
+                ):
+                    fresh = False
+            except OSError:
+                fresh = True
             return (
-                duck_connect(db_path=db_path, fresh=True, read_only=False),
+                duck_connect(db_path=db_path, fresh=fresh, read_only=False),
                 True,
             )
     return duck_connect(read_only=False), True

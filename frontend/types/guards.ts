@@ -480,6 +480,78 @@ export const isSemanticResponse: Guard = (value) => {
     return `${where}: ${issue.message}`;
 };
 
+export const isHyperFamilyCount: Guard = (value) => {
+    const result = v.safeParse(S.HyperFamilyCountSchema, value);
+    if (result.success) return null;
+    const issue = result.issues[0];
+    const where = v.getDotPath(issue) ?? "(root)";
+    return `${where}: ${issue.message}`;
+};
+
+export const isHyperTopEdge: Guard = (value) => {
+    const result = v.safeParse(S.HyperTopEdgeSchema, value);
+    if (result.success) return null;
+    const issue = result.issues[0];
+    const where = v.getDotPath(issue) ?? "(root)";
+    return `${where}: ${issue.message}`;
+};
+
+export const isHyperBlocks: Guard = (value) => {
+    const result = v.safeParse(S.HyperBlocksSchema, value);
+    if (result.success) return null;
+    const issue = result.issues[0];
+    const where = v.getDotPath(issue) ?? "(root)";
+    return `${where}: ${issue.message}`;
+};
+
+export const isHyperStructureResponse: Guard = (value) => {
+    const result = v.safeParse(S.HyperStructureResponseSchema, value);
+    if (result.success) return null;
+    const issue = result.issues[0];
+    const where = v.getDotPath(issue) ?? "(root)";
+    return `${where}: ${issue.message}`;
+};
+
+export const isHyperEdgeMember: Guard = (value) => {
+    const result = v.safeParse(S.HyperEdgeMemberSchema, value);
+    if (result.success) return null;
+    const issue = result.issues[0];
+    const where = v.getDotPath(issue) ?? "(root)";
+    return `${where}: ${issue.message}`;
+};
+
+export const isHyperEdgeResponse: Guard = (value) => {
+    const result = v.safeParse(S.HyperEdgeResponseSchema, value);
+    if (result.success) return null;
+    const issue = result.issues[0];
+    const where = v.getDotPath(issue) ?? "(root)";
+    return `${where}: ${issue.message}`;
+};
+
+export const isHyperNeighborEdge: Guard = (value) => {
+    const result = v.safeParse(S.HyperNeighborEdgeSchema, value);
+    if (result.success) return null;
+    const issue = result.issues[0];
+    const where = v.getDotPath(issue) ?? "(root)";
+    return `${where}: ${issue.message}`;
+};
+
+export const isHyperCoMember: Guard = (value) => {
+    const result = v.safeParse(S.HyperCoMemberSchema, value);
+    if (result.success) return null;
+    const issue = result.issues[0];
+    const where = v.getDotPath(issue) ?? "(root)";
+    return `${where}: ${issue.message}`;
+};
+
+export const isHyperNeighborsResponse: Guard = (value) => {
+    const result = v.safeParse(S.HyperNeighborsResponseSchema, value);
+    if (result.success) return null;
+    const issue = result.issues[0];
+    const where = v.getDotPath(issue) ?? "(root)";
+    return `${where}: ${issue.message}`;
+};
+
 export const isEntitiesResponse: Guard = (value) => {
     const result = v.safeParse(S.EntitiesResponseSchema, value);
     if (result.success) return null;

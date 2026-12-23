@@ -37,6 +37,9 @@ import type {
     GraphCloudResponse,
     GraphPositionsResponse,
     GraphRefreshResponse,
+    HyperEdgeResponse,
+    HyperNeighborsResponse,
+    HyperStructureResponse,
     LinkPredictionResponse,
     MetricGroupsResponse,
     MetricRankedResponse,
@@ -64,6 +67,9 @@ import {
     isGraphCloudResponse,
     isGraphPositionsResponse,
     isGraphRefreshResponse,
+    isHyperEdgeResponse,
+    isHyperNeighborsResponse,
+    isHyperStructureResponse,
     isLinkPredictionResponse,
     isMetricGroupsResponse,
     isMetricRankedResponse,
@@ -133,6 +139,10 @@ interface GraphState {
     nearDup: NearDuplicatesResponse | null;
     /** Token guarding async inspector-event renders against stale panels. */
     detailSeq: number;
+    /** S2 polyadic incidence mode: per-hyperedge member roster cache, keyed by
+     *  `${edge_type}\u0000${label}` (loaded on demand from
+     *  /api/graph/hyper/edge/<edge_type>/<label>). */
+    hyperRosters: Map<string, HyperEdgeResponse>;
     /** Timestamp of the last node tap (ego re-centre double-fire guard —
      *  sigma emits two clickNode events ahead of a double click). */
     lastNodeTapAt: number;
@@ -216,6 +226,8 @@ const isNeighborsUnion = (v: unknown): string | null =>
 export class GraphView {
     // --- graph-tab state (lazy-initialized in loadGraphView) -------------- //
     graph: GraphState | null = null;
+    /** Token guarding async hyper-incidence renders against stale panels. */
+    private _hyperSeq = 0;
 
     constructor() {
         // Nothing to bind statically — every control is wired lazily on first
@@ -246,6 +258,7 @@ export class GraphView {
                 timeCoMentions: null,
                 nearDup: null,
                 detailSeq: 0,
+                hyperRosters: new Map(),
                 lastNodeTapAt: 0,
             };
         }
@@ -1937,6 +1950,16 @@ export class GraphView {
             panel.appendChild(evMount);
             void this._loadInspectorEvents(name);
         }
+
+        // S2 (polyadic_adoption): incidence mode — the focused entity's
+        // hyperedges + the family census from the hyper API routes.
+        if (isFocal) {
+            const hypMount = document.createElement("div");
+            hypMount.id = "inspector-hyper";
+            hypMount.className = "inspector-hyper";
+            panel.appendChild(hypMount);
+            void this._loadInspectorHyperedges(name);
+        }
     }
 
     /**
@@ -1993,6 +2016,138 @@ export class GraphView {
         if (ev.date_precision === "year") return d.slice(0, 4);
         if (ev.date_precision === "month") return d.slice(0, 7);
         return d.slice(0, 10);
+    }
+
+    /**
+     * Polyadic incidence mode (polyadic_adoption S2): the focused entity's
+     * hyperedges from /api/graph/hyper/neighbors/<name>, the family census
+     * from /api/graph/hyper/structure, and an on-demand member roster per
+     * hyperedge from /api/graph/hyper/edge/<edge_type>/<label>.
+     * Read-only; HYPER_METRICS is untouched (it is the recompute refresh
+     * set, not a fetch list).
+     */
+    private async _loadInspectorHyperedges(name: string): Promise<void> {
+        const mount = document.getElementById("inspector-hyper");
+        if (!mount || !this.graph) return;
+        const seq = ++this._hyperSeq;
+        mount.innerHTML = `<h4 class="insp-hyper-head"><i class="fas fa-diagram-project"></i> Hyperedges
+                <span class="hint"><i class="fas fa-spinner fa-spin"></i></span></h4>`;
+        const [structureRes, neighborsRes] = await Promise.allSettled([
+            fetchJson<HyperStructureResponse>(
+                "/api/graph/hyper/structure",
+                isHyperStructureResponse,
+            ),
+            fetchJson<HyperNeighborsResponse>(
+                `/api/graph/hyper/neighbors/${encodeURIComponent(name)}`,
+                isHyperNeighborsResponse,
+            ),
+        ]);
+        if (!this.graph || this._hyperSeq !== seq) return;
+        const structure = structureRes.status === "fulfilled" ? structureRes.value : null;
+        const neighbors = neighborsRes.status === "fulfilled" ? neighborsRes.value : null;
+        const hasData = Boolean(
+            (structure && structure.n_hyperedges) || (neighbors && neighbors.hyperedges.length),
+        );
+        if (!hasData) {
+            mount.innerHTML = `<h4 class="insp-hyper-head"><i class="fas fa-diagram-project"></i> Hyperedges</h4>
+                <p class="hint">None recorded.</p>`;
+            return;
+        }
+        let html = `<h4 class="insp-hyper-head"><i class="fas fa-diagram-project"></i> Hyperedges`;
+        if (structure) {
+            html += ` <span class="cnt mono" title="hyperedges · incidences">${structure.n_hyperedges} · ${structure.n_incidences}</span>`;
+        }
+        html += `</h4>`;
+        if (structure && structure.families.length) {
+            html += `<div class="insp-hyper-families">`;
+            structure.families.forEach((f) => {
+                html += `<span class="insp-hyper-chip" title="${escapeAttr(f.edge_type)} family">${escapeHtml(f.edge_type)} <span class="mono">${f.n}</span></span>`;
+            });
+            html += `</div>`;
+        }
+        if (neighbors && neighbors.hyperedges.length) {
+            html += `<ul class="graph-detail-list insp-hyper-edges">`;
+            neighbors.hyperedges.forEach((he) => {
+                const role = he.role ? ` <span class="hint">(${escapeHtml(he.role)})</span>` : "";
+                html += `<li><button type="button" class="lens-mini-btn insp-hyper-toggle" data-hyper-type="${escapeAttr(he.edge_type)}" data-hyper-label="${escapeAttr(he.label)}">${escapeHtml(he.edge_type)} · ${escapeHtml(he.label)}</button>${role}<div class="insp-hyper-roster" style="display: none;"></div></li>`;
+            });
+            html += `</ul>`;
+        } else {
+            html += `<p class="hint">No hyperedges for this entity.</p>`;
+        }
+        if (neighbors && neighbors.co_members.length) {
+            html += `<h4 class="insp-hyper-head"><i class="fas fa-people-group"></i> Shared contexts</h4>
+                <ul class="graph-detail-list">`;
+            neighbors.co_members.forEach((cm) => {
+                html += `<li>${escapeHtml(cm.name)} <span class="hint mono">(${cm.shared})</span></li>`;
+            });
+            html += `</ul>`;
+        }
+        mount.innerHTML = html;
+        mount.querySelectorAll<HTMLButtonElement>(".insp-hyper-toggle").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                void this._toggleHyperRoster(btn);
+            });
+        });
+    }
+
+    /**
+     * Expand/collapse one hyperedge's member roster (S2): role + valid_from
+     * per member from /api/graph/hyper/edge/<edge_type>/<label>, cached per
+     * hyperedge in GraphState.hyperRosters.
+     */
+    private async _toggleHyperRoster(btn: HTMLButtonElement): Promise<void> {
+        const graph = this.graph;
+        if (!graph) return;
+        const roster = btn.parentElement?.querySelector<HTMLElement>(".insp-hyper-roster");
+        if (!roster) return;
+        if (roster.dataset.loaded === "1") {
+            roster.style.display = roster.style.display === "none" ? "" : "none";
+            return;
+        }
+        const edgeType = btn.dataset.hyperType || "";
+        const label = btn.dataset.hyperLabel || "";
+        const key = `${edgeType}\u0000${label}`;
+        const render = (data: HyperEdgeResponse): void => {
+            if (!data.members.length) {
+                roster.innerHTML = '<p class="hint">No members.</p>';
+                return;
+            }
+            roster.innerHTML =
+                `<ul class="graph-detail-list">` +
+                data.members
+                    .map((m) => {
+                        const role = m.role
+                            ? ` <span class="hint">(${escapeHtml(m.role)})</span>`
+                            : "";
+                        const since = m.valid_from
+                            ? ` <span class="hint mono">since ${escapeHtml(m.valid_from)}</span>`
+                            : "";
+                        return `<li>${escapeHtml(m.name)}${role}${since}</li>`;
+                    })
+                    .join("") +
+                `</ul>`;
+        };
+        const cached = graph.hyperRosters.get(key);
+        if (cached) {
+            render(cached);
+            roster.dataset.loaded = "1";
+            roster.style.display = "";
+            return;
+        }
+        roster.style.display = "";
+        roster.innerHTML = '<p class="hint"><i class="fas fa-spinner fa-spin"></i></p>';
+        try {
+            const data = await fetchJson<HyperEdgeResponse>(
+                `/api/graph/hyper/edge/${encodeURIComponent(edgeType)}/${encodeURIComponent(label)}`,
+                isHyperEdgeResponse,
+            );
+            graph.hyperRosters.set(key, data);
+            render(data);
+            roster.dataset.loaded = "1";
+        } catch {
+            roster.innerHTML = '<p class="hint">Roster unavailable.</p>';
+        }
     }
 
     _setGraphStatus(text: string): void {

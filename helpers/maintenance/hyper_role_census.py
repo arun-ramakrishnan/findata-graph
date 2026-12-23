@@ -74,11 +74,13 @@ def census(conn) -> dict:
     ).fetchall()
     fam = Counter()
     role_fam = Counter()
+    role_distinct: dict[str, set[str]] = {}
     group_vals = Counter()
     for edge_type, role in rows:
         fam[edge_type] += 1
         if role is not None and str(role).strip():
             role_fam[edge_type] += 1
+            role_distinct.setdefault(edge_type, set()).add(str(role))
             if edge_type == "group":
                 group_vals[str(role)] += 1
     after = Counter(canon_role(v) for v in group_vals)
@@ -89,6 +91,7 @@ def census(conn) -> dict:
         "family_incidences": dict(fam.most_common()),
         "families_with_roles": dict(role_fam.most_common()),
         "families_with_zero_roles": sorted(set(fam) - set(role_fam)),
+        "family_distinct_roles": {k: len(v) for k, v in role_distinct.items()},
         "group_roles": {
             "distinct_values_before": len(group_vals),
             "distinct_values_after_map": len(after),
@@ -105,7 +108,17 @@ def main() -> int:
         res = census(conn)
     finally:
         conn.close()
-    print("families with roles:", res["families_with_roles"])
+    print(
+        f"families: {len(res['family_incidences'])} "
+        f"({len(res['families_with_roles'])} with roles, "
+        f"{len(res['families_with_zero_roles'])} with zero roles)"
+    )
+    print(f"{'family':<20} {'incidences':>10} {'with_role':>10} {'distinct_roles':>14}")
+    distinct = res["family_distinct_roles"]
+    for edge_type, n in res["family_incidences"].items():
+        with_role = res["families_with_roles"].get(edge_type, 0)
+        print(f"{edge_type:<20} {n:>10} {with_role:>10} {distinct.get(edge_type, 0):>14}")
+    print("\nfamilies with roles:", res["families_with_roles"])
     print("families with zero roles:", res["families_with_zero_roles"])
     gr = res["group_roles"]
     print(

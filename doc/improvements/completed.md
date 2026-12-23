@@ -17691,13 +17691,15 @@ Five read-only `{p}`-prefixed table macros added (registry 10 → 15): `co_membe
 
 ## 602. Adopt the polyadic layer — `min_k` on the hyper routes, core-periphery in the "who is like this company" payloads, a decidable link-prediction instrument
 
-**Date:** filed + executed 2026-12-04 (S2, S5 deferred) · **Area:** `app.py`, `helpers/graph/hyper_arrow.py`, `helpers/graph/hyper_predict.py`, `helpers/research/linkpred_precision.py`, `doc/security/coverage-ledger.json`
+**Date:** filed + executed 2026-12-04 (S2, S5 deferred; S2 + S5 executed 2026-12-24) · **Area:** `app.py`, `helpers/graph/hyper_arrow.py`, `helpers/graph/hyper_predict.py`, `helpers/research/linkpred_precision.py`, `doc/security/coverage-ledger.json`
 
 The polyadic layer was stored but not used: 4,130 hyperedges across 15 families, three `/api/graph/hyper/*` routes, a computed `core_periphery` metric and a persisted-candidate lane with no consumer. Three of five slices landed.
 
 S1: `?min_k=` on `structure`, `edge/<type>/<label>` and `neighbors/<name>`, routed through the one shared guard `set_view` (`hyper_arrow.py`). The default path is the pre-change SQL — byte-for-byte was measured against bodies captured before the edit, three consecutive requests per route — and the `min_k > 1` path reports `min_k` and `dropped`. Live `structure?min_k=3` keeps 3,196 hyperedges and drops 932 (the proposal measured 931). The default `families` ordering turned out non-deterministic (`theme`/`jv`, both n = 12, swapped between requests) and gained an `edge_type` tiebreak. S3: `core_periphery` and `shared_hyperedges` as scalar annotations on `/api/graph/peers`, the company neighbors bundle and the `link_prediction` rows; they degrade to `null`/`{}` rather than failing the route (live: CEAT carries coreness 0.4325 and shared counts for all 13 peers). The follow-up found `/api/graph/metrics/link_prediction` serving 13,946 rows / 52.6 MB / ~2.1 s with no cap; `top=` now caps it to 3.6 KB with `total` keeping the full population. S4: `--source` and `--require-events` on the frozen scorer, default arm untouched. The producer `hyper_predict.py` had crashed on any non-empty result (`_print_report` unpacked `(a, b, score)` as pairs), so the store had never held `hyper_link_prediction` rows; fixed, and `--apply` wrote 1,541. The hyper arm still scores 0 events — 26 of 32 dated deals predate the generation date (circular), 6 acquirers have no candidate row — and the instrument now says so with exit 3 instead of an empty table.
 
 Gates: `static_checks` exit 0 after the coverage-ledger re-review (20 stale rows on 5 surfaces seeded, 6 dated notes); eval gate ACCEPT over 239 questions; 30 live graph tests in file mode after a quack-window cache rebuild; `make types` rc 0. Deferred: S2 (frontend incidence panel) and S5 (`company_metrics` row identity + Ossie questions). Follow-up filed: `coverage_ledger_helper_fingerprint` — the neighbors change lived in a helper and never went stale. Proposal `archive/graph/polyadic_adoption_and_identity.md`.
+
+**2026-12-24 update — S2 and S5 executed.** S2: the graph inspector (`frontend/src/views/graph.ts`) mounts `#inspector-hyper` for the focused entity — `/api/graph/hyper/structure` family census, `/api/graph/hyper/neighbors/<name>` hyperedges + shared contexts, and on-demand `/api/graph/hyper/edge/<edge_type>/<label>` member rosters (role, `valid_from`), cached in `GraphState.hyperRosters`; `HYPER_METRICS` untouched; `grep -c 'api/graph/hyper' frontend/src/views/graph.ts` = 8. Types in `frontend/types/api.ts`, guards regenerated (68), 3 contract tests in `tests/test_integration_ts_contract.py` (`_COVERED_ROUTES` count 25 → 28; 76 passed), bundle rebuilt. S5: `doc/local/engineering/ossie_semantics.md` §11.1 records the four answers — no certified lossless export (`nonportable_extensions` only); role vocabulary 7 families with roles / 10 without over 17 families (10,394 hyperedges, 113,016 incidences; `group` 366 raw → 140 via `GROUP_ROLE_MAP`); `company_metrics` 4-column key NOT unique (27,399 dup groups on the 4-col key, 3,119 on the consolidated one over 79,759 rows) so `company_metrics.id` (`schema/duckdb/research.sql:7`) is the export identity; `ai_context` deferred. `hyper_role_census.py` prints the 17-family table; `role_map_apply.py` exists but was not run (live `group` roles still raw).
 
 ## 603. Coverage-ledger fingerprints over route helpers — stale review for logic outside the handler
 
@@ -18169,3 +18171,52 @@ recipes, so sanitizer lanes must run without `JEMALLOC=1` (Miri is
 unaffected), and no Rust-side jemalloc was adopted (operator call
 2026-12-22). Targeted suites only: lint gates, proposal lifecycle,
 Makefile help, md-lint, search-fresh.
+
+## 623. Graph lane unlocks residual — MST backbone resilience consumer, group/index record close-out, dead Rust trial bins, 2k perf leg
+
+**Date:** filed 2026-12-19, executed 2026-12-19 (S1–S3) + 2026-12-24 (S4) · **Area:** `Makefile`, `helpers/graph/l1_mst.py`, `helpers/graph/stats.py`, `tests/test_l1_mst.py`, `Rust/embed_cache`, `Rust/cosine_knn`, `tests/run_perf_benchmarks.py`, `doc/design/ontology.md`
+
+Proposal `doc/improvements/archive/graph/graph_lane_unlocks_residual_2026_12_19.md`.
+A 2026-12-19 unlock sweep re-checked the three lanes `graph_lane_unlocks`
+(#460) left behind and two parked operator calls from Coverage-sweep #569.
+
+- **S1 — MST backbone resilience consumer wiring.** `make graph-mst-resilience`
+  runs `helpers/graph/l1_mst.py mst-backbone --format resilience` (Makefile
+  target + alphabetical help echo + `.PHONY`, covered by
+  `TestMakefileHelpCompleteness`). The optional stats.py line was NOT taken:
+  `--format resilience --top 5` measures 3.1 s wall end to end (the
+  projection loads twice) against the MST section's ~360–390 ms whole call.
+  Live 2026-12-19: nodes 24,376 | components 155 | forest edges 24,221 |
+  full-graph bridges 12,214 | backbone ties that are true bridges 12,214
+  (50.4% of forest; #460 read 82.7% at the smaller 2026-10-31 graph).
+  Main component: 21,694 nodes with 10,488 bridges. No algorithm change.
+- **S2 — group/index records closed.** `doc/design/ontology.md:355-358` now
+  records the as-built group convergence (`prune_stale_group_edges` +
+  `compact_group_membership`, landed #460 S2; `family:*`/`mnc:*` seeds
+  exempt) instead of the stale "group does not" limitation; `pending.md`
+  #460 entry annotated with the live lanes (MST: 24,376 nodes / 155
+  components / 24,221 forest edges / weight 26,672.920, 0.006 s scipy leg;
+  matching 1,141/6,770; index stays OPT-IN per ontology.md). No semantic
+  code change.
+- **S3 — zero-caller Rust trial bins deleted.** `Rust/embed_cache/src/bin/sha_s2.rs`,
+  `Rust/embed_cache/src/bin/trial.rs`, `Rust/cosine_knn/src/bin/trial.rs`
+  and their `[[bin]]` entries removed (`embed-cache-lookup` kept,
+  `Cargo.lock` unchanged — no dependency was bin-only). Live doc references
+  fixed: `Rust/cosine_knn/src/lib.rs:71`, `Rust/cosine_knn/README.md`,
+  `Rust/embed_cache/README.md`. Validated 2026-12-19:
+  `cargo check -p embed_cache -p cosine_knn --all-targets` clean (3.76 s);
+  `cargo test -p embed_cache -p cosine_knn` → cosine_knn 11 unit + 8
+  property, embed_cache 11, all passed.
+- **S4 — `db_engine_2k` perf leg decided (2026-12-24).** Measured with
+  `helpers/bench/db_engine_write_bench.py` on box load ~3.4 (executemany /
+  bulk_rewrite): `db_engine_10k` 5.3697 / 5.7994 / 5.5619 s · 0.4266 /
+  0.3287 / 0.2981 s; `db_engine_2k` 1.1586 / 1.1982 / 1.1260 s · 0.2623 /
+  0.2506 / 0.2607 s. Decision: drop `db_engine_2k` as redundant from
+  `tests/run_perf_benchmarks.py`; `db_engine_10k` keeps its 12.0 s budget
+  (larger n = lower relative noise; the per-row autocommit regression class
+  lands ~70 s at 10k vs ~14 s at 2k). Number pair recorded in `pending.md`.
+- **Validation.** `make graph-mst-resilience` prints the full census;
+  `TestMakefileHelpCompleteness` 2 passed; `pytest tests/test_l1_mst.py`
+  green; `cargo check`/`cargo test` on both crates green; md-lint clean.
+  The user stated cargo clean reclaimed the workspace target; a full
+  `cargo test --workspace` was skipped on that instruction.

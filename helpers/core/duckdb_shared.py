@@ -528,6 +528,26 @@ def on_wire(con: Any) -> bool:
     return isinstance(getattr(con, "raw", con), WireConnection)
 
 
+def _sql_float_lit(v: float) -> str:
+    """SQL literal for a float: nan/inf spelled out, everything else repr."""
+    if math.isnan(v):
+        return "'NaN'::DOUBLE"
+    if math.isinf(v):
+        return "'Infinity'::DOUBLE" if v > 0 else "'-Infinity'::DOUBLE"
+    return repr(v)
+
+
+def _sql_temporal_lit(v: datetime.datetime | datetime.date | datetime.time) -> str:
+    """SQL literal for a date/datetime/time with its explicit DuckDB cast."""
+    if isinstance(v, datetime.datetime):
+        if v.tzinfo is not None:
+            return "'" + v.isoformat() + "'::TIMESTAMPTZ"
+        return "'" + v.isoformat(sep=" ") + "'::TIMESTAMP"
+    if isinstance(v, datetime.date):
+        return "'" + v.isoformat() + "'::DATE"
+    return "'" + v.isoformat() + "'::TIME"
+
+
 def sql_lit(v: Any) -> str:
     """Render a Python value as a SQL literal (quack wire writes ship
     literal SQL only — prepared params do not cross the wire). Strings
@@ -543,21 +563,11 @@ def sql_lit(v: Any) -> str:
     if isinstance(v, int):
         return str(v)
     if isinstance(v, float):
-        if math.isnan(v):
-            return "'NaN'::DOUBLE"
-        if math.isinf(v):
-            return "'Infinity'::DOUBLE" if v > 0 else "'-Infinity'::DOUBLE"
-        return repr(v)
+        return _sql_float_lit(v)
     if isinstance(v, bytes):
         return "'" + "".join(f"\\x{b:02x}" for b in v) + "'::BLOB"
-    if isinstance(v, datetime.datetime):
-        if v.tzinfo is not None:
-            return "'" + v.isoformat() + "'::TIMESTAMPTZ"
-        return "'" + v.isoformat(sep=" ") + "'::TIMESTAMP"
-    if isinstance(v, datetime.date):
-        return "'" + v.isoformat() + "'::DATE"
-    if isinstance(v, datetime.time):
-        return "'" + v.isoformat() + "'::TIME"
+    if isinstance(v, datetime.datetime | datetime.date | datetime.time):
+        return _sql_temporal_lit(v)
     if isinstance(v, str):
         return "'" + v.replace("'", "''") + "'"
     raise TypeError(f"no literal rendering for {type(v).__name__}")

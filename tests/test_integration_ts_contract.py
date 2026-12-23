@@ -812,6 +812,33 @@ class TestGraphAnalyticsContract:
         _assert_contract(data, "GraphRefreshResponse")
         assert data["status"] in {"ok", "recomputed", "unchanged"}
 
+    def test_hyper_structure_matches_hyperstructureresponse(self, unit_client):
+        r = unit_client.get("/api/graph/hyper/structure")
+        assert r.status_code == 200
+        data = r.get_json()
+        _assert_contract(data, "HyperStructureResponse")
+        assert data["n_hyperedges"] == 2
+        assert data["n_incidences"] == 4
+        assert data["families"] == [{"edge_type": "sector", "n": 2}]
+
+    def test_hyper_edge_matches_hyperedgeresponse(self, unit_client):
+        r = unit_client.get("/api/graph/hyper/edge/sector/Banking")
+        assert r.status_code == 200
+        data = r.get_json()
+        _assert_contract(data, "HyperEdgeResponse")
+        assert data["edge_type"] == "sector"
+        assert data["label"] == "Banking"
+        assert [m["name"] for m in data["members"]] == ["HDFC Bank", "ICICI Bank"]
+
+    def test_hyper_neighbors_matches_hyperneighborsresponse(self, unit_client):
+        r = unit_client.get("/api/graph/hyper/neighbors/HDFC%20Bank")
+        assert r.status_code == 200
+        data = r.get_json()
+        _assert_contract(data, "HyperNeighborsResponse")
+        assert data["entity"] == "HDFC Bank"
+        assert data["hyperedges"] == [{"edge_type": "sector", "label": "Banking", "role": None}]
+        assert data["co_members"] == [{"name": "ICICI Bank", "shared": 1}]
+
 
 class TestGraphAnalyticsErrorShapes:
     """Floor coverage for the two routes the hermetic fixture cannot feed.
@@ -877,6 +904,9 @@ _COVERED_ROUTES = frozenset(
         "/api/graph/bridges",
         "/api/graph/co-mentions",
         "/api/graph/edges-by-year",
+        "/api/graph/hyper/edge/<edge_type>/<path:label>",
+        "/api/graph/hyper/neighbors/<path:name>",
+        "/api/graph/hyper/structure",
         "/api/graph/metrics/<metric>",
         "/api/graph/near-duplicates",
         "/api/graph/neighbors/<path:name>",
@@ -910,5 +940,6 @@ class TestRouteCoverage:
         assert not stale, f"_COVERED_ROUTES names routes no longer declared or called: {stale}"
 
     def test_coverage_count_matches_the_measured_surface(self):
-        """25 consumed routes as measured on 2026-10-06 (proposal B2)."""
-        assert len(_consumed_routes()) == 25
+        """28 consumed routes (25 measured 2026-10-06, proposal B2; +3 hyper
+        routes in polyadic_adoption S2, 2026-12-24)."""
+        assert len(_consumed_routes()) == 28

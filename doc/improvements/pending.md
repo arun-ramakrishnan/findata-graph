@@ -224,7 +224,7 @@ Open items below keep their revisit triggers inline; executed work is compressed
 
 - **Thin-tail note quality — D1–D3 remainder — DEFERRED 2026-10-29**
   (archive/pipeline/notes_thin_tail_quality.md; completed.md #452):
-  2026-11-17 re-measure (this arc): D1 live = 145 stubs ≤3072 B / 202 ≤4096 B over 1,213 company notes (was 144/202 at 2026-10-29 — flat growth); D2 untickered note-backed = 134 (was 117; +17 drift, partly entity-fold backfill); D3 NULL `metric_label` = 1,990 rows / 401 entities (was 1,553 — grew +437); units percent 1,459 / crore 277 / bps 98 / bn_usd 59 / mn_usd 42 / lakh 30 / (null) 22 / x 3; 523 rows carry a current-vocab noun somewhere in quote (mislabel trap class, unchanged doctrine), 1,467 carry none. D3 re-entry trigger ("vocabulary growth from NEW corpus — re-run the bigram census on the then-NULL set") fired; re-run recorded at `bench_data/thin_tail/d3_bigram_census_2026-11-17.txt` — result NEGATIVE: top bigrams are HTML-table cell fragments (`td td` ×382, `tr td` ×41, `th th` ×98), connectives (`year year` ×71), and neighbor nouns (`market share` ×17 Ashok Leyland 12.8% — correctly unlabeled elsewhere); 0/523 rows gain an honest new label; the genuinely-unlabeled posture stands, the LLM-carrier pass remains the vehicle for the residue and is network/budget-gated, not this arc. D2 verify-open five re-verified live 2026-11-17: PML.BO → Paul Merchants Ltd (parent, ≠ the unlisted demerger vehicle — hold), CARR.MI NO DATA, CARRARO.BO → Carraro India (twin), KER.PA → Kering SA (parent), 6501.T → Hitachi, Ltd. (parent); `HITACHIENERGY.NS` no data on Yahoo. Rulings (leave NULL) hold. The D2 re-run's prior stage file (`$TMPDIR/opencode/findata-graph/ticker_hygiene_stage_untickered.jsonl`) is gone with the 2026-11-16 scratch cleanup — a quarterly re-run must redo all 134 candidates; its SEARCH/WRITE lane exists (`ticker_hygiene.py --untickered --notes-only`) and remains operator-gated (network sweep + triage rulings per D2 trigger (a)).
+  2026-11-17 re-measure (this arc): D1 live = 145 stubs ≤3072 B / 202 ≤4096 B over 1,213 company notes (was 144/202 at 2026-10-29 — flat growth); D2 untickered note-backed = 134 (was 117; +17 drift, partly entity-fold backfill); D3 NULL `metric_label` = 1,990 rows / 401 entities (was 1,553 — grew +437); units percent 1,459 / crore 277 / bps 98 / bn_usd 59 / mn_usd 42 / lakh 30 / (null) 22 / x 3; 523 rows carry a current-vocab noun somewhere in quote (mislabel trap class, unchanged doctrine), 1,467 carry none. D3 re-entry trigger ("vocabulary growth from NEW corpus — re-run the bigram census on the then-NULL set") fired; re-run recorded at `bench_data/thin_tail/d3_bigram_census_2026-11-17.txt` — result NEGATIVE: top bigrams are HTML-table cell fragments (`td td` ×382, `tr td` ×41, `th th` ×98), connectives (`year year` ×71), and neighbor nouns (`market share` ×17 Ashok Leyland 12.8% — correctly unlabeled elsewhere); 0/523 rows gain an honest new label; the genuinely-unlabeled posture stands, the LLM-carrier pass remains the vehicle for the residue and is network/budget-gated, not this arc. D2 verify-open five re-verified live 2026-11-17: PML.BO → Paul Merchants Ltd (parent, ≠ the unlisted demerger vehicle — hold), CARR.MI NO DATA, CARRARO.BO → Carraro India (twin), KER.PA → Kering SA (parent), 6501.T → Hitachi, Ltd. (parent); `HITACHIENERGY.NS` no data on Yahoo. Rulings (leave NULL) hold. The D2 re-run's prior stage file (`$TMPDIR/opencode/findata-graph/ticker_hygiene_stage_untickered.jsonl`) is gone with the 2026-11-16 scratch cleanup — a quarterly re-run must redo all 134 candidates; its SEARCH/WRITE lane exists (`ticker_hygiene.py --untickered --notes-only`) and remains operator-gated (network sweep + triage rulings per D2 trigger (a)). **D3 re-entry trigger re-run 2026-12-24** (live store, `bench_data/thin_tail/d3_bigram_census_2026-12-24.txt`): NULL `metric_label` = 2,194 rows of 79,759; 546 carry a current-vocab noun in the quote; 0 rows gain an honest new label (loose `classify_row` labels 546; the figure-anchored classifier labels 1 — `Dhara Rail Projects` → `order_book`); top bigrams are generic connective/HTML-table fragments (`td td` 640, `of the` 170, `in the` 160, `basis points` 111) — result **NEGATIVE**, same posture as 2026-11-17, the genuinely-unlabeled residue stays for the LLM-carrier pass.
   S1–S5 executed — KF evidence UNION + `--kf-manifest` backfill (KF
   526 → 1,046), `--from-manifest` yfinance lane (139/152 stubs, 1,701
   rows), `--untickered` hygiene (15 resolved, 132 queued in
@@ -1298,7 +1298,15 @@ Open items below keep their revisit triggers inline; executed work is compressed
   analyst-voiced section (JM-Financial shape) fails to route, or a
   manual spot-check of N editions.** Calibration acceptance: marker
   additions test-pinned, zero management sections flagged in the repro
-  set.
+  set. **EXECUTED 2026-12-24**: `helpers/core/parse_newsletter.py`
+  `_ANALYST_MARKER_RE` extended with `research analyst|associate|lead|head`,
+  `equity research`, `head of research`, `brokerage`, `sell-side`,
+  `buy-side`, `investment bank`, `broker note`, `note dated`,
+  `street (is) expect(s|ing|ations?)`, `channel checks`; test-pinned in
+  `tests/test_parse_newsletter_entities.py` (`test_s9_uncovered_attribution_styles_route`,
+  `test_s9_management_voice_never_routes`); corpus spot-check over all
+  112 `findata/The_Chatter/*.md` editions: 0 candidate attribution lines
+  missed, management voice not routed. Item closed.
 - **convo-fresh `--check` wall — opencode-lane drift queries — EXECUTED
   2026-11-02 (#470, `archive/database/opencode_drift_check_fastpath.md`)**:
   resolved without touching the harness stores — watermark guards on the
@@ -1488,12 +1496,16 @@ Open items below keep their revisit triggers inline; executed work is compressed
 - **Coverage-sweep #569 parked operator calls — OPEN, filed 2026-11-25**
   (`test_coverage_gap_sweep_nov24`, archived as #569): (1) `db_engine_2k` leg added alongside `db_engine_10k` in
   `tests/run_perf_benchmarks.py` (budget 25.0; 2000 rows ≈ 12.7 s
-  measured) — operator can drop the 10k leg if the run is too long;
+  measured) — S4 decided 2026-12-24: `db_engine_write_bench.py` measured
+  on box load ~3.4, executemany / bulk_rewrite: 10k 5.3697/5.7994/5.5619 s ·
+  0.4266/0.3287/0.2981 s; 2k 1.1586/1.1982/1.1260 s ·
+  0.2623/0.2506/0.2607 s → the redundant `db_engine_2k` leg was DROPPED
+  (the 10k leg stays, budget 12.0 s);
   (2) T2 triage: `Rust/embed_cache/src/bin/sha_s2.rs` and
   `trial.rs` (and `Rust/cosine_knn/src/bin/trial.rs`) have zero
   production callers (re-verified 2026-12-19) — propose deletion,
   operator call; tracked in
-  `proposals/graph_lane_unlocks_residual_2026_12_19.md` S3/S4;
+  `archive/graph/graph_lane_unlocks_residual_2026_12_19.md` S3/S4;
   (3) five SQLite-dialect schema guards in `tests/test_static_checks.py`
   (engine-aware via `_is_duckdb_conn` since the DuckDB cutover) — DONE; pending.md stale; (4) `convo-fresh-check` stays
   parked on live-session drift; (5) gate-timing-watch contended pair

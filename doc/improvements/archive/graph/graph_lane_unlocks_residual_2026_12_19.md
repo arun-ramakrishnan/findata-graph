@@ -1,9 +1,9 @@
 ---
 title: "Graph lane unlocks residual: wire the MST backbone resilience consumer, close the group/index records, and sweep the parked operator calls"
-status: proposed
+status: executed
 filed: "2026-12-19"
-executed: null
-completed_md: null
+executed: "2026-12-24"
+completed_md: "623"
 area: "Makefile, helpers/graph/l1_mst.py, helpers/graph/stats.py, tests/test_l1_mst.py, Rust/embed_cache, tests/run_perf_benchmarks.py, doc/design/ontology.md"
 slices:
   - id: S1
@@ -20,7 +20,8 @@ slices:
     executed: "2026-12-19"
   - id: S4
     title: "db_engine_2k perf leg: measure and decide keep-vs-drop (operator call)"
-    status: deferred
+    status: executed
+    executed: "2026-12-24"
 ---
 
 <!-- schema: doc/okf/frontmatter.proposal.v1.json — the bold-line header
@@ -29,7 +30,7 @@ slices:
      archival, flip status/executed/completed_md in the same change. -->
 # Graph lane unlocks residual: wire the MST backbone resilience consumer, close the group/index records, and sweep the parked operator calls
 
-**Date:** 2026-12-19 · **Status:** PROPOSED ·
+**Date:** 2026-12-19 · **Status:** EXECUTED (S1–S3 on 2026-12-19; S4 on 2026-12-24) · completed.md #623 ·
 **Area:** `Makefile`, `helpers/graph/l1_mst.py`, `helpers/graph/stats.py`,
 `tests/test_l1_mst.py`, `Rust/embed_cache`, `tests/run_perf_benchmarks.py`,
 `doc/design/ontology.md`
@@ -137,6 +138,16 @@ Mirror `mst_backbone_wiring.md` (#458) exactly, one level down:
   file edited only on the operator's pick.
 - **PARKED 2026-12-19**: the operator is running a multi-hour embed
   workflow; timing on a loaded box would be noise. Resume on a quiet box.
+- **EXECUTED 2026-12-24**: measured with
+  `helpers/bench/db_engine_write_bench.py` on box load ~3.4
+  (executemany / bulk_rewrite):
+  `db_engine_10k` 5.3697 / 5.7994 / 5.5619 s · 0.4266 / 0.3287 / 0.2981 s;
+  `db_engine_2k` 1.1586 / 1.1982 / 1.1260 s · 0.2623 / 0.2506 / 0.2607 s.
+  Decision: **drop `db_engine_2k`** as redundant (same script and code path;
+  the 10k leg has lower relative noise and catches the per-row autocommit
+  class at ~70 s vs ~14 s). `tests/run_perf_benchmarks.py` keeps
+  `db_engine_10k` with its 12.0 s budget; the numbers are recorded in
+  `pending.md`.
 
 ## 3. Acceptance criteria & shakedown
 

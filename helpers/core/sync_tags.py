@@ -267,109 +267,86 @@ def _apply_sector_updates(conn, sector_updates: list[tuple[str, str]]) -> int:
     return max(cur.rowcount or 0, 0)
 
 
-def _bulk_put_sector_membership(conn, pairs: list[tuple[str, str]]) -> int:
-    """Set-based D17 sweep: the same contract as one
-    ``put_sector_membership(..., preserve_source_ref=True)`` per pair, but
-    O(1) statements on DuckDB.
-
-    The per-company loop is 1,216 x (edge SELECT + incidence INSERT) —
-    7.57 s on the scratch store, the whole residual after S1/S2 (proposal
-    sync_tags_duckdb_setbased S4). SQLite keeps the old loop; its tests
-    pin that path.
-    """
-    pairs = list(dict.fromkeys(pairs))
-    if not pairs:
-        return 0
-    if not _is_duckdb_conn(conn):
-        from helpers.graph.sector_membership import put_sector_membership
-
-        added = 0
-        for canonical, name in pairs:
-            if put_sector_membership(
-                conn,
-                name,
-                canonical,
-                source_ref="sync_tags",
-                preserve_source_ref=True,
-            ):
-                added += 1
-        return added
-
-    if on_wire(conn):
-        # The wire cannot plan statements referencing a client-registered
-        # relation (same family as its PlanUpdate/PlanDelete limits), so
-        # the registered-Arrow set-based path below is out. pairs are
-        # pre-filtered to real tag additions (tens of rows): resolve each
-        # edge id, skip existing incidences via SELECT, INSERT VALUES for
-        # the rest — plain param statements only.
-        from helpers.graph.sector_membership import _refresh_member_count
-
-        edges = {
-            label: int(edge_id)
-            for label, edge_id in conn.execute(
-                "SELECT label, id FROM hyper_edges WHERE edge_type = ?",
-                (SECTOR_HYPER_TYPE,),
-            ).fetchall()
-        }
-        for label in sorted({canonical for canonical, _ in pairs} - edges.keys()):
-            conn.execute(
-                "INSERT INTO hyper_edges (edge_type, label, source_ref) VALUES (?, ?, ?)",
-                (SECTOR_HYPER_TYPE, label, "sector_membership"),
-            )
-        edges = {
-            label: int(edge_id)
-            for label, edge_id in conn.execute(
-                "SELECT label, id FROM hyper_edges WHERE edge_type = ?",
-                (SECTOR_HYPER_TYPE,),
-            ).fetchall()
-        }
-        added = 0
-        touched: set[int] = set()
-        for canonical, name in pairs:
-            edge_id = edges.get(canonical)
-            if edge_id is None:
-                continue
-            hit = conn.execute(
-                "SELECT 1 FROM hyper_incidences WHERE edge_id = ? AND entity_name = ? LIMIT 1",
-                (edge_id, name),
-            ).fetchone()
-            if hit:
-                continue
-            conn.execute(
-                "INSERT INTO hyper_incidences (edge_id, entity_name, valid_from, valid_to) "
-                "VALUES (?, ?, NULL, NULL)",
-                (edge_id, name),
-            )
-            added += 1
-            touched.add(edge_id)
-        for edge_id in sorted(touched):  # steady state is none — rare restamp
-            _refresh_member_count(conn, edge_id)
-        return added
-
-    import pyarrow as pa  # lazy: only the DuckDB research store needs it
-
-    raw = getattr(conn, "raw", conn)
-    rel = pa.table({"canonical": [c for c, _ in pairs], "name": [n for _, n in pairs]})
-    edges = {
+def _sector_edge_map(conn) -> dict[str, int]:
+    """``label -> edge id`` for the sector_membership hyperedge family."""
+    return {
         label: int(edge_id)
         for label, edge_id in conn.execute(
             "SELECT label, id FROM hyper_edges WHERE edge_type = ?",
             (SECTOR_HYPER_TYPE,),
         ).fetchall()
     }
+
+
+def _bulk_put_sector_membership_sqlite(conn, pairs: list[tuple[str, str]]) -> int:
+    from helpers.graph.sector_membership import put_sector_membership
+
+    added = 0
+    for canonical, name in pairs:
+        if put_sector_membership(
+            conn,
+            name,
+            canonical,
+            source_ref="sync_tags",
+            preserve_source_ref=True,
+        ):
+            added += 1
+    return added
+
+
+def _bulk_put_sector_membership_wire(conn, pairs: list[tuple[str, str]]) -> int:
+    # The wire cannot plan statements referencing a client-registered
+    # relation (same family as its PlanUpdate/PlanDelete limits), so
+    # the registered-Arrow set-based path below is out. pairs are
+    # pre-filtered to real tag additions (tens of rows): resolve each
+    # edge id, skip existing incidences via SELECT, INSERT VALUES for
+    # the rest — plain param statements only.
+    from helpers.graph.sector_membership import _refresh_member_count
+
+    edges = _sector_edge_map(conn)
+    for label in sorted({canonical for canonical, _ in pairs} - edges.keys()):
+        conn.execute(
+            "INSERT INTO hyper_edges (edge_type, label, source_ref) VALUES (?, ?, ?)",
+            (SECTOR_HYPER_TYPE, label, "sector_membership"),
+        )
+    edges = _sector_edge_map(conn)
+    added = 0
+    touched: set[int] = set()
+    for canonical, name in pairs:
+        edge_id = edges.get(canonical)
+        if edge_id is None:
+            continue
+        hit = conn.execute(
+            "SELECT 1 FROM hyper_incidences WHERE edge_id = ? AND entity_name = ? LIMIT 1",
+            (edge_id, name),
+        ).fetchone()
+        if hit:
+            continue
+        conn.execute(
+            "INSERT INTO hyper_incidences (edge_id, entity_name, valid_from, valid_to) "
+            "VALUES (?, ?, NULL, NULL)",
+            (edge_id, name),
+        )
+        added += 1
+        touched.add(edge_id)
+    for edge_id in sorted(touched):  # steady state is none — rare restamp
+        _refresh_member_count(conn, edge_id)
+    return added
+
+
+def _bulk_put_sector_membership_file(conn, pairs: list[tuple[str, str]]) -> int:
+    import pyarrow as pa  # lazy: only the DuckDB research store needs it
+
+    raw = getattr(conn, "raw", conn)
+    rel = pa.table({"canonical": [c for c, _ in pairs], "name": [n for _, n in pairs]})
+    edges = _sector_edge_map(conn)
     missing = sorted({canonical for canonical, _ in pairs} - edges.keys())
     if missing:
         conn.executemany(
             "INSERT INTO hyper_edges (edge_type, label, source_ref) VALUES (?, ?, ?)",
             [(SECTOR_HYPER_TYPE, label, "sector_membership") for label in missing],
         )
-        edges.update(
-            (label, int(edge_id))
-            for label, edge_id in conn.execute(
-                "SELECT label, id FROM hyper_edges WHERE edge_type = ?",
-                (SECTOR_HYPER_TYPE,),
-            ).fetchall()
-        )
+        edges.update(_sector_edge_map(conn))
     raw.register("_sync_tags_membership", rel)
     try:
         new_pairs = conn.execute(
@@ -403,6 +380,26 @@ def _bulk_put_sector_membership(conn, pairs: list[tuple[str, str]]) -> int:
         for edge_id in sorted({edges[canonical] for canonical, _ in new_pairs}):
             _refresh_member_count(conn, edge_id)
     return len(new_pairs)
+
+
+def _bulk_put_sector_membership(conn, pairs: list[tuple[str, str]]) -> int:
+    """Set-based D17 sweep: the same contract as one
+    ``put_sector_membership(..., preserve_source_ref=True)`` per pair, but
+    O(1) statements on DuckDB.
+
+    The per-company loop is 1,216 x (edge SELECT + incidence INSERT) —
+    7.57 s on the scratch store, the whole residual after S1/S2 (proposal
+    sync_tags_duckdb_setbased S4). SQLite keeps the old loop; its tests
+    pin that path.
+    """
+    pairs = list(dict.fromkeys(pairs))
+    if not pairs:
+        return 0
+    if not _is_duckdb_conn(conn):
+        return _bulk_put_sector_membership_sqlite(conn, pairs)
+    if on_wire(conn):
+        return _bulk_put_sector_membership_wire(conn, pairs)
+    return _bulk_put_sector_membership_file(conn, pairs)
 
 
 def rebuild_note_tags(conn, root: Path | None = None) -> tuple[int, int]:

@@ -136,6 +136,25 @@ commit, referenced by nothing). Entry numbers point at
 
 ## graph/ — Graph layer — algorithms, DuckPGQ retirement, Onager, knowledge-model design
 
+- [`graph_lane_unlocks_residual_2026_12_19.md`](graph/graph_lane_unlocks_residual_2026_12_19.md) —
+  Graph lane unlocks residual: `make graph-mst-resilience` consumer for the
+  MST backbone resilience census (live 24,376 nodes / 155 components /
+  24,221 forest edges / 12,214 bridges = 50.4% of forest); group/index
+  records closed in `doc/design/ontology.md` and `pending.md`; zero-caller
+  Rust trial bins deleted (`sha_s2.rs`, `trial.rs` ×2); `db_engine_2k`
+  perf leg measured and dropped as redundant (10k leg kept, budget 12.0 s) —
+  completed.md #623
+- [`polyadic_adoption_and_identity.md`](graph/polyadic_adoption_and_identity.md) —
+  Polyadic layer adoption: `?min_k=` on the three hyper API routes through
+  the shared `set_view` guard with reported `dropped`; `core_periphery` +
+  `shared_hyperedges` on peers/neighbors bundle/link_prediction;
+  `--source hyper_link_prediction` + `--require-events` on the frozen
+  link-prediction scorer (producer crash fixed, 1,541 rows written); S2
+  frontend incidence panel (`#inspector-hyper`, structure/neighbors/edge
+  routes) and S5 row identity + role vocabulary + four Ossie answers
+  (`ossie_semantics.md` §11.1: `company_metrics.id` declared export
+  identity, 4-column key NOT unique, 7 role families / 10 zero-role over 17
+  families) executed 2026-12-24 — completed.md #602
 - [`index_and_read_path_reclaim_2026_12_15.md`](graph/index_and_read_path_reclaim_2026_12_15.md) —
   Graph-cache HNSW witness + read-path reclaims: S1 server-side witness for
   the HNSW pair (`duckdb_indexes()` on a wire attachment reads the client's

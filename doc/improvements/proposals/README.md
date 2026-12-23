@@ -38,11 +38,19 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
-- `graph_lane_unlocks_residual_2026_12_19.md` (graph/, filed 2026-12-19) —
-  MST backbone resilience consumer wiring + the group/index record close-out
-  + two parked operator calls (dead Rust trial bins, the 2k perf leg).
+- *(none)*
 
 ## Archived proposals
+
+- *(archived 2026-12-24)* — `graph_lane_unlocks_residual_2026_12_19` (graph/,
+  filed 2026-12-19, executed 2026-12-19 for S1–S3 and 2026-12-24 for S4,
+  completed.md #623 — four slices: `make graph-mst-resilience` wiring of the
+  MST backbone resilience census (live 24,376 nodes / 155 components /
+  24,221 forest edges / 12,214 bridges = 50.4% of forest), group/index
+  records closed in `doc/design/ontology.md` + `pending.md`, zero-caller Rust
+  trial bins deleted (`Rust/embed_cache/src/bin/{sha_s2,trial}.rs`,
+  `Rust/cosine_knn/src/bin/trial.rs`), `db_engine_2k` perf leg measured and
+  dropped as redundant (`db_engine_10k` kept, budget 12.0 s))
 
 - *(archived 2026-12-15)* — `index_and_read_path_reclaim_2026_12_15` (graph/,
   filed 2026-12-15, executed 2026-12-15, completed.md #620 — eight slices:
@@ -180,12 +188,15 @@ entry number and stale DONE pointers):
   `seed` baselined the 180-row ledger under operator go)
 
 - *(archived 2026-12-04)* — `polyadic_adoption_and_identity`
-  (graph/, filed + executed 2026-12-04, completed.md #602, S2 + S5 deferred —
-  `min_k` on the three hyper routes through `set_view` (byte-for-byte default,
-  dropped count reported), core-periphery + shared-hyperedge annotations on
-  peers / neighbors / link-prediction payloads, `--source` +
-  `--require-events` on the frozen precision scorer and the producer crash
-  that had kept the hyper arm empty; `link_prediction` payload capped)
+  (graph/, filed + executed 2026-12-04, completed.md #602, S2 + S5 executed
+  2026-12-24 — `min_k` on the three hyper routes through `set_view`
+  (byte-for-byte default, dropped count reported), core-periphery +
+  shared-hyperedge annotations on peers / neighbors / link-prediction
+  payloads, `--source` + `--require-events` on the frozen precision scorer
+  and the producer crash that had kept the hyper arm empty; `link_prediction`
+  payload capped; S2 frontend incidence panel in the graph inspector, S5 row
+  identity / role vocabulary / four Ossie answers in
+  `doc/local/engineering/ossie_semantics.md` §11.1)
 - *(archived 2026-12-03)* — `hyper_sql_macros`
   (data/, filed + executed 2026-12-03, completed.md #601 — five certified SQL
   macros for the hyper layer: `co_members`, `shared_hyperedges`,

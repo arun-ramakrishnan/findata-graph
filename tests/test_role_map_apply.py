@@ -11,7 +11,7 @@ import sqlite3
 import pytest
 
 from helpers.core.db import connect
-from helpers.maintenance.hyper_role_census import GROUP_ROLE_MAP, canon_role
+from helpers.maintenance.hyper_role_census import GROUP_ROLE_MAP, canon_role, census
 from helpers.maintenance.role_map_apply import apply_fold, collect
 
 # --- schema mirrors the production hyper* tables (SQLite + DuckDB shared) ----
@@ -100,6 +100,37 @@ def test_canon_role_idempotent_and_stable():
 def test_map_consulted_on_normalised_form():
     # a raw with surrounding quotes/spacing maps to its canonical value
     assert canon_role('  "fellow subsidiary"  ') == "fellow_subsidiary"
+
+
+# --------------------------------------------------------------------------- #
+# census (per-family role coverage, read-only)
+# --------------------------------------------------------------------------- #
+def test_census_reports_per_family_coverage():
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(DDL)
+    try:
+        _seed(conn)
+        conn.execute(
+            "INSERT INTO hyper_edges (id, edge_type, label, properties, source_ref) "
+            "VALUES (2, 'sector', 'sector:1', '{}', 'derive_hyperedges')"
+        )
+        conn.execute(
+            "INSERT INTO hyper_incidences (edge_id, entity_name, role) VALUES (2, 'm1', NULL)"
+        )
+        conn.execute(
+            "INSERT INTO hyper_incidences (edge_id, entity_name, role) VALUES (2, 'm2', NULL)"
+        )
+        res = census(conn)
+        # _seed: 11 roles + NULL + whitespace = 13 group incidences; 2 sector
+        assert res["family_incidences"]["group"] == 13
+        assert res["family_incidences"]["sector"] == 2
+        assert res["families_with_roles"] == {"group": len(SEEDS)}
+        assert res["families_with_zero_roles"] == ["sector"]
+        assert res["family_distinct_roles"] == {"group": len({r for _e, r in SEEDS})}
+        # the group distribution tracks only the non-empty group roles
+        assert res["group_roles"]["total_role_rows"] == len(SEEDS)
+    finally:
+        conn.close()
 
 
 # --------------------------------------------------------------------------- #

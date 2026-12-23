@@ -3290,6 +3290,47 @@ button.rank-entity.muted-entity:hover { color: var(--accent); }
 .insp-events-head i { color: var(--accent); margin-right: 6px; }
 .insp-events-head .cnt { color: var(--text-low); }
 
+/* --- Inspector: polyadic incidence mode (hyperedge layer, S2) ---------- */
+
+.inspector-hyper {
+    margin-top: 12px;
+    border-top: 1px solid var(--rule);
+    padding-top: 8px;
+}
+.insp-hyper-head {
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-mid);
+    margin: 8px 0 6px;
+}
+.insp-hyper-head:first-child { margin-top: 0; }
+.insp-hyper-head i { color: var(--accent); margin-right: 6px; }
+.insp-hyper-head .cnt { color: var(--text-low); }
+.insp-hyper-families {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    margin-bottom: 8px;
+}
+.insp-hyper-chip {
+    font-size: 0.68rem;
+    color: var(--text-mid);
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    padding: 1px 7px;
+    white-space: nowrap;
+}
+.insp-hyper-chip .mono { color: var(--text-low); }
+.insp-hyper-toggle {
+    font-size: 0.72rem;
+    text-align: left;
+    cursor: pointer;
+}
+.insp-hyper-roster { margin: 2px 0 4px 12px; }
+.insp-hyper-roster .graph-detail-list li { font-size: 0.72rem; }
+
 ol.tl {
     list-style: none;
     margin: 0;

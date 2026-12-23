@@ -13,6 +13,9 @@ import {
     isCompanyNeighbors,
     isDocSearchResponse,
     isGraphRefreshResponse,
+    isHyperEdgeResponse,
+    isHyperNeighborsResponse,
+    isHyperStructureResponse,
     isScriptSearchHit,
 } from "../types/guards";
 
@@ -112,5 +115,55 @@ describe("tolerance contract", () => {
     test("non-object payload is rejected at the top", () => {
         expect(isCompanyNeighbors("nope")).toBeTypeOf("string");
         expect(isCompanyNeighbors(null)).toBeTypeOf("string");
+    });
+});
+
+describe("polyadic layer: hyper routes (S2)", () => {
+    const STRUCTURE_BASE = {
+        n_hyperedges: 2,
+        n_incidences: 4,
+        families: [{ edge_type: "sector", n: 2 }],
+        top: [{ edge_type: "sector", label: "Banking", members: 2 }],
+        blocks: null,
+    };
+    const EDGE_BASE = {
+        edge_type: "sector",
+        label: "Banking",
+        members: [{ name: "HDFC Bank", role: null, valid_from: null }],
+    };
+    const NEIGHBORS_BASE = {
+        entity: "HDFC Bank",
+        hyperedges: [{ edge_type: "sector", label: "Banking", role: null }],
+        co_members: [{ name: "ICICI Bank", shared: 1 }],
+    };
+    test("valid payloads pass (blocks null, role/valid_from null)", () => {
+        expect(isHyperStructureResponse(STRUCTURE_BASE)).toBeNull();
+        expect(
+            isHyperStructureResponse({ ...STRUCTURE_BASE, blocks: { n: 3, largest: 9 } }),
+        ).toBeNull();
+        expect(isHyperEdgeResponse(EDGE_BASE)).toBeNull();
+        expect(isHyperNeighborsResponse(NEIGHBORS_BASE)).toBeNull();
+    });
+    test("optional min_k/dropped pass when absent or present", () => {
+        expect(isHyperStructureResponse({ ...STRUCTURE_BASE, min_k: 3, dropped: 1 })).toBeNull();
+        expect(isHyperEdgeResponse({ ...EDGE_BASE, min_k: 3, dropped: 1 })).toBeNull();
+        expect(isHyperNeighborsResponse({ ...NEIGHBORS_BASE, min_k: 3, dropped: 1 })).toBeNull();
+    });
+    test("missing required key and wrong nested type are rejected", () => {
+        const bad: Record<string, unknown> = { ...STRUCTURE_BASE };
+        delete bad.families;
+        expect(isHyperStructureResponse(bad)).toContain("families");
+        expect(
+            isHyperEdgeResponse({
+                ...EDGE_BASE,
+                members: [{ name: "HDFC Bank", role: 1, valid_from: null }],
+            }),
+        ).toContain("role");
+        expect(
+            isHyperNeighborsResponse({
+                ...NEIGHBORS_BASE,
+                co_members: [{ name: "X", shared: "1" }],
+            }),
+        ).toContain("shared");
     });
 });

@@ -1,8 +1,8 @@
 ---
 title: "Adopt the polyadic layer — consumer wiring, a decidable prediction instrument, and declared row identity"
-status: deferred
+status: executed
 filed: "2026-12-04"
-executed: "2026-12-04"
+executed: "2026-12-24"
 completed_md: "602"
 area: "graph"
 slices:
@@ -12,8 +12,8 @@ slices:
     executed: "2026-12-04"
   - id: S2
     title: "Incidence mode in the graph view — the frontend consumes the hyper API routes"
-    status: deferred
-    executed: null
+    status: executed
+    executed: "2026-12-24"
   - id: S3
     title: "Core-periphery as a feature in the peers / neighbors / link-prediction payloads"
     status: executed
@@ -24,8 +24,8 @@ slices:
     executed: "2026-12-04"
   - id: S5
     title: "Declared row identity and role vocabulary — answer the four Ossie open questions in the record"
-    status: deferred
-    executed: null
+    status: executed
+    executed: "2026-12-24"
 ---
 
 <!-- schema: doc/okf/frontmatter.proposal.v1.json — the bold-line header
@@ -33,7 +33,7 @@ slices:
      machine-checkable status (static_checks: Proposal lifecycle). -->
 # Adopt the polyadic layer — consumer wiring, a decidable prediction instrument, and declared row identity
 
-**Date:** 2026-12-04 · **Status:** EXECUTED (S1, S3, S4) · DEFERRED (S2, S5) · completed.md #602 ·
+**Date:** 2026-12-04 · **Status:** EXECUTED (S1, S3, S4 on 2026-12-04; S2, S5 on 2026-12-24) · completed.md #602 ·
 **Area:** `app.py` (hyper routes), `frontend/src/views/graph.ts`, `helpers/graph/hyper_arrow.py`, `helpers/graph/query.py`, `helpers/research/linkpred_precision.py`, `helpers/core/sql_attributes.py`, `doc/local/engineering/ossie_semantics.md`
 
 ## 1. Motivation
@@ -170,3 +170,12 @@ S1, S3 and S4 landed; S2 (frontend incidence panel) and S5 (row identity + Ossie
 - **S4 outcome.** The hyper arm stays at 0 scoreable events on current data: 26 of the 32 dated deals predate the generation date and are excluded as circular, 6 acquirers have no candidate row. The projected "≥ 1 scoreable" is reachable only once deals land after a generation date; the instrument reports that (exit 3) rather than printing an empty table.
 - **Gates.** `static_checks` exit 0 after the coverage-ledger re-review (20 stale rows on 5 surfaces seeded, 6 rows carry dated notes); eval gate ACCEPT over 239 questions (67 `hyperedge_members`); 30 live graph tests in file mode after a quack-window graph cache rebuild; `make types` rc 0.
 - **Filed from this arc.** `coverage_ledger_helper_fingerprint` (proposals/) — the neighbors change lived in a helper and never went stale.
+
+## 8. Execution log (2026-12-24) — S2, S5
+
+S2 and S5 landed on operator instruction ("You can do S4, S2+S5"; S4's 2026-12-19 bench re-measurement was done in the same pass).
+
+- **S2 (frontend incidence mode).** `frontend/src/views/graph.ts` now mounts `#inspector-hyper` in the graph inspector for the focused entity: `_loadInspectorHyperedges()` fetches `/api/graph/hyper/structure` (family census, hyperedge/incidence totals) and `/api/graph/hyper/neighbors/<name>` (the entity's hyperedges + shared-context co-members); `_toggleHyperRoster()` expands a hyperedge's member roster (role + `valid_from`) on demand from `/api/graph/hyper/edge/<edge_type>/<label>`, cached per hyperedge in `GraphState.hyperRosters`. `HYPER_METRICS` is untouched. `grep -c 'api/graph/hyper' frontend/src/views/graph.ts` = **8** (acceptance ≥ 3). Response types added to `frontend/types/api.ts` (`HyperStructureResponse`, `HyperEdgeResponse`, `HyperNeighborsResponse`, and their nested row types); guards regenerated via `helpers/misc/gen_api_guards.py` (68 guards). Three contract tests added to `tests/test_integration_ts_contract.py` (`TestGraphAnalyticsContract.test_hyper_structure_matches_hyperstructureresponse`, `…hyper_edge…`, `…hyper_neighbors…`), the three routes added to `_COVERED_ROUTES`, and `test_coverage_count_matches_the_measured_surface` moved 25 → 28: `pytest tests/test_integration_ts_contract.py -q` = 76 passed. Frontend: `bun x tsc --noEmit` rc 0, prettier clean, `bun test tests` 23 pass, `static/findata.bundle.js` rebuilt. CSS for `.inspector-hyper` added to `static/findata.css`.
+- **S5 (declared row identity + role vocabulary + Ossie answers).** Answered in `doc/local/engineering/ossie_semantics.md` §11.1 (reproduction commands in §12): Q1 no certified lossless export (`nonportable_extensions` only, outside the standard); Q2 live census = 17 families, **7 with roles** (promoter_coalition, group, event_deal, event, org_membership, demerger, merger) and **10 zero-role** (subsidiary, country, supply, index, edition, sector, industry, sub_sector, theme, jv); `group` = 366 distinct raw roles over 10,546 non-null rows → 140 after the identity/typo map; Q3 the 4-column key is NOT unique — 27,399 duplicate groups on `(entity, metric_label, period, as_of_edition)` and 3,119 on `(entity, metric_label, period, consolidated)` over 79,759 rows — so `company_metrics.id` (`schema/duckdb/research.sql:7`) is declared the export identity (0 NULLs, 79,759 distinct); Q4 `ai_context` deferred (only mentioned in the doc, no implementation). Census: `python3 helpers/maintenance/hyper_role_census.py` exits 0. `role_map_apply.py` exists but was **not** run (live `group` roles are still raw values).
+- **S4 bench re-measurement (2026-12-19 park).** `db_engine_write_bench.py` run on 2026-12-24: 10k executemany 5.37/5.80/5.56 s, bulk_rewrite 0.43/0.33/0.30 s; 2k executemany 1.16/1.20/1.13 s, bulk_rewrite 0.26/0.25/0.26 s. `db_engine_2k` removed from `tests/run_perf_benchmarks.py` as redundant (same code path, larger n less noise; 10k budget stays 12.0 s).
+- **Advisory drift cleanup (same pass).** `helpers/core/duckdb_shared.py:531` `sql_lit` split into `_sql_float_lit` / `_sql_temporal_lit` (extraction only, behavior unchanged); `helpers/core/sync_tags.py:270` `_bulk_put_sector_membership` split into `_sector_edge_map` / `_bulk_put_sector_membership_sqlite` / `_bulk_put_sector_membership_wire` / `_bulk_put_sector_membership_file`; `tests/test_duckdb_shared.py:52` `dt.timezone.utc` → `dt.UTC`. `ruff check --select S,UP,C901 .` → All checks passed; `pytest tests/test_duckdb_shared.py tests/test_sync_tags.py -q` → 110 passed.

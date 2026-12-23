@@ -633,3 +633,78 @@ export interface SemanticResponse {
     cross_sector: boolean;
     neighbors: SemanticNeighbor[];
 }
+
+// --------------------------------------------------------------------------- //
+// Polyadic layer — /api/graph/hyper/* (polyadic_adoption S2)                  //
+// --------------------------------------------------------------------------- //
+
+/** Family census row in GET /api/graph/hyper/structure. */
+export interface HyperFamilyCount {
+    edge_type: string;
+    n: number;
+}
+
+/** One top hyperedge in GET /api/graph/hyper/structure (`top`, max 10). */
+export interface HyperTopEdge {
+    edge_type: string;
+    label: string;
+    members: number;
+}
+
+/** hy-MMSBM block shape from graph_analytics (null when uncomputed). */
+export interface HyperBlocks {
+    n: number;
+    largest: number;
+}
+
+/** GET /api/graph/hyper/structure. `min_k`/`dropped` appear only when
+ * `?min_k=N` (N > 1) is passed (the shared set_view guard). */
+export interface HyperStructureResponse {
+    n_hyperedges: number;
+    n_incidences: number;
+    families: HyperFamilyCount[];
+    top: HyperTopEdge[];
+    blocks: HyperBlocks | null;
+    min_k?: number;
+    dropped?: number;
+}
+
+/** One member of a hyperedge (GET /api/graph/hyper/edge/<edge_type>/<label>). */
+export interface HyperEdgeMember {
+    name: string;
+    role: string | null;
+    valid_from: string | null;
+}
+
+/** GET /api/graph/hyper/edge/<edge_type>/<label>. `min_k`/`dropped` appear
+ * only when `?min_k=N` (N > 1) is passed. */
+export interface HyperEdgeResponse {
+    edge_type: string;
+    label: string;
+    members: HyperEdgeMember[];
+    min_k?: number;
+    dropped?: number;
+}
+
+/** One hyperedge membership of an entity (GET /api/graph/hyper/neighbors/<name>). */
+export interface HyperNeighborEdge {
+    edge_type: string;
+    label: string;
+    role: string | null;
+}
+
+/** A co-member ranked by shared-hyperedge count. */
+export interface HyperCoMember {
+    name: string;
+    shared: number;
+}
+
+/** GET /api/graph/hyper/neighbors/<name>. `min_k`/`dropped` appear only
+ * when `?min_k=N` (N > 1) is passed. */
+export interface HyperNeighborsResponse {
+    entity: string;
+    hyperedges: HyperNeighborEdge[];
+    co_members: HyperCoMember[];
+    min_k?: number;
+    dropped?: number;
+}
