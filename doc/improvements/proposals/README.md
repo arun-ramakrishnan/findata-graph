@@ -47,7 +47,7 @@ entry number and stale DONE pointers):
   completed.md #623 — four slices: `make graph-mst-resilience` wiring of the
   MST backbone resilience census (live 24,376 nodes / 155 components /
   24,221 forest edges / 12,214 bridges = 50.4% of forest), group/index
-  records closed in `doc/design/ontology.md` + `pending.md`, zero-caller Rust
+  records closed in `doc/design/ontology.md` + `../pending.md`, zero-caller Rust
   trial bins deleted (`Rust/embed_cache/src/bin/{sha_s2,trial}.rs`,
   `Rust/cosine_knn/src/bin/trial.rs`), `db_engine_2k` perf leg measured and
   dropped as redundant (`db_engine_10k` kept, budget 12.0 s))

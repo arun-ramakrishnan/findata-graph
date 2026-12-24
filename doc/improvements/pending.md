@@ -406,6 +406,15 @@ Open items below keep their revisit triggers inline; executed work is compressed
 
    **2026-11-26 census re-run (supersedes the 2026-11-17 baseline; trigger FIRED same day by the size-watch lines — ACT md_lint_cache 5.51×, warn embed_store.duckdb 1.88× / graph.xdist-shared 1.62×).** Read-only block census through `helpers.misc.duckdb_lock.open_read_only`; no live store written. Findings: `embed_store.duckdb` is FLAT in content — live blocks 432.25 MiB ≈ 1.02× the 424.01 filing, the growth was 1,553/3,282 free blocks (388.25 MiB, 47.3%, VACUUM-reclaimable; registered `vacuum=False`); `md_lint_cache.duckdb` was a denominator artifact — 5/10 blocks free (1.25 of 1.76 MiB); `graph.xdist-shared.duckdb` is REAL growth — `e_all_und` 115,148 → 202,994 (+76%), jump dated to the 2026-11-12 RPT/group-lane snapshot refresh (tracked parquet 2,397 → 3,472 KiB at `aa3a7a3d0`; mix: same_group 49,466 / supplier_to 36,586 / subsidiary_of 34,718 / co_mentioned_in 24,190 / semantic_peer 17,834) with only ~2.75 MiB free in-file, so VACUUM reclaims little there. Primaries sit OUTSIDE the watch: `memory/research.duckdb` 285.76 MiB with 491/1,156 blocks free (122.75 MiB, 42.5% — reclaimable via the db_maint lane); `memory/graph.duckdb` 123.51 MiB (quack-served; block split not captured read-only). Embed-store containment: 327 of 230,391 SQLite keys absent from the DuckDB cache (0.14%, embeddinggemma note/doc/script/memory rows) vs 26,689 DuckDB-only — the legacy file is NOT a redundant copy; it stays (operator ruling: SQLite is the legacy leg, DuckDB the primary). Backup-lane cost: 46 files / 7,951 MiB → 29 / 4,506.3 MiB (3,444.7 MiB freed 2026-11-26: the hash-identical embed snapshot twin, the uncompressed pre_s1–s5 forensic set of the closed 2026-11-07 polyadic arc, cutover-morning `research.snapshot.db.zst`, the husk `gate_runs_backup.duckdb.zst`, inert wal/shm stragglers, the uncompressed pre-cutover .db twin, the accidental `.zst.zst` embed copy, the rebuildable xdist-fixture backup, and the 2026-11-21 sidecar one-offs superseded by the Nov 26 `memory_sidecars_backup.tar.zst`; documented anchors KEPT: `research_backup.db.zst` (build_route_p4 mapping), the #551 pre-cutover anchor (payload SHA256 f547a037… re-verified), the `pre_alias_fold` pair cited above (:106/:126), the frozen FTS5 twins + parquet-axis tars). Transient NOT re-measured this pass (the 2026-11-08 figure 163.7 MiB stands). Actions: `store_sweep._PRIMARIES` renamed to `memory/research.duckdb` so the canonical store stops warning as unregistered (supersedes the 2026-11-08 keep-the-warnings ruling — ownership is unambiguous now, and a restored legacy `memory/research.db` would now warn, the correct post-cutover posture); `_FILING_MB` re-derived to the 2026-11-26 live values, `note_vectors.duckdb` 49.26 recorded at its first census, `gate_runs.duckdb` 0.01 encoding the 12 KiB zero-table memory/ husk (real index: `outputs/gate_runs.duckdb`); size-watch re-armed (all lines quiet at filing). Residue: the `snapshot_db.py` restore hint and the `db_maint.py` / `maint.py` docstrings repointed to `research.snapshot.duckdb.zst` (what `--duckdb-snapshot-only` actually refreshes); `DEFAULT_OUT`/`DEFAULT_DB` stay the SQLite rollback-anchor pair by design (snapshot_db.py S1 comment). Compaction EXECUTED 2026-11-26 (operator-authorized copy-rebuild): `embed_store.duckdb` 795.51 → 430.26 MiB via `COPY FROM DATABASE` swap (1,721/1,721 blocks, 0 free; 256,899 rows multiset-verified); `research.duckdb` 285.76 → 155.76 MiB via verbatim-DDL replay — `COPY FROM DATABASE` cannot take it (alphabetical table order violates the `concepts.broader_id` self-FK mid-copy) and `EXPORT DATABASE` refuses self-referencing FKs (duckdb 2.0.1), so all 33 table / 21 index / 3 view / 5 sequence DDLs were replayed in FK-topo order with `concepts` loaded by iterative ready-set rounds (parallel append ignores ORDER BY for FK checks; ALTER ADD FOREIGN KEY is unimplemented); schema + 193 constraints (incl. 7 FK) + sequence positions + per-table multiset verified before the atomic swap; pre-compact zst anchors: `db-backup/{embed_store,research}_backup_pre_compact_2026-11-26.duckdb.zst`. `_FILING_MB` embed re-based 795.51 → 430.26 post-swap.
 
+   **2026-12-24 census re-run (trigger FIRED by ACT sources.duckdb 2.21×; read-only `pragma_database_size` block census, no store written, no compaction).** Sources decomposed: live content 32.00 MiB (128 used blocks) = 1.42× the 22.51 filing + 17.75 MiB free (71 blocks, 36% of the 49.76 MiB file) — real content growth plus bloat; compaction candidate (~18 MiB reclaimable), operator call. **COMPACTED
+   2026-12-24 (operator go):** DuckDB `VACUUM` returned no blocks
+   (0.03 s no-op at 2.0.1), so a faithful copy-rebuild (original DDL +
+   `INSERT SELECT`, 19/19 constraints, 4 views, row counts verified)
+   swapped under the store `io_lock`: file 49.76 → 30.26 MiB (20.5 MiB
+   reclaimed); pre-compaction copy kept at
+   `$TMPDIR/sources_pre-compact_2026_12_24.duckdb` pending operator
+   deletion. Convo content FLAT (live 1,383.75 MiB ≈ 1.02× filing; file 1,489.01 carries 105.25 MiB free); embed live 471.50 (1.10× the 430.26 post-compact filing, 38.75 MiB free); agent_traces file 363.26 (1.49× — just under WARN; live 289.50, 73.75 MiB free); note_vectors 71.01 (live 52.25 ≈ filing, 20 MiB free); doc_search live shrank (79.50 vs 95.01 filing). Primaries outside the watch: `memory/research.duckdb` 322.26 MiB file, `memory/graph.duckdb` 138.76 MiB (quack-served; the wire pragma returns zeros, block split not captured — same limit as prior censuses). `graph.xdist-shared.duckdb` ABSENT at census (120.51 baseline stands). Actions: `_FILING_MB` re-derived to the 2026-12-24 file sizes in `store_sweep.py` (sources carries its bloated size pending compaction, per the Nov 26 embed precedent), size-watch docstring date updated, `tests/test_store_sweep.py` 9 passed (synthetic baselines — no live values pinned); the 0-byte `memory/research.db` tombstone behind the unregistered-store warning removed (the `connect()` tombstone guard prevents recreation). Size-watch silent at filing; dry-run reclaimed 0.0M across 14 stores.
+
    **2026-11-17 census reconciliation (supersedes the 2026-11-08 block below).** `helpers/maintenance/store_sweep.py` `_FILING_MB` re-derived from the live 2026-11-17 store measurements; `size_watch` baseline comment, its docstring, and the module docstring now say 2026-11-17: graph.xdist 74.51, convo_search 1286.76 (post-#524 compaction: 3,170.01 → 1,286.76), embed_store.duckdb 424.01, embed_store.db 527.07, doc_search.duckdb 99.76, memory_search.duckdb 13.26, script_search.duckdb 17.26, note_search 216.76, corpus 58.81, doc_search 43.55, memory_search 6.64, md_lint_cache 0.32, agent_traces 221.01, sources 22.51, model_usage 1.26. Two consistency fixes landed with it: the dead `memory/script_search.db` baseline entry (never a sweep row — it is not in `db_maint.SIDECAR_SQLITE`; the live sidecar is `memory/script_search.duckdb`) was removed and replaced by a `memory/script_search.db` owned-elsewhere ruling matching the git_search.db/legacy FTS5 doctrine, and baselines were recorded for the four swept stores that had none (embed_store.db, script_search.duckdb, doc_search.duckdb, memory_search.duckdb). `memory/git_search.db` and `memory/script_search.db` are now reported `[owned elsewhere]` by rebuild_git_search.py / rebuild_script_search.py (legacy rollback, live path is the `.duckdb` sidecars). The dry-run exited 0 over 15 registered stores; size-watch lines are silent at the new filing (all ratios ≈1.0×).
 
    Unregistered stores still on disk (both warnings stay visible; operator ruling 2026-11-08 unamended): `memory/research.duckdb` (now 69,742,592 B / 66.51 MiB; built 2026-11-09, generation 782975, source memory/research.db — keep visible and unregistered: do not adopt into db_maint, do not delete) and `memory/gate_runs.duckdb` (12,288 B, zero tables; live gate index is `outputs/gate_runs.duckdb`, ~307 MB). Both are registry drift candidates but untouched in this arc. **Superseded 2026-11-17 (swap-readiness arc, operator via session):** `memory/research.duckdb`, its lock files, and the tracked DDL `schema/duckdb/research.sql` were deleted; `schema-dump --check` passes at 21 DBs and `test_schema_drift` stays green. The keep-ruling above stands as history.
@@ -639,6 +648,26 @@ Open items below keep their revisit triggers inline; executed work is compressed
   (`archive/graph/longest_chains_cap_policy.md`), NOT a D10 density
   condition — two gates had been merged in the scratch register;
   density is the only D10 gate.]
+  [2026-12-24 RESTATEMENT (dating backfill APPLY, hunt item 2): the
+  `hyper_edge_dating` #599 S2 writer finally ran gated — 161 edges /
+  1,570 incidences dated in one transaction (edition 117, event 33,
+  jv 6, merger 3, demerger 2 resolvable; live dated now 203/369 =
+  55% incl. derive-stamped rows; blockers are source absence: edition
+  unresolved 63, event no-date 122, demerger no corporate record 17).
+  `hyper_predict_bank.py` also repaired (raw SQLITE ATTACH of the
+  tombstone path → `helpers.core.db.connect` routing) and now runs
+  its temporal split for real: edition cutoff 2026-07-17 (73/73),
+  event cutoff 2025-01-01 (19/24), recall@k ≈ 0 across all three
+  lanes — an honest null where the split was previously empty.
+  **D10 ENGINE DECISION 2026-12-24 (operator go):** full bank across
+  all six prediction-grade families — recall@k = 0.0 in every cell
+  except edition/event single-digit hits (best: event holdout
+  jaccard recall@100 0.294 on 34 truth pairs; every temporal cell
+  ≤0.0016). Three diverse lanes converging on ~0 is a signal absence,
+  not an engine gap, so no D15-class predictor build is justified:
+  **D10 CLOSED as null-signal** (spectral-lane Nov-29 precedent).
+  Reopen only on a named link-prediction consumer with a recall
+  floor, or feature/embedding signal entering the candidate set.]
   [2026-11-02 RESTATEMENT (hgx shelf re-probe): the 2026-10-19 table
   above is STALE — the live store is now 11,693 hyperedges / 51,554
   incidences / mean density 4.41 (6.8× edges via the later supply,
@@ -837,7 +866,14 @@ Open items below keep their revisit triggers inline; executed work is compressed
      fragmentation finding made visible — then RW density on the LC).
      The information-diffusion question (edition/news spread) remains
      open; the lane is the instrument. `RW_stationary_state` itself is
-     already landed as `ho_pagerank` (S12/S14).
+     already landed as `ho_pagerank` (S12/S14). **RE-MEASURED
+     2026-12-24** (`hyper_spectral.py --lane rw`, all default families):
+     edition LC 812/812 (100%, was 771) final max density 0.005837 (was
+     0.006035), L2 0.035→0.045 rising; industry/sub_sector/org_membership
+     still FRAGMENTED with LC sizes unchanged (63/983 6.4%, 51/992 5.1%,
+     41/273 15.0%) and final densities 0.0199/0.0196/0.0426 within ~10%
+     of the 2026-11-02 readings — the Nov-2 structural verdict stands
+     verbatim; no diffusion consumer has appeared, lane stays gated.
   6. **Community lanes 2–4** (`core_periphery.model.core_periphery`,
      `hyperlink_comm.hyperlink_communities`, `hypergraph_mt.model`,
      `hy_sc.model`; hy_mmsbm landed in `hyper_communities.py`) — still
@@ -877,6 +913,22 @@ Open items below keep their revisit triggers inline; executed work is compressed
      1.0 vs sector −0.0604 in `tests/test_hyper_spectral_cluster.py`).
      These close the S5 "gate metric undefined" blocker; the named
      consumer still has to appear before any lane is wired.
+     **GATE RUN 2026-12-24 (HySC candidate, gate-faithful params;
+     `helpers/bench/hyper_community_probe.py`, banked
+     `bench_data/hyper_community_probe/live_20261224-150846.json`): G1
+     planted HySC ARI 0.090 (6,018 kept incidences, 4,235 entities,
+     164 hyperedges, k=8, seed 7, fit 26.4 s) — FAIL vs ≥0.60
+     (incumbent bipartite louvain banked 0.694 PASSES at this scale;
+     Hy-MMSBM 0.177 FAILS). G2 live (seed 42→43, DEFAULT_SOURCES,
+     3,645 incidences / 1,263 entities / 284 hyperedges): HySC-vs-
+     incumbent ARI 0.054 — FAIL vs ≥0.15, at the null/inconclusive
+     boundary (calibration: <0.05 null, 0.05–0.15 inconclusive); the
+     2026-12-06 non-gate-params run (k=4, seed 7) read 0.012. G3:
+     seed-stability ARI 1.000 PASS, but block ratio 0.32 (8 candidate
+     vs 25 incumbent blocks) — FAIL vs ±25%. Verdict: HySC stays
+     unwired as an entity-clustering consumer; no lane default
+     changes. Reopen only with a named consumer and a candidate
+     passing G1.**
 
 - **Convo gemma embedder upgrade** (deferred #442,
   `archive/tooling/convo_gemma_adoption.md`). S0 bank + hardened verdict
@@ -1506,6 +1558,8 @@ Open items below keep their revisit triggers inline; executed work is compressed
   production callers (re-verified 2026-12-19) — propose deletion,
   operator call; tracked in
   `archive/graph/graph_lane_unlocks_residual_2026_12_19.md` S3/S4;
+  DONE 2026-12-19 (#623 S3): bins deleted, `embed-cache-lookup.rs`
+  only remains; pending twin closed 2026-12-24;
   (3) five SQLite-dialect schema guards in `tests/test_static_checks.py`
   (engine-aware via `_is_duckdb_conn` since the DuckDB cutover) — DONE; pending.md stale; (4) `convo-fresh-check` stays
   parked on live-session drift; (5) gate-timing-watch contended pair

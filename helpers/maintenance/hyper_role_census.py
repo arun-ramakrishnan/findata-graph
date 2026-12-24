@@ -10,7 +10,7 @@ carries the role-reading ``hyperedge_roles`` SHAPE and accepts.
 
 Convention for the map: ``EVENT_ROLE_BY_TYPE`` /
 ``MERGER_ROLE_BY_TYPE`` — a module-level constant the apply lane imports.
-``GROUP_ROLE_MAP`` folds the 640 measured distinct values to 346; the raw
+``GROUP_ROLE_MAP`` folds the 640 measured distinct values to 338; the raw
 value stays in ``properties`` and only the ``role`` column is normalised.
 """
 
@@ -38,10 +38,19 @@ def canon_role(value: str) -> str:
     v = value.strip().strip('"').strip().lower()
     v = v.replace("\\&", "&")
     v = re.sub(r"\s+", " ", v)
+    # spelling fixes for known typos (targeted)
+    v = v.replace("ventrue", "venture")
+    v = v.replace("substainsial", "substantial")
+    # subsidiary spelling variants -> canonical "subsidiary"
+    for _typo in ("subsdiary", "subsiadiary", "subsidairy", "subisidiary", "subisidary", "subsidary"):
+        v = v.replace(_typo, "subsidiary")
+    # "fellow subs" is the abbreviated form of "fellow subsidiary"
+    if v == "fellow subs":
+        return "fellow_subsidiary"
     # consult the total measured map on the NORMALISED form first
     if v in GROUP_ROLE_MAP:
         return GROUP_ROLE_MAP[v]
-    if "subisidary" in v or "subsidary" in v or "subsidiaries" in v or "subsidiary" in v:
+    if "subsidiaries" in v or "subsidiary" in v:
         return "fellow_subsidiary"
     if v in {"promoter group", "promoter_group", "promoter's group"}:
         return "promoter_group"
@@ -363,10 +372,10 @@ GROUP_ROLE_MAP: dict[str, str] = {
     '"fellow entity of the holding company"': "fellow entity of the holding company",
     '"fellow joint venture (including joint venture company of the ultimate holding company / holding company)"': "fellow joint venture (including joint venture company of the ultimate holding company / holding company)",
     '"fellow subisidary"': "fellow_subsidiary",
-    '"fellow subs"': "fellow subs",
-    '"fellow subsdiary"': "fellow subsdiary",
-    '"fellow subsiadiary"': "fellow subsiadiary",
-    '"fellow subsidairy"': "fellow subsidairy",
+    '"fellow subs"': "fellow_subsidiary",
+    '"fellow subsdiary"': "fellow_subsidiary",
+    '"fellow subsiadiary"': "fellow_subsidiary",
+    '"fellow subsidairy"': "fellow_subsidiary",
     '"fellow subsidary company"': "fellow_subsidiary",
     '"fellow subsidary of holding company"': "fellow_subsidiary",
     '"fellow subsidary"': "fellow_subsidiary",
@@ -395,7 +404,7 @@ GROUP_ROLE_MAP: dict[str, str] = {
     '"fellow subsidiary upto 20th december 2024"': "fellow_subsidiary",
     '"fellow subsidiary"': "fellow_subsidiary",
     '"first party is a wholly owned subsidiary, and the counter party is an associate company"': "fellow_subsidiary",
-    '"first party is wholly owned subisidiary and counter party is entity controlled by promoter and promoter group"': "first party is wholly owned subisidiary and counter party is entity controlled by promoter and promoter group",
+    '"first party is wholly owned subisidiary and counter party is entity controlled by promoter and promoter group"': "fellow_subsidiary",
     '"first party is wholly owned subsidiary and counter party is entity controlled by promoter and promoter group"': "fellow_subsidiary",
     '"foreign group companies"': "foreign group companies",
     '"foreign promoter group"': "foreign promoter group",
@@ -437,7 +446,7 @@ GROUP_ROLE_MAP: dict[str, str] = {
     '"joint operation of hindalco subsidiary"': "fellow_subsidiary",
     '"joint operation"': "joint operation",
     '"joint operations"': "joint operations",
-    '"joint ventrue"': "joint ventrue",
+    '"joint ventrue"': "joint venture",
     '"joint venture company of holding company"': "joint venture company of holding company",
     '"joint venture of a holding company"': "joint venture of a holding company",
     '"joint venture of a subsidiary of the ultimate holding company"': "fellow_subsidiary",
@@ -594,7 +603,7 @@ GROUP_ROLE_MAP: dict[str, str] = {
     '"sister concern of holding company"': "sister concern of holding company",
     '"sister concern"': "sister concern",
     '"sponsor bank ( promoter)"': "sponsor bank ( promoter)",
-    '"step down subisidiary"': "step down subisidiary",
+    '"step down subisidiary"': "fellow_subsidiary",
     '"step down subsidiary of a wholly owned subsidiary"': "fellow_subsidiary",
     '"step down subsidiary of delhivery limited"': "fellow_subsidiary",
     '"step down subsidiary of holding company"': "fellow_subsidiary",
@@ -603,7 +612,7 @@ GROUP_ROLE_MAP: dict[str, str] = {
     '"step down subsidiary of the subsidiary of the compay"': "fellow_subsidiary",
     '"step-down subsidiary of the listed entity"': "fellow_subsidiary",
     '"step-down wholly owned subsidiary of garware technical fibre limited"': "fellow_subsidiary",
-    '"subsidairy of associates"': "subsidairy of associates",
+    '"subsidairy of associates"': "fellow_subsidiary",
     '"subsidary of fellow subsidiary"': "fellow_subsidiary",
     '"subsidary of holding company"': "fellow_subsidiary",
     '"subsidary of investee company in subsidiary"': "fellow_subsidiary",
@@ -725,7 +734,7 @@ GROUP_ROLE_MAP: dict[str, str] = {
     '"subsidiary/ associate of subsidiary company"': "fellow_subsidiary",
     '"subsidiary/joint venture of an entity with significant influence on holding company"': "fellow_subsidiary",
     '"subsidiary/joint venture of an entity with significant influence on ihcl"': "fellow_subsidiary",
-    '"substainsial holding in ultimate holding company"': "substainsial holding in ultimate holding company",
+    '"substainsial holding in ultimate holding company"': "substantial holding in ultimate holding company",
     '"substantial holding in ultimate holding company"': "substantial holding in ultimate holding company",
     '"the entity is controlled by an entity forming part of promoter group"': "the entity is controlled by an entity forming part of promoter group",
     '"the entity is jointly controlled by entity forming part of promoter group"': "the entity is jointly controlled by entity forming part of promoter group",

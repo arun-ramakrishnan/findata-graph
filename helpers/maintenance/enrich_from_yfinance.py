@@ -229,6 +229,28 @@ def fetch_company(ticker: str, retries: int = 1) -> dict | None:
     return None
 
 
+def load_canned_info(path: str | Path) -> dict[str, dict]:
+    """Load a canned ticker -> ``.info`` table (JSON) for offline fetches."""
+    return json.loads(Path(path).read_text())
+
+
+def make_canned_fetch(table: dict[str, dict]):
+    """``fetch_fn`` stand-in: canned ``.info`` per ticker, ``None`` on a miss.
+
+    Offline transport for the perf leg (engineering_hunt_2026_12_09 S4b):
+    the leg times parse + report without Yahoo. A miss returns ``None``
+    like a failed live fetch, so the BLOCKED(network) skip still declares
+    when a canned run selects no fixture rows — the fixture is part of
+    the leg's contract, pinned by its entry in run_perf_benchmarks.py.
+    """
+
+    def _fetch(ticker: str) -> dict | None:
+        info = table.get(ticker)
+        return dict(info) if info else None
+
+    return _fetch
+
+
 # --- identity guard (industry_coding_completion S2, 2026-09-19) --------------
 #
 # Wrong-entity ticker matches poison three write surfaces at once: metrics
@@ -843,6 +865,15 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901
         help="Enrich only one company (by name or ticker)",
     )
     parser.add_argument(
+        "--canned-file",
+        type=str,
+        default=None,
+        metavar="FILE",
+        help="Serve fetches from a canned ticker -> .info JSON table instead "
+        "of Yahoo (offline perf-leg transport, hunt S4b); a ticker absent "
+        "from the table fetches as a failure",
+    )
+    parser.add_argument(
         "--from-manifest",
         type=str,
         default=None,
@@ -977,7 +1008,14 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901
         log.info("loaded %d staged results from %s", len(results), FETCH_SCRATCH)
     else:
         aliases = load_aliases()
-        results, failures, mismatches = fetch_todo(todo, workers=args.workers, aliases=aliases)
+        fetch_fn = (
+            make_canned_fetch(load_canned_info(args.canned_file))
+            if args.canned_file
+            else fetch_company
+        )
+        results, failures, mismatches = fetch_todo(
+            todo, workers=args.workers, aliases=aliases, fetch_fn=fetch_fn
+        )
 
         fetch_time = time.perf_counter() - t0
         log.info(

@@ -32,7 +32,7 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
-from helpers.core.duckdb_shared import memory_cap_config  # noqa: E402
+from helpers.core.db import DEFAULT_DB_PATH, connect  # noqa: E402
 from helpers.graph.hyper_predict import (  # noqa: E402
     _candidates,
     _jaccard_scores,
@@ -51,17 +51,18 @@ PREDICTION_GRADE = (
 
 
 def _load_with_validity(source: str):
-    """Load incidence rows with valid_from for one family."""
-    import duckdb
+    """Load incidence rows with valid_from for one family.
 
-    con = duckdb.connect(**memory_cap_config())
+    Goes through ``helpers.core.db.connect`` (2026-12-24): the old raw
+    ATTACH of ``memory/research.db`` as SQLITE named the tombstone path
+    and bypassed the connect() routing to the live DuckDB store, so the
+    bank could not open its data at all.
+    """
+    con = connect(DEFAULT_DB_PATH, read_only=True)
     try:
-        con.execute(
-            f"ATTACH '{_PROJECT_ROOT / 'memory' / 'research.db'}' AS src (TYPE SQLITE, READ_ONLY)"
-        )
         rows = con.execute(
             "SELECT he.label, hi.entity_name, he.valid_from "
-            "FROM src.hyper_incidences hi JOIN src.hyper_edges he ON he.id = hi.edge_id "
+            "FROM hyper_incidences hi JOIN hyper_edges he ON he.id = hi.edge_id "
             "WHERE he.edge_type = ? ORDER BY he.label, hi.entity_name",
             [source],
         ).fetchall()

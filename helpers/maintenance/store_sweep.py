@@ -283,23 +283,29 @@ def _fmt(n: int | None) -> str:
 # baseline; gate_runs 0.01 encodes the 12 KiB zero-table memory/ husk
 # (the real gate index is outputs/gate_runs.duckdb). Advisory only,
 # never the exit code.
+# 2026-12-24 census re-baseline (pending.md production-store row): file
+# sizes measured read-only; sources ACT 2.21x decomposed as live content
+# 32.00 MiB (1.42x the 22.51 filing) + 17.75 MiB free blocks. COMPACTED
+# 2026-12-24 (operator go): DuckDB VACUUM is a no-op for returned blocks,
+# so a faithful copy-rebuild (original DDL + INSERT SELECT, 19/19
+# constraints, views) under the io_lock swapped 49.76 -> 30.26 MiB;
+# filing carries the post-compaction size. graph.xdist-shared was
+# ABSENT at the census; its 120.51 baseline stands for its test-run size.
 _FILING_MB: dict[str, float] = {
     "memory/graph.xdist-shared.duckdb": 120.51,
-    "memory/convo_search.duckdb": 1354.76,
-    # 430.26 = post compact-copy (2026-11-26 operator-authorized rebuild;
-    # was 795.51 at the census — 365 MiB of dead pages reclaimed)
-    "memory/embed_store.duckdb": 430.26,
-    "memory/note_search.duckdb": 240.51,
+    "memory/convo_search.duckdb": 1489.01,
+    "memory/embed_store.duckdb": 492.01,
+    "memory/note_search.duckdb": 312.01,
     "memory/corpus.duckdb": 16.26,
     "memory/md_lint_cache.duckdb": 1.76,
-    "memory/script_search.duckdb": 18.76,
-    "memory/doc_search.duckdb": 95.01,
-    "memory/memory_search.duckdb": 15.26,
-    "memory/note_vectors.duckdb": 49.26,
+    "memory/script_search.duckdb": 22.26,
+    "memory/doc_search.duckdb": 106.01,
+    "memory/memory_search.duckdb": 16.26,
+    "memory/note_vectors.duckdb": 71.01,
     "memory/gate_runs.duckdb": 0.01,
-    "memory/data/agent_traces.duckdb": 243.51,
-    "memory/data/sources.duckdb": 22.51,
-    "memory/data/model_usage.duckdb": 1.76,
+    "memory/data/agent_traces.duckdb": 363.26,
+    "memory/data/sources.duckdb": 30.26,
+    "memory/data/model_usage.duckdb": 1.51,
 }
 
 WARN_RATIO = 1.5  # growth notable — next census re-run should look here
@@ -307,7 +313,7 @@ ACT_RATIO = 2.0  # the pending.md doubling trigger — census re-run owed
 
 
 def size_watch(rows: list[dict]) -> list[str]:
-    """Advisory growth lines vs the 2026-11-17 measured filing baseline.
+    """Advisory growth lines vs the 2026-12-24 measured filing baseline.
 
     Warn at WARN_RATIO and ACT at ACT_RATIO. A store with no baseline
     gets one baseline-prompt line; quiet stores print nothing. Pure

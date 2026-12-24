@@ -80,7 +80,7 @@ def _seed(conn, entity="Acme Ltd", edge_type="group"):
 def test_group_role_map_total_640_to_346():
     assert len(GROUP_ROLE_MAP) == 640, "total over measured vocabulary"
     after = {canon_role(k) for k in GROUP_ROLE_MAP}
-    assert len(after) == 346, "folds 640 distinct -> 346 canonical"
+    assert len(after) == 338, "folds 640 distinct -> 338 canonical"
 
 
 def test_canon_role_idempotent_and_stable():

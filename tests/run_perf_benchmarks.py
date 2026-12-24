@@ -634,8 +634,17 @@ BENCHMARKS: list[tuple[str, list[str], float]] = [
     (
         "enrich_yfinance",
         # bare = dry-run report since guard unification (2026-09-03); the old
-        # --dry-run flag is gone (unrecognized → argparse rc 2).
-        ["helpers/maintenance/enrich_from_yfinance.py", "--company", "Infosys"],
+        # --dry-run flag is gone (unrecognized → argparse rc 2). --canned-file
+        # (hunt S4b, 2026-12-24): offline fixture transport so the leg times
+        # parse + report every run instead of Yahoo's wall; a fixture miss
+        # still declares BLOCKED(network) via the S4a skip contract.
+        [
+            "helpers/maintenance/enrich_from_yfinance.py",
+            "--company",
+            "Infosys",
+            "--canned-file",
+            "tests/fixtures/enrich_canned_infos.json",
+        ],
         5.0,
     ),
     # Near-duplicate GEMM endpoint (near_duplicate_guard_invariant S2,

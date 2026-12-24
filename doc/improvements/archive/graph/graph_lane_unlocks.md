@@ -152,6 +152,21 @@ line (bridge count) only if the mode lands clean.
 > external embed stream, not a lane regression; no leg was re-timed
 > because the box was still loaded at sweep time.
 >
+> 2026-12-24 sweep outcome: **Mojo row flipped by operator ruling
+> (explicit unpin).** The 2026-12-03 freeze is lifted; the lane is
+> back in normal maintenance. Versions verified at latest:
+> `mojo` 1.3.0 (421b1046) and `max` 26.8.0 (PyPI latest for both;
+> the one missing shard `max-shmem-libs-26.8.0` was installed to
+> complete the set). Lane verified live: `make mojo-build` reports
+> binaries up to date, `make mojo-test` passes (7 files). No other
+> row flipped: duckdb 2.0.1 = upstream latest, rust 1.100.1 =
+> upstream stable, llama.cpp pin `e922afc` (2026-12-18) is ahead of
+> the v1.2.0 release. (2026-12-24 also: sources.duckdb compacted
+> 49.76 -> 30.26 MiB by copy-rebuild — VACUUM is a no-op for returned
+> blocks at 2.0.1 — and D10 closed null-signal after the dating
+> backfill gave the predict bank a real temporal split; see
+> pending.md restatements.)
+>
 > 2026-12-08 sweep outcome: **one row FLIPPED (T3)**, one measurement
 > refreshed (P2.2), the rest unchanged (duckdb 2.0.1, onager 0.5.0
 > community build, convo index 1.49 GB vs the 3 GB trigger, `embed_cache`

@@ -50,18 +50,22 @@ const HIT_BASE = {
 
 describe("union acceptance (accept-any, the `_first` regression)", () => {
     test("string | number accepts a string year", () => {
-        expect(isCompanyNeighbors({ ...CN_BASE, acquired: [{ name: "T", year: "2020" }] })).toBeNull();
+        expect(
+            isCompanyNeighbors({ ...CN_BASE, acquired: [{ name: "T", year: "2020" }] }),
+        ).toBeNull();
     });
     test("string | number accepts a number year", () => {
-        expect(isCompanyNeighbors({ ...CN_BASE, acquired: [{ name: "T", year: 2020 }] })).toBeNull();
+        expect(
+            isCompanyNeighbors({ ...CN_BASE, acquired: [{ name: "T", year: 2020 }] }),
+        ).toBeNull();
     });
     test("string | number rejects boolean and null years", () => {
-        expect(
-            isCompanyNeighbors({ ...CN_BASE, acquired: [{ name: "T", year: true }] }),
-        ).toContain("year");
-        expect(
-            isCompanyNeighbors({ ...CN_BASE, acquired: [{ name: "T", year: null }] }),
-        ).toContain("year");
+        expect(isCompanyNeighbors({ ...CN_BASE, acquired: [{ name: "T", year: true }] })).toContain(
+            "year",
+        );
+        expect(isCompanyNeighbors({ ...CN_BASE, acquired: [{ name: "T", year: null }] })).toContain(
+            "year",
+        );
     });
     test("literal union accepts each member (mode)", () => {
         for (const mode of ["hybrid", "bm25", "scan"]) {
@@ -98,9 +102,9 @@ describe("required-key presence", () => {
         expect(isCompanyNeighbors(CN_BASE)).toBeNull();
     });
     test("nested inline-object required keys are presence-checked", () => {
-        expect(
-            isCompanyNeighbors({ ...CN_BASE, jv_partners: [{ partner: "A" }] }),
-        ).toContain("venture");
+        expect(isCompanyNeighbors({ ...CN_BASE, jv_partners: [{ partner: "A" }] })).toContain(
+            "venture",
+        );
     });
 });
 

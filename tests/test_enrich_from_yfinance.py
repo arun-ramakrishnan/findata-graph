@@ -659,7 +659,7 @@ class TestBlockedNetworkSkip:
         monkeypatch.setattr(
             enf,
             "fetch_todo",
-            lambda todo, workers, aliases: fetched(todo),
+            lambda todo, workers, aliases, fetch_fn=None: fetched(todo),
         )
         argv = ["--company", "Dead Co"]
         return enf.main(argv)
@@ -695,6 +695,33 @@ class TestBlockedNetworkSkip:
         out = capsys.readouterr().out
         assert rc == 0
         assert "SKIP:" not in out
+
+
+# ---------------------------------------------------------------------------
+# Canned offline transport (engineering_hunt_2026_12_09 S4b): the perf leg
+# times parse + report against a fixture table instead of Yahoo. Miss =
+# failure, exactly like a dead live fetch (declare, don't fabricate).
+# ---------------------------------------------------------------------------
+class TestCannedFetch:
+    def test_hit_returns_fixture_copy_and_miss_is_none(self):
+        table = {"INFY.NS": {"longName": "Infosys Limited", "marketCap": 1}}
+        fetch = enf.make_canned_fetch(table)
+        info = fetch("INFY.NS")
+        assert info == table["INFY.NS"] and info is not table["INFY.NS"]
+        assert fetch("NOPE.NS") is None
+
+    def test_fixture_file_loads_and_drives_fetch_todo(self, tmp_path):
+        path = tmp_path / "canned.json"
+        path.write_text('{"INFY.NS": {"longName": "Infosys Limited"}}')
+        fetch = enf.make_canned_fetch(enf.load_canned_info(path))
+        results, failures, mismatches = enf.fetch_todo(
+            [("Infosys", "INFY.NS", "findata/Companies/Infosys.md")],
+            workers=1,
+            aliases={},
+            fetch_fn=fetch,
+        )
+        assert failures == [] and mismatches == []
+        assert results[0][3]["longName"] == "Infosys Limited"
 
 
 def test_identity_margin_names_the_rule_that_fired():

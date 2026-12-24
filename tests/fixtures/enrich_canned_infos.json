@@ -1,0 +1,24 @@
+{
+  "INFY.NS": {
+    "longName": "Infosys Limited",
+    "shortName": "Infosys",
+    "industry": "Information Technology Services",
+    "sector": "Technology",
+    "financialCurrency": "INR",
+    "fullTimeEmployees": 317240,
+    "heldPercentInsiders": 0.0006,
+    "heldPercentInstitutions": 0.5483,
+    "longBusinessSummary": "Infosys Limited operates as an information technology services company (canned fixture for the enrich_yfinance perf leg).",
+    "marketCap": 7050000000000,
+    "totalRevenue": 1780000000000,
+    "grossMargins": 0.31,
+    "operatingMargins": 0.21,
+    "profitMargins": 0.17,
+    "debtToEquity": 10.2,
+    "trailingPE": 28.4,
+    "priceToBook": 8.9,
+    "beta": 0.62,
+    "revenueGrowth": 0.045,
+    "earningsGrowth": 0.03
+  }
+}
