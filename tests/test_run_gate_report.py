@@ -435,6 +435,19 @@ def test_advisory_gate_includes_hyper_pins():
     assert "hyper-core-periphery-check" in labels
 
 
+def test_advisory_gate_includes_rust_dependency_audits():
+    # 2026-12-26 (rust_analyzers follow-up): cargo-geiger (unsafe-surface
+    # audit, report-only) and cargo-machete (unused-dep scan) are advisory
+    # legs beside rust-clippy/rust-deny — never blocking qa. They SKIP rc-0
+    # without their binaries, so pinning their presence guards against
+    # silent un-wiring.
+    advisory = [s.label for s in rgr.GATES["advisory"].steps]
+    qa = [s.label for s in rgr.GATES["qa"].steps]
+    for label in ("rust-geiger", "rust-machete"):
+        assert label in advisory
+        assert label not in qa
+
+
 def test_advisory_live_invariants_is_exclusive():
     # wall_time_reclaim S5 (2026-11-29): the live suite's 4 xdist workers
     # co-running with the short legs on 4 cores inflated its hot tests 3-6x

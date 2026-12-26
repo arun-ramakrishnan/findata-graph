@@ -1470,6 +1470,69 @@ class TestHyperAPI:
         assert r404.status_code == 404
 
 
+# hyper_trail consumer (polyadic adoption arc, 2026-12-26): the trail
+# endpoint's contract — hop limits, min_k guard, absence semantics. The
+# seeded unit DB has two disjoint sector sets (Banking: HDFC Bank + ICICI
+# Bank; Technology: Infosys + No Ticker Co); the endpoint's trail engine
+# reads the live DuckDB h_incidence cache, so patch its pair loader to the
+# same seeded pairs for hermetic isolation.
+_SEEDED_TRAIL_PAIRS = [
+    ("__HYPER__1", "HDFC Bank"),
+    ("__HYPER__1", "ICICI Bank"),
+    ("__HYPER__2", "Infosys"),
+    ("__HYPER__2", "No Ticker Co"),
+]
+
+
+@pytest.fixture
+def trail_pairs(monkeypatch):
+    from helpers.graph import hyper_trails as ht
+
+    def _pairs(con=None, *, min_k: int = 1):
+        sizes: dict[str, int] = {}
+        for hub, _ in _SEEDED_TRAIL_PAIRS:
+            sizes[hub] = sizes.get(hub, 0) + 1
+        return [(h, e) for h, e in _SEEDED_TRAIL_PAIRS if sizes[h] >= min_k]
+
+    monkeypatch.setattr(ht, "_load_pairs", _pairs)
+    return ht
+
+
+class TestHyperTrail:
+    def test_trail_hops_within_limit(self, unit_client, trail_pairs):
+        r = unit_client.get("/api/graph/hyper/trail/HDFC Bank?hops=1")
+        assert r.status_code == 200
+        d = r.get_json()
+        assert d["source"] == "HDFC Bank"
+        assert d["limit"] == 1
+        assert d["hops"] == {"ICICI Bank": 1}  # share the seeded Banking set
+        assert all(h <= 1 for h in d["hops"].values())
+
+    def test_hops_clamp_400(self, unit_client, trail_pairs):
+        assert unit_client.get("/api/graph/hyper/trail/HDFC Bank?hops=0").status_code == 400
+        assert unit_client.get("/api/graph/hyper/trail/HDFC Bank?hops=9").status_code == 400
+        assert unit_client.get("/api/graph/hyper/trail/HDFC Bank?hops=x").status_code == 400
+
+    def test_unreachable_targets_absent(self, unit_client, trail_pairs):
+        r = unit_client.get("/api/graph/hyper/trail/HDFC Bank?hops=3")
+        d = r.get_json()
+        # Technology set is a disjoint component: unreachable, never 0-hoped.
+        assert d["hops"] == {"ICICI Bank": 1}
+        assert "Infosys" not in d["hops"]
+
+    def test_min_k_drops_small_sets(self, unit_client, trail_pairs):
+        r = unit_client.get("/api/graph/hyper/trail/HDFC Bank?min_k=5")
+        assert r.status_code == 200
+        d = r.get_json()
+        # Both seeded sets have size 2, dropped by the shared set_view guard.
+        assert d["hops"] == {}
+        assert unit_client.get("/api/graph/hyper/trail/HDFC Bank?min_k=0").status_code == 400
+
+    def test_unknown_entity_404(self, unit_client, trail_pairs):
+        r = unit_client.get("/api/graph/hyper/trail/Does Not Exist")
+        assert r.status_code == 404
+
+
 # polyadic_adoption S1: the three hyper routes' bodies BEFORE `min_k` existed,
 # captured from the seeded store (3 consecutive requests each) — a pin on the
 # pre-change bytes, not a round-trip of the current code.

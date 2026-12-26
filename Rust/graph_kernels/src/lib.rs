@@ -42,6 +42,10 @@
 //! it into venv site-packages. Python callers degrade to the incumbent
 //! lane on ImportError (selector pattern, cosine_knn S4).
 
+// Explicit `unsafe {}` blocks inside `unsafe fn` are required by this lint;
+// every SIMD intrinsic call below states its precondition locally.
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -1150,49 +1154,6 @@ fn brandes_fold_sources<'py>(
     ))
 }
 
-/// Batched core-BFS distance rows for a source batch.
-///
-/// Returns `int32[n_sources, n]` row-major; `-1` marks unreachable.
-/// `indptr`/`indices` are the CORE-INDUCED CSR in the ORIGINAL node id
-/// space (rows of non-core nodes are empty), which is what
-/// `helpers/graph/l1_closeness.py::build_core_adjacency` produces.
-/// Distances are integers, so this lane agrees with the numpy one bit for
-/// bit; the caller batches sources (e.g. 256/row-chunk) to bound the
-/// matrix at 135 MB on the live 11.4k-core / 1.5k-source shape.
-#[pyfunction]
-fn core_bfs_sources_batch<'py>(
-    py: Python<'py>,
-    indptr: PyReadonlyArray1<'py, i32>,
-    indices: PyReadonlyArray1<'py, i32>,
-    sources: PyReadonlyArray1<'py, i32>,
-) -> PyResult<Bound<'py, PyArray2<i32>>> {
-    let ip: &[i32] = indptr.as_slice()?;
-    let ix: &[i32] = indices.as_slice()?;
-    let srcs: &[i32] = sources.as_slice()?;
-    if ip.is_empty() {
-        return Err(PyValueError::new_err(
-            "indptr must carry at least the [0] terminator",
-        ));
-    }
-    if ip.windows(2).any(|w| w[0] > w[1]) {
-        return Err(PyValueError::new_err("indptr must be non-decreasing"));
-    }
-    let n = ip.len() - 1;
-    if *ip.last().unwrap() as usize != ix.len() {
-        return Err(PyValueError::new_err("indptr[-1] must equal len(indices)"));
-    }
-    if ix.iter().any(|&v| v < 0 || v as usize >= n) {
-        return Err(PyValueError::new_err("indices out of range"));
-    }
-    if srcs.iter().any(|&v| v < 0 || v as usize >= n) {
-        return Err(PyValueError::new_err("sources out of range"));
-    }
-    let flat = py.detach(|| core_bfs_distances(ip, ix, srcs));
-    let arr = ndarray::Array2::from_shape_vec((srcs.len(), n), flat)
-        .map_err(|e| PyValueError::new_err(format!("dist shape: {e}")))?;
-    Ok(PyArray2::from_owned_array(py, arr))
-}
-
 /// Return shape of `hop_hist_sources`: per-source `(reach, sum_d, ecc)`
 /// plus the row-major hop histogram — exact integers only.
 type HopHistArrays<'py> = (
@@ -1543,30 +1504,32 @@ unsafe fn fa2_rows_avx2(
         let vneg2 = neg2;
         let vone = one;
         for jb in (0..n8).step_by(8) {
-            let ax = _mm256_loadu_ps(axv.as_ptr().add(jb));
-            let ay = _mm256_loadu_ps(ayv.as_ptr().add(jb));
-            let sm = _mm256_loadu_ps(sqmv.as_ptr().add(jb));
-            let d2r = _mm256_add_ps(
-                _mm256_add_ps(
-                    _mm256_mul_ps(
-                        vneg2,
-                        _mm256_add_ps(_mm256_mul_ps(vx, ax), _mm256_mul_ps(vy, ay)),
+            unsafe {
+                let ax = _mm256_loadu_ps(axv.as_ptr().add(jb));
+                let ay = _mm256_loadu_ps(ayv.as_ptr().add(jb));
+                let sm = _mm256_loadu_ps(sqmv.as_ptr().add(jb));
+                let d2r = _mm256_add_ps(
+                    _mm256_add_ps(
+                        _mm256_mul_ps(
+                            vneg2,
+                            _mm256_add_ps(_mm256_mul_ps(vx, ax), _mm256_mul_ps(vy, ay)),
+                        ),
+                        sm,
                     ),
-                    sm,
-                ),
-                vrsq,
-            );
-            let d2 = _mm256_max_ps(d2r, veps);
-            let inv = _mm256_div_ps(vone, d2);
-            let ss = _mm256_add_ps(vsi, _mm256_loadu_ps(aszv.as_ptr().add(jb)));
-            let ov = _mm256_max_ps(_mm256_sub_ps(ss, _mm256_sqrt_ps(d2)), _mm256_setzero_ps());
-            let lt = _mm256_cmp_ps(d2, _mm256_mul_ps(ss, ss), _CMP_LT_OS);
-            let ovl = _mm256_blendv_ps(_mm256_setzero_ps(), ov, lt);
-            let f = _mm256_add_ps(
-                _mm256_mul_ps(vk2, inv),
-                _mm256_mul_ps(_mm256_mul_ps(ovl, vk8), inv),
-            );
-            _mm256_storeu_ps(scratch.as_mut_ptr().add(jb), f);
+                    vrsq,
+                );
+                let d2 = _mm256_max_ps(d2r, veps);
+                let inv = _mm256_div_ps(vone, d2);
+                let ss = _mm256_add_ps(vsi, _mm256_loadu_ps(aszv.as_ptr().add(jb)));
+                let ov = _mm256_max_ps(_mm256_sub_ps(ss, _mm256_sqrt_ps(d2)), _mm256_setzero_ps());
+                let lt = _mm256_cmp_ps(d2, _mm256_mul_ps(ss, ss), _CMP_LT_OS);
+                let ovl = _mm256_blendv_ps(_mm256_setzero_ps(), ov, lt);
+                let f = _mm256_add_ps(
+                    _mm256_mul_ps(vk2, inv),
+                    _mm256_mul_ps(_mm256_mul_ps(ovl, vk8), inv),
+                );
+                _mm256_storeu_ps(scratch.as_mut_ptr().add(jb), f);
+            }
         }
         for j in n8..m {
             let ax = axv[j];
@@ -1597,20 +1560,26 @@ unsafe fn fa2_rows_avx2(
         let mut accx = _mm256_setzero_ps();
         let mut accy = _mm256_setzero_ps();
         for jb in (0..n8).step_by(8) {
-            let f = _mm256_loadu_ps(scratch.as_ptr().add(jb));
-            accs = _mm256_add_ps(accs, f);
-            accx = _mm256_add_ps(
-                accx,
-                _mm256_mul_ps(f, _mm256_loadu_ps(axv.as_ptr().add(jb))),
-            );
-            accy = _mm256_add_ps(
-                accy,
-                _mm256_mul_ps(f, _mm256_loadu_ps(ayv.as_ptr().add(jb))),
-            );
+            unsafe {
+                let f = _mm256_loadu_ps(scratch.as_ptr().add(jb));
+                accs = _mm256_add_ps(accs, f);
+                accx = _mm256_add_ps(
+                    accx,
+                    _mm256_mul_ps(f, _mm256_loadu_ps(axv.as_ptr().add(jb))),
+                );
+                accy = _mm256_add_ps(
+                    accy,
+                    _mm256_mul_ps(f, _mm256_loadu_ps(ayv.as_ptr().add(jb))),
+                );
+            }
         }
-        let hs = horizontal_sum(accs);
-        let hx = horizontal_sum(accx);
-        let hy = horizontal_sum(accy);
+        let (hs, hx, hy) = unsafe {
+            (
+                horizontal_sum(accs),
+                horizontal_sum(accx),
+                horizontal_sum(accy),
+            )
+        };
         let (mut s, mut ax_acc, mut ay_acc) = (hs, hx, hy);
         for j in n8..m {
             let f = scratch[j];
@@ -1631,7 +1600,7 @@ unsafe fn horizontal_sum(v: std::arch::x86_64::__m256) -> f32 {
     let b = _mm256_extractf128_ps(v, 1);
     let lo = _mm_add_ps(a, b); // lanes 0..3 + lanes 4..7
     let mut t = [0f32; 4];
-    _mm_storeu_ps(t.as_mut_ptr(), lo);
+    unsafe { _mm_storeu_ps(t.as_mut_ptr(), lo) };
     (t[0] + t[1]) + (t[2] + t[3])
 }
 
@@ -1856,7 +1825,6 @@ fn graph_kernels(m: &Bound<'_, pyo3::types::PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(personalized_pagerank_vec, m)?)?;
     m.add_function(wrap_pyfunction!(personalized_pagerank_batch, m)?)?;
     m.add_function(wrap_pyfunction!(brandes_fold_sources, m)?)?;
-    m.add_function(wrap_pyfunction!(core_bfs_sources_batch, m)?)?;
     m.add_function(wrap_pyfunction!(hop_hist_sources, m)?)?;
     m.add_function(wrap_pyfunction!(fa2_repulsion_force, m)?)?;
     m.add_function(wrap_pyfunction!(motif_null_census, m)?)?;

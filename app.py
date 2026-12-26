@@ -3850,6 +3850,49 @@ def api_graph_hyper_neighbors(name: str):
         _release_research_conn(conn)
 
 
+@app.route("/api/graph/hyper/trail/<path:name>")
+def api_graph_hyper_trail(name: str):
+    """Hyper trail distances FROM one entity (polyadic adoption consumer).
+
+    Unlocks the trail engine's product use (pending.md s-walk shortest
+    paths gate: "first UI/API path-explanation ask that traverses
+    hyperedges"): read-only hop distances from ``name`` to every entity
+    reachable within ``hops`` hyperedge hops over the bipartite
+    incidence graph, served by ``helpers.graph.hyper_trails`` (repo-native
+    BFS; unit-cost hops doctrine — see its module docstring).
+
+    Payload: ``{"source": canonical, "hops": {target: hop_count}, ...}``
+    plus ``limit`` reported alongside the lower bounds. Unreachable
+    targets are simply absent (cutoffs are lower bounds, not
+    reachability claims). An entity with no incidences answers an empty
+    ``hops`` (never an error); absent star store answers 404 with
+    ``error``. ``hops`` clamped to 1..6 hyperedge hops (bipartite steps
+    double); non-integer or out-of-range -> 400. ``min_k`` shares the
+    sibling routes' set_view guard (default 1 = today's bytes).
+    """
+    from helpers.graph import hyper_trails as ht
+
+    canonical, entity_type = _resolve_entity_with_type_or_404(name)
+    raw = request.args.get("hops", "3")
+    try:
+        max_hops = int(raw)
+    except ValueError:
+        return jsonify({"error": "hops must be an integer"}), 400
+    if max_hops < 1 or max_hops > 6:
+        return jsonify({"error": "hops must be between 1 and 6"}), 400
+    min_k = _hyper_min_k_or_400()
+    g = ht.build_bipartite(min_k=min_k)
+    if g is None:
+        return jsonify({"error": "incidence store absent"}), 404
+    labels = g["labels"]
+    n_e = g["n_entities"]
+    if n_e == 0 or canonical not in labels[:n_e]:
+        return jsonify({"hops": {}, "source": canonical, "limit": max_hops}), 200
+    distances = ht.trail_distances(g, [canonical], limit=2 * max_hops)[canonical]
+    within = {t: h for t, h in distances.items() if h <= max_hops}
+    return jsonify({"source": canonical, "hops": within, "limit": max_hops})
+
+
 @app.route("/api/graph/hyper/path")
 def api_graph_hyper_path():
     """s-walk between two entities over the incidence store.

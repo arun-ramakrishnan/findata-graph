@@ -66,7 +66,6 @@ ALPHAS = (0.5, 0.85, 0.95)
 EXPORTED_LANES = (
     "all_pairs_bfs_stats",
     "brandes_fold_sources",
-    "core_bfs_sources_batch",
     "fa2_repulsion_force",
     "hop_hist_sources",
     "limited_bfs_sources",

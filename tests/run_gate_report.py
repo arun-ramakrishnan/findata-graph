@@ -568,6 +568,13 @@ GATES: dict[str, Gate] = {
             # Rust/ lock; SKIPs without the binary. Vulnerabilities FAIL,
             # warnings-class kinds report-only.
             Step("rust-deny", (_MAKE, "rust-deny")),
+            # Rust dependency/unsafe audits (2026-12-26, the two tools the
+            # 2026-12-22 rust_analyzers record named as trivial to add):
+            # geiger counts the unsafe surface (4 SIMD `unsafe fn`), machete
+            # flags unused deps (embed_cache's dead openssl/duckdb). Both
+            # SKIP cleanly without their binary; advisory only.
+            Step("rust-geiger", (_MAKE, "rust-geiger")),
+            Step("rust-machete", (_MAKE, "rust-machete")),
             # mojo-test: restored here 2026-11-21 when the Mojo freeze was
             # revoked, then PROMOTED to qa 2026-11-24 (see the qa gate).
             Step("fuzz", (_MAKE, "fuzz")),

@@ -66,16 +66,29 @@ def _require_hgx():
     return Hypergraph, RW_stationary_state, jaccard_similarity
 
 
+def _hypergraph_from_incidence(incidence: dict[str, list[str]]):
+    """HGX hypergraph + label map from a filtered incidence dict.
+
+    Mirrors ``hyper_arrow.hypergraph_from_arrow`` but operates on the
+    already-filtered dict so the A2 ``set_view`` guard is single-owned
+    across ``hg``, ``labels`` and ``node_edges`` (a ``min_k>1`` filter
+    used to drop only ``node_edges``, leaving the HGX object unfiltered).
+    """
+    from hypergraphx import Hypergraph
+
+    edge_list = [tuple(sorted(members)) for members in incidence.values()]
+    labels = {tuple(sorted(members)): label for label, members in incidence.items()}
+    return Hypergraph(edge_list=edge_list), labels
+
+
 def _load_family(source: str, *, min_k: int = 1):
     """Return (hypergraph, labels_map, node->hyperedge-set) for one family."""
     tbl = ha.load_incidence_arrow([source])
-    hg, labels = ha.hypergraph_from_arrow(tbl)
-    # labels maps member-tuple -> edge label (hypergraph_from_arrow contract);
-    # invert to node -> set of hyperedge labels.
+    raw = ha.incidence_dict(tbl)
+    kept, _dropped = ha.set_view(raw, min_k=min_k)
+    hg, labels = _hypergraph_from_incidence(kept)
     node_edges: dict[str, set[str]] = defaultdict(set)
     for members, edge_label in labels.items():
-        if len(members) < min_k:
-            continue
         for m in members:
             node_edges[m].add(edge_label)
     return hg, labels, node_edges

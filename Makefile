@@ -57,7 +57,7 @@ export PATH := $(CURDIR)/.venv/bin:$(PATH)
 export TMPDIR ?= $(shell test -d /mnt/data/tmp && { mkdir -p /mnt/data/tmp/findata; echo /mnt/data/tmp/findata; } || echo /tmp)
 
 
-.PHONY: help qa test live-invariants perf cover fuzz integration snapshot snapshot-check snapshot-restore archify-validate archify-render archify-install archify-syncsqlite sync-tags sync-coverage-tags sync-sector-links static-checks license-check tmp-sweep install-dev triage-quotes gate-fresh graph-smoke graph-stats graph-algos graph-matching graph-mst graph-mst-resilience graph-rebuild graph-rebuild-bench update-extensions recompute-graph recompute-hyper search-fresh convo-fresh embed-gc search-tui signal-sweep signal-sweep-smoke tier-nudge tier-watch derive-relations derive-co-mentions derive-org-membership derive-event-participants derive-merger-hyperedges dup-census person-census derive-themes derive-events derive-insights derive-indices quote-coverage derive-themes-rebuild derive-cited-in derive-cited-in-rebuild derive-hyperedges derive-relational-insights derive-all refresh-indices refresh-vigil refresh-shp rust-clippy rust-coverage rust-deny rust-doc rust-format rust-install rust-test frontend frontend-check desktop-contract fold-identifiers format maint maint-full md-lint metrics-rebuild mojo-bench mojo-parity mojo-build mojo-test mojo-format relations-enrich lint types types-tests lint-audit deptry advisory ocr-version-check onager-build secret-scan cargo-audit script-search-rebuild memory-search-rebuild triage-relations teleocr-server embgemma-server granite-server llamacpp-build llamacpp-health llamacpp-start llamacpp-stop llamacpp-status llamacpp-restart quack-start quack-stop quack-status quack-restart quack-health hyper-star-centrality hyper-spectral-check hyper-predict-bank hyper-check hyper-fresh hyper-core-periphery-check csr csr-check csr-rebuild convo-search-rebuild convo-search-check analytics-parquet analytics-fresh app-server schema-check schema-dump bili-status bili-monitor bili-stop-monitor bili-report bili-snap bili-watch-event bili-thresh-replay cosupply-score answerability-probe answerability-router answerability-coverage write-census okf-concepts
+.PHONY: help qa test live-invariants perf cover fuzz integration snapshot snapshot-check snapshot-restore archify-validate archify-render archify-install archify-syncsqlite sync-tags sync-coverage-tags sync-sector-links static-checks license-check tmp-sweep install-dev triage-quotes gate-fresh graph-smoke graph-stats graph-algos graph-matching graph-mst graph-mst-resilience graph-rebuild graph-rebuild-bench update-extensions recompute-graph recompute-hyper search-fresh convo-fresh embed-gc search-tui signal-sweep signal-sweep-smoke tier-nudge tier-watch derive-relations derive-co-mentions derive-org-membership derive-event-participants derive-merger-hyperedges dup-census person-census derive-themes derive-events derive-insights derive-indices quote-coverage derive-themes-rebuild derive-cited-in derive-cited-in-rebuild derive-hyperedges derive-relational-insights derive-all refresh-indices refresh-vigil refresh-shp rust-clippy rust-coverage rust-deny rust-doc rust-format rust-geiger rust-install rust-machete rust-test frontend frontend-check desktop-contract fold-identifiers format maint maint-full md-lint metrics-rebuild mojo-bench mojo-parity mojo-build mojo-test mojo-format relations-enrich lint types types-tests lint-audit deptry advisory ocr-version-check onager-build secret-scan cargo-audit script-search-rebuild memory-search-rebuild triage-relations teleocr-server embgemma-server granite-server llamacpp-build llamacpp-health llamacpp-start llamacpp-stop llamacpp-status llamacpp-restart quack-start quack-stop quack-status quack-restart quack-health hyper-star-centrality hyper-spectral-check hyper-predict-bank hyper-check hyper-fresh hyper-core-periphery-check csr csr-check csr-rebuild convo-search-rebuild convo-search-check analytics-parquet analytics-fresh app-server schema-check schema-dump bili-status bili-monitor bili-stop-monitor bili-report bili-snap bili-watch-event bili-thresh-replay cosupply-score answerability-probe answerability-router answerability-coverage write-census okf-concepts
 
 help:           ## Show available targets (alphabetical; entries generated from the ## annotations — keep both in sync)
 > @echo "FinData targets (alphabetical):"
@@ -184,7 +184,9 @@ help:           ## Show available targets (alphabetical; entries generated from 
 > @echo "  rust-deny                cargo-deny superset scan of Rust/ — advisories + bans + licenses + sources (advisory; SKIPs without cargo-deny)"
 > @echo "  rust-doc                 Build Rust/ docs with rustdoc warnings denied (qa leg via tests/test_lint_gates.py; SKIPs without cargo; rust_compiler_tools S1)"
 > @echo "  rust-format              Normalize Rust/ formatting with cargo fmt --all (fix for the tests/test_lint_gates.py format gate; rust_language_tooling S1)"
+> @echo "  rust-geiger              Audit Rust/ unsafe-code surface via cargo-geiger (advisory, report-only — per-crate manifest-path; SKIPs without cargo-geiger)"
 > @echo "  rust-install             Release-build cosine_knn + graph_kernels, install the abi3 modules into venv site-packages (SKIPs without cargo; embed_cache stays backup-only — rust_language_tooling S4)"
+> @echo "  rust-machete             Detect unused Rust/ crate dependencies via cargo-machete (advisory leg; SKIPs without cargo-machete)"
 > @echo "  rust-test                Run Rust/ crate tests via cargo test --workspace (qa leg 2026-11-24; SKIPs without cargo unless RUST_TEST_STRICT=1, which the qa harness sets)"
 > @echo "  schema-check             Check tracked schema/ DDL against the live memory/ DBs (exit 1 on drift; fix: make schema-dump)"
 > @echo "  schema-dump              Regenerate schema/<engine>/<db>.sql from the live memory/ DBs (proposal schema_ddl_review_surface)"
@@ -589,6 +591,23 @@ rust-deny:      ## cargo-deny superset scan of Rust/ — advisories + bans + lic
 > 	cd Rust && PATH="$$HOME/.cargo/bin:$$PATH" cargo deny check; \
 > else \
 > 	echo "SKIP rust-deny: not installed (cargo install cargo-deny --locked)"; \
+> fi
+
+rust-geiger:    ## cargo-geiger unsafe-code audit of Rust/ (advisory, report-only — virtual workspace needs one --manifest-path per crate; SKIPs without cargo-geiger)
+> @if command -v cargo-geiger >/dev/null 2>&1 || [ -x "$$HOME/.cargo/bin/cargo-geiger" ]; then \
+> 	for p in cosine_knn graph_kernels embed_cache; do \
+> 		echo "== cargo-geiger: $$p"; \
+> 		(cd Rust && PATH="$$HOME/.cargo/bin:$$PATH" cargo geiger --output-format Ratio --manifest-path "$(CURDIR)/Rust/$$p/Cargo.toml") || true; \
+> 	done; \
+> else \
+> 	echo "SKIP rust-geiger: not installed (cargo install cargo-geiger --locked)"; \
+> fi
+
+rust-machete:   ## cargo-machete unused-dependency scan of Rust/ (advisory leg; SKIPs without cargo-machete)
+> @if command -v cargo-machete >/dev/null 2>&1 || [ -x "$$HOME/.cargo/bin/cargo-machete" ]; then \
+> 	cd Rust && PATH="$$HOME/.cargo/bin:$$PATH" cargo machete; \
+> else \
+> 	echo "SKIP rust-machete: not installed (cargo install cargo-machete --locked)"; \
 > fi
 
 rust-install:   ## Release-build cosine_knn + graph_kernels, install the abi3 modules into venv site-packages (SKIPs without cargo; embed_cache stays backup-only — never installed; rust_language_tooling S4)
@@ -1042,6 +1061,6 @@ md-lint:        ## Markdown lint via pinned markdownlint-cli2 — doc/ prose bas
 deptry:         ## Run deptry dependency-health scan (unused/undeclared/transitive deps)
 > deptry .
 
-advisory:       ## Run advisory (non-gating) checks in PARALLEL (default 4 jobs; override: make advisory -j N): ty on tests, live invariants, frontend, graph algos, analytics, suggestions, doc/script/note/memory-search freshness checks, lint-audit, secret-scan, cargo-audit, rust-clippy, rust-deny, fuzz, license-check, hermeticity-watch (live-store touches from last qa), gate-timing-watch (per-leg drift) (appends outputs/advisory_report.md)
+advisory:       ## Run advisory (non-gating) checks in PARALLEL (default 4 jobs; override: make advisory -j N): ty on tests, live invariants, frontend, graph algos, analytics, suggestions, doc/script/note/memory-search freshness checks, lint-audit, secret-scan, cargo-audit, rust-clippy, rust-deny, rust-geiger, rust-machete, fuzz, license-check, hermeticity-watch (live-store touches from last qa), gate-timing-watch (per-leg drift) (appends outputs/advisory_report.md)
 > python3 tests/run_gate_report.py advisory
 > @echo "✓ Advisory checks complete (appended to outputs/advisory_report.md; these do NOT block \`make qa\`)"

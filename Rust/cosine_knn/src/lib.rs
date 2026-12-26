@@ -26,6 +26,10 @@
 //! on every cargo invocation under Rust/ — no RUSTFLAGS export needed. The
 //! abi3 .so is box-local: NOT portable to non-x86-64-v3 machines.
 
+// Explicit `unsafe {}` blocks inside `unsafe fn` are required by this lint;
+// every SIMD intrinsic call below states its precondition locally.
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use numpy::PyReadonlyArray1;
 use numpy::PyReadonlyArray2;
 use pyo3::prelude::*;
