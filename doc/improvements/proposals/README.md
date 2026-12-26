@@ -38,9 +38,23 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
-- *(none)*
+- `quote_dated_followup_2026_12_26.md` (filed 2026-12-26) — follow-up to
+  the archived quote-dated event study: entity-clustered/deduplicated
+  replication (7,601 rows → 1,175 entity/date clusters), pre-event
+  placebo/concentration/coverage falsification, and frozen out-of-sample
+  confirmation with a maturity guard; report-only, no served wiring.
 
 ## Archived proposals
+
+- *(archived 2026-12-26)* — `company_analysis_algos_2026_12_26` (data/,
+  filed 2026-12-26, executed 2026-12-26, completed.md #624 — seven
+  company-analysis slices: tier/IDF weighted supplier HHI, RPT
+  amount-weighted concentration, credit-rating ordinal transitions,
+  metric parser + sector-relative z-scores, report-only quote-dated
+  event study (13w sector-abnormal +0.0046, pre-registered signal
+  present), report-only hyper-peer reranking probe (HOLD, 0 scoreable
+  post-cutoff acquired deals), shareholding drift/category HHI; 115
+  targeted tests; follow-on `quote_dated_followup_2026_12_26.md` filed)
 
 - *(archived 2026-12-24)* — `graph_lane_unlocks_residual_2026_12_19` (graph/,
   filed 2026-12-19, executed 2026-12-19 for S1–S3 and 2026-12-24 for S4,

@@ -877,6 +877,16 @@ commit, referenced by nothing). Entry numbers point at
   evaluates graph derivations); S2 persisted table + S3 analysis
   consumption trigger-deferred — completed.md #616
 
+- [`company_analysis_algos_2026_12_26.md`](data/company_analysis_algos_2026_12_26.md) —
+  seven company-analysis slices: tier/IDF weighted supplier HHI, RPT
+  amount-weighted concentration, ordinal credit-rating transitions,
+  metric-value parser + sector-relative fundamentals, report-only
+  quote-dated event study (13w sector-abnormal +0.0046, pre-registered
+  signal present with follow-up proposal), report-only hyper-peer
+  reranking probe (HOLD: 0 post-cutoff acquired deals), and shareholding
+  drift/category HHI — completed.md #624; follow-on
+  `proposals/quote_dated_followup_2026_12_26.md`
+
 ## okf/ — OKF v0.2 — provenance vocabulary, activation, sources maintenance, read-side
 
 - [`okf_adoption.md`](okf/okf_adoption.md) — Proposal: Adopt OKF v0.2 Provenance Vocabulary in Note Frontmatter — completed.md #130, #133

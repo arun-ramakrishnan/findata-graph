@@ -42,11 +42,14 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import re
 import statistics
 import sys
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +59,8 @@ if str(_REPO_ROOT) not in sys.path:
 
 from helpers.core.duckdb_shared import connect_shared, is_served  # noqa: E402
 from helpers.maintenance.analytics.query import connect_snapshots  # noqa: E402
+from helpers.research.metric_value import parse_metric_value  # noqa: E402
+from helpers.research.rating_scale import SCORE_TO_RATING, parse_rating  # noqa: E402
 
 MAX_CANDIDATES = 10
 _IN_CHUNK = 500
@@ -920,6 +925,54 @@ def section_shared_hyperedges(src: Sources, name: str, *, top: int = 10) -> list
     return [{"family": r[0], "company": r[1], "shared_hyperedges": r[2]} for r in rows]
 
 
+SUPPLIER_TIER_WEIGHTS = {"external": 1.0, "manual": 1.0, "derive": 0.5}
+SUPPLIER_UNKNOWN_TIER_WEIGHT = 0.5
+SUPPLIER_WEIGHTING = "tier_idf_v1"
+
+
+def _weighted_buyer_concentration(src: Sources, name: str) -> dict:
+    """Provenance/idf-weighted supplier concentration (S1, tier_idf_v1).
+
+    Per edge: ``w = tier_w(source_tier) * ln(1 + N_buyers / deg_target)``
+    where ``N_buyers`` is distinct sources over all supplier_to edges and
+    ``deg_target`` is distinct buyers of that supplier. Tier table:
+    external 1.0, manual 1.0, derive 0.5 (unknown/NULL → 0.5 conservative).
+    Summed per supplier, HHI over those summed weights. This is a proxy
+    for specificity, not audited spend; raw ``as_buyer_hhi`` stays.
+    """
+    rows = src.fetch(
+        "research",
+        "graph_edges",
+        "WITH g AS (SELECT source AS supplier, target AS buyer, source_tier FROM {t} "
+        "WHERE edge_type = 'supplier_to'), "
+        "n AS (SELECT COUNT(DISTINCT buyer) AS n FROM g), "
+        "deg AS (SELECT supplier, COUNT(DISTINCT buyer) AS d FROM g GROUP BY supplier) "
+        "SELECT g.supplier, g.source_tier, deg.d, n.n "
+        "FROM g JOIN deg ON deg.supplier = g.supplier CROSS JOIN n WHERE g.buyer = ?",
+        [name],
+    )
+    if not rows:
+        return {}
+    by_supplier: dict[str, float] = {}
+    for target, tier, deg, n_buyers in rows:
+        tier_w = SUPPLIER_TIER_WEIGHTS.get((tier or "").lower(), SUPPLIER_UNKNOWN_TIER_WEIGHT)
+        idf = math.log(1.0 + float(n_buyers) / float(deg)) if deg else 0.0
+        by_supplier[target] = by_supplier.get(target, 0.0) + tier_w * idf
+    total = sum(by_supplier.values())
+    if total <= 0:
+        return {}
+    shares = [w / total for w in by_supplier.values()]
+    hhi = sum(s * s for s in shares)
+    # 6 decimals: at 4 a large breadth's tiny weight dispersion rounds back
+    # to 1/breadth (live S1 guard: weighted must not collapse to 1/breadth).
+    return {
+        "as_buyer_hhi_weighted": round(hhi, 6),
+        "as_buyer_effective_breadth": round(1.0 / hhi, 6),
+        "as_buyer_top1_share": round(max(shares), 6),
+        "weighting": SUPPLIER_WEIGHTING,
+    }
+
+
 def section_supply_chain(src: Sources, name: str, *, top: int = 8) -> dict:
     """Supplier concentration over the supplier_to edges (S1,
     supplier_concentration_metric proposal — archived at
@@ -930,6 +983,11 @@ def section_supply_chain(src: Sources, name: str, *, top: int = 8) -> dict:
     a top list. Edges are chatter-derived mentions — the caveat string is
     part of the section, never render this as audited commerce. An
     entity no supplier_to edge touches degrades to a coverage note.
+
+    Raw ``as_buyer_hhi`` weights are the stored edge weights (live: all
+    1.0, so it is 1/breadth); the ``weighting: tier_idf_v1`` companions
+    (``as_buyer_hhi_weighted``, ``as_buyer_effective_breadth``,
+    ``as_buyer_top1_share``) replace them with tier × supplier-idf.
     """
     if not src.has("research", "graph_edges"):
         return {}
@@ -960,6 +1018,7 @@ def section_supply_chain(src: Sources, name: str, *, top: int = 8) -> dict:
         if hhi is not None:
             out["as_buyer_hhi"] = round(float(hhi), 4)
         out["as_buyer_single_supplier"] = breadth == 1
+        out.update(_weighted_buyer_concentration(src, name))
         rows = src.fetch(
             "research",
             "graph_edges",
@@ -1024,19 +1083,142 @@ def section_edge_counts(src: Sources, name: str) -> dict:
     return dict(sorted(out.items(), key=lambda kv: (-kv[1], kv[0])))
 
 
+SECTOR_MIN_GROUP_SIZE = 4
+ROBUST_Z_MAD_SCALE = 1.4826
+_METRIC_UNIT_FACTORS = {
+    "crore_inr": 1e7,
+    "crore": 1e7,
+    "cr": 1e7,
+    "lakh": 1e5,
+    "lakh_inr": 1e5,
+    "bn_usd": 1e9,
+    "mn_usd": 1e6,
+    "inr": 1.0,
+    "usd": 1.0,
+}
+
+
+def _company_metric_value(
+    raw: object, value_num: object, unit: object
+) -> tuple[dict, float | None, str | None, str | None]:
+    """Parse one metric string into (parsed, canonical value, unit, error).
+
+    Scalar canonical value prefers the stored ``value_num`` (normalized to
+    the row's declared unit by ingestion); when absent, currency strings
+    are converted from base INR/USD into the row unit when recognized.
+    Ranges use mid as ``value`` and keep low/mid/high separately.
+    """
+    row_unit = str(unit) if unit is not None else None
+    parsed = parse_metric_value(raw if raw is None else str(raw))
+    kind = parsed["kind"]
+    if kind == "null":
+        return parsed, None, row_unit, "null_value"
+    if kind == "unparsed":
+        return parsed, None, row_unit, parsed["parse_error"]
+    if kind == "range":
+        return parsed, parsed["value"], row_unit or parsed["unit_hint"], None
+    if kind == "currency" and row_unit is None:
+        return parsed, parsed["value"], parsed["unit_hint"], None
+    if value_num is not None:
+        return parsed, float(value_num), row_unit or parsed["unit_hint"], None
+    value = parsed["value"]
+    unit_out = row_unit or parsed["unit_hint"]
+    if kind == "currency" and row_unit:
+        factor = _METRIC_UNIT_FACTORS.get(row_unit.lower())
+        if factor and (
+            (parsed["unit_hint"] == "inr" and "usd" not in row_unit.lower())
+            or (parsed["unit_hint"] == "usd" and "usd" in row_unit.lower())
+        ):
+            value = value / factor
+    return parsed, value, unit_out, None
+
+
+def _sector_relative_stats(
+    src: Sources, name: str
+) -> tuple[str | None, list[str], dict[tuple, dict]]:
+    """Peer group medians/MAD per (metric, consolidated, period, unit)."""
+    if not src.has("research", "entities"):
+        return None, [], {}
+    ent = src.fetch(
+        "research",
+        "entities",
+        "SELECT sector_classification FROM {t} WHERE name = ?",
+        [name],
+    )
+    sector = ent[0][0] if ent and ent[0][0] else None
+    if not sector or not src.has("research", "company_metrics_ruled"):
+        return sector, [], {}
+    peers = [
+        r[0]
+        for r in src.fetch(
+            "research",
+            "entities",
+            "SELECT name FROM {t} WHERE entity_type = 'company' "
+            "AND sector_classification = ? ORDER BY name",
+            [sector],
+        )
+    ]
+    if name not in peers:
+        peers.append(name)
+    ph = ",".join("?" * len(peers))
+    rows = src.fetch(
+        "research",
+        "company_metrics_ruled",
+        "SELECT entity, metric_label, value_raw, value_num, unit, period, consolidated "
+        "FROM {t} WHERE entity IN (" + ph + ") AND metric_label IS NOT NULL",  # noqa: S608
+        peers,
+    )
+    by_group: dict[tuple, dict[str, list[float]]] = {}
+    for entity, label, raw, value_num, unit, period, consolidated in rows:
+        _parsed, value, unit_out, _err = _company_metric_value(raw, value_num, unit)
+        if value is None:
+            continue
+        key = (label, consolidated, period, unit_out)
+        by_group.setdefault(key, {}).setdefault(entity, []).append(value)
+    stats: dict[tuple, dict] = {}
+    for key, per_entity in by_group.items():
+        # duplicate-key rows for one entity collapse to its median so the
+        # entity is counted once in peer stats (never double-weighted)
+        values = [statistics.median(vals) for vals in per_entity.values()]
+        median = statistics.median(values)
+        mad = statistics.median(abs(v - median) for v in values)
+        stats[key] = {"n": len(values), "median": median, "mad": mad}
+    return sector, peers, stats
+
+
 def section_company_metrics(src: Sources, name: str) -> dict:
-    if not src.has("research", "company_metrics"):
+    """S4: parsed company_metrics_ruled values + sector-relative z-scores.
+
+    Reads ONLY our company_metrics_ruled view. Every labelled row is kept
+    (including null/unparsed rows with parse_error and counted under
+    _parse_failures); NULL metric_label residue is counted in _unlabelled.
+    Values are parsed to typed numerics (helper metric_value.py; ranges
+    carry low/mid/high and is_range=True, value=mid). Peer statistics are
+    per (sector, metric_label, consolidated, period, unit): never mixed
+    across consolidated scopes, periods or units. Robust z =
+    (value - median) / (1.4826 * MAD); below SECTOR_MIN_GROUP_SIZE or zero
+    MAD reports n/a with group size and median on each row. Descriptive
+    only, not alpha.
+    """
+    if not src.has("research", "company_metrics_ruled"):
         return {}
     rows = src.fetch(
         "research",
-        "company_metrics",
-        "SELECT metric_label, value_raw, period, as_of_edition, consolidated FROM {t} "
-        "WHERE entity = ? ORDER BY metric_label, period",
+        "company_metrics_ruled",
+        "SELECT metric_label, value_raw, value_num, unit, period, as_of_edition, "
+        "consolidated FROM {t} WHERE entity = ? "
+        "ORDER BY metric_label, period, consolidated, id",
         [name],
     )
-    out: dict[str, list] = {}
+    if not rows:
+        return {}
+    sector, peers, stats = _sector_relative_stats(src, name)
+    out: dict = {}
     unlabelled = 0
-    for label, raw, period, edition, consolidated in rows:
+    parse_failures = 0
+    failure_reasons: Counter[str] = Counter()
+    computable: list[tuple[str, dict]] = []
+    for label, raw, value_num, unit, period, edition, consolidated in rows:
         if label is None:
             # engineering_hunt_2026_12_09 S5c: a NULL metric_label is the
             # designed write-time classifier residue (the loose matcher was
@@ -1044,18 +1226,84 @@ def section_company_metrics(src: Sources, name: str) -> dict:
             # JSON `None` key that reads as a defect.
             unlabelled += 1
             continue
-        out.setdefault(label, []).append(
-            {"value": raw, "period": period, "as_of_edition": edition, "consolidated": consolidated}
-        )
-    if unlabelled:
-        # the residue note is a str among list values — merge on return so
-        # `out` stays honestly typed as dict[str, list]
-        return {
-            **out,
-            "_unlabelled": (
-                f"{unlabelled} derived value(s) carry no metric_label (write-time classifier residue; not shown)"
-            ),
+        parsed, value, unit_out, parse_error = _company_metric_value(raw, value_num, unit)
+        entry: dict = {
+            "value": value,
+            "unit": unit_out,
+            "period": period,
+            "consolidated": consolidated,
+            "sector_z": None,
+            "sector_group_median": None,
+            "sector_group_size": 0,
+            "sector_z_status": "",
+            "value_raw": raw,
+            "value_kind": parsed["kind"],
+            "is_range": parsed["is_range"],
+            "as_of_edition": edition,
+            "parse_error": parse_error,
         }
+        if parsed["kind"] == "range":
+            entry["value_low"] = parsed["low"]
+            entry["value_mid"] = parsed["mid"]
+            entry["value_high"] = parsed["high"]
+        key = (label, consolidated, period, unit_out)
+        st = stats.get(key)
+        entry["sector_group_size"] = st["n"] if st else 0
+        entry["sector_group_median"] = round(st["median"], 6) if st else None
+        if value is None:
+            parse_failures += 1
+            failure_reasons[parse_error or "unparsed"] += 1
+            entry["sector_z_status"] = "n/a: no parsed value"
+        elif not sector:
+            entry["sector_z_status"] = "n/a: no sector classification"
+        elif st is None:
+            entry["sector_z_status"] = f"n/a: group size 0 < {SECTOR_MIN_GROUP_SIZE}"
+        elif st["n"] < SECTOR_MIN_GROUP_SIZE:
+            entry["sector_z_status"] = f"n/a: group size {st['n']} < {SECTOR_MIN_GROUP_SIZE}"
+        elif st["mad"] == 0:
+            entry["sector_z_status"] = "n/a: zero MAD"
+        else:
+            denom = ROBUST_Z_MAD_SCALE * st["mad"]
+            z = round((value - st["median"]) / denom, 4)
+            entry["sector_z"] = z
+            entry["sector_z_status"] = "ok"
+            computable.append((label, entry))
+        out.setdefault(label, []).append(entry)
+    computable.sort(
+        key=lambda item: (
+            -abs(item[1]["sector_z"]),
+            item[0],
+            str(item[1]["period"] or ""),
+            item[1]["consolidated"] if item[1]["consolidated"] is not None else -1,
+        )
+    )
+    out["_sector_relative"] = {
+        "sector": sector,
+        "peer_companies": len(peers),
+        "min_group_size": SECTOR_MIN_GROUP_SIZE,
+        "z_formula": "0.6745*(value-median)/MAD",
+    }
+    out["_top_deviations"] = [
+        {
+            "metric": label,
+            "value": entry["value"],
+            "unit": entry["unit"],
+            "period": entry["period"],
+            "consolidated": entry["consolidated"],
+            "sector_z": entry["sector_z"],
+            "sector_group_median": entry["sector_group_median"],
+            "sector_group_size": entry["sector_group_size"],
+        }
+        for label, entry in computable[:10]
+    ]
+    out["_parse_failures"] = parse_failures
+    out["_parse_failure_reasons"] = dict(
+        sorted(failure_reasons.items(), key=lambda kv: (-kv[1], kv[0]))
+    )
+    if unlabelled:
+        out["_unlabelled"] = (
+            f"{unlabelled} derived value(s) carry no metric_label (write-time classifier residue; not shown)"
+        )
     return out
 
 
@@ -1103,7 +1351,87 @@ def section_bhavcopy_recent(src: Sources, name: str, isins: list[str]) -> dict:
     }
 
 
+_RPT_GROUP_TOKENS = ("subsidiar", "wholly owned", "promoter group")
+_REVENUE_UNIT_TO_RUPEES = {
+    "crore_inr": 1e7,
+    "crore": 1e7,
+    "cr": 1e7,
+    "million_inr": 1e6,
+    "inr": 1.0,
+    "rupees": 1.0,
+    "rupee": 1.0,
+}
+
+
+def _is_rpt_group_related(relationship: str | None) -> bool:
+    """Subsidiary / fellow-subsidiary / wholly-owned / promoter-group."""
+    if not relationship:
+        return False
+    s = relationship.lower().replace("-", " ").replace("_", " ").replace("  ", " ")
+    return any(tok in s for tok in _RPT_GROUP_TOKENS)
+
+
+def _rpt_relationship_label(relationship: str | None) -> str:
+    return (relationship or "Unknown").strip().title() or "Unknown"
+
+
+def _rpt_total_revenue_rupees(
+    src: Sources, name: str, period_candidates: list[str]
+) -> tuple[float | None, str | None]:
+    """Exact-period `total_revenue` in rupees from company_metrics_ruled.
+
+    Never guesses a period: if null/missing or the unit is not a known
+    INR unit, returns a coverage note instead. Multiple distinct values
+    for the same period (consolidated/standalone mismatch) are ambiguous
+    and yield a coverage note too.
+    """
+    if not src.has("research", "company_metrics_ruled"):
+        return None, "company_metrics_ruled absent"
+    rows = src.fetch(
+        "research",
+        "company_metrics_ruled",
+        "SELECT value_num, value_raw, unit, period, consolidated FROM {t} "
+        "WHERE entity = ? AND metric_label = 'total_revenue'",
+        [name],
+    )
+    wanted = {str(p).strip().upper() for p in period_candidates if p}
+    matches = [r for r in rows if r[3] and str(r[3]).strip().upper() in wanted]
+    if not matches:
+        available = sorted({str(r[3]) for r in rows if r[3]})
+        return None, (
+            f"no total_revenue for period {period_candidates[0]} "
+            f"(available periods: {', '.join(available) or 'none'})"
+        )
+    values: list[float] = []
+    for value_num, _raw, unit, period, _con in matches:
+        if value_num is None:
+            return None, f"total_revenue for {period} has no numeric value"
+        factor = _REVENUE_UNIT_TO_RUPEES.get((unit or "").strip().lower())
+        if factor is None:
+            return None, f"total_revenue unit {unit!r} not convertible to INR"
+        values.append(round(float(value_num) * factor, 6))
+    distinct = sorted(set(values))
+    if len(distinct) > 1:
+        return None, (
+            f"multiple total_revenue values for period {period_candidates[0]}: {distinct}"
+        )
+    if distinct[0] <= 0:
+        return None, "total_revenue non-positive"
+    return distinct[0], None
+
+
 def section_rpt_summary(src: Sources, name: str, ticker: str | None) -> dict:
+    """Related-party transactions: amount-weighted concentration (S2).
+
+    Per period: amount total + HHI over counterparty amounts, top-1 share,
+    effective counterparties, relationship mix (top 3 by amount) and
+    group-related share (subsidiary/fellow-subsidiary/wholly-owned/
+    promoter-group relationship tokens). Per symbol: latest-vs-previous
+    amount momentum (fractional, +0.5 = +50%) and amount/revenue only on
+    an exact period match against company_metrics_ruled.total_revenue
+    (converted from declared INR units; never guessed when period or
+    unit is null). Top counterparties rank by summed amount, count beside.
+    """
     if not src.has("sources", "rpt_transactions"):
         return {}
     stem = _ticker_stem(name, ticker)
@@ -1112,28 +1440,190 @@ def section_rpt_summary(src: Sources, name: str, ticker: str | None) -> dict:
     rows = src.fetch(
         "sources",
         "rpt_transactions",
-        # ordered by the parsed column (now a real DATE — chronological;
-        # the printed period is 'DD-MON-YYYY' whose text order is not)
-        "SELECT period_end_date, MAX(period_end_date_parsed), count(*), "
-        "count(DISTINCT counter_party), sum(TRY_CAST(amount_during_period AS DOUBLE)) "
-        "FROM {t} WHERE symbol = ? GROUP BY 1 ORDER BY 2 DESC",
+        "SELECT period_end_date, period_end_date_parsed, counter_party, relationship, "
+        "TRY_CAST(amount_during_period AS DOUBLE) FROM {t} WHERE symbol = ?",
         [stem],
     )
     if not rows:
         return {"coverage": f"no RPT filings for symbol {stem}"}
+    periods: dict[str, dict] = {}
+    for printed, parsed, party, relationship, amount in rows:
+        key = printed if printed is not None else ""
+        p = periods.setdefault(
+            key,
+            {
+                "parsed": "",
+                "amounts": {},
+                "txns": 0,
+                "rel_amounts": {},
+                "rel_txns": {},
+                "total": 0.0,
+                "group_amount": 0.0,
+                "group_has": False,
+            },
+        )
+        p["parsed"] = max(p["parsed"], str(parsed) if parsed is not None else "")
+        party_key = party if party is not None else "Unknown"
+        rel_label = _rpt_relationship_label(relationship)
+        p["txns"] += 1
+        p["amounts"].setdefault(party_key, 0.0)
+        p["rel_amounts"].setdefault(rel_label, 0.0)
+        p["rel_txns"][rel_label] = p["rel_txns"].get(rel_label, 0) + 1
+        if amount is not None:
+            val = float(amount)
+            p["total"] += val
+            p["amounts"][party_key] += val
+            p["rel_amounts"][rel_label] += val
+            if _is_rpt_group_related(relationship):
+                p["group_amount"] += val
+                p["group_has"] = True
+
+    ordered = sorted(periods.items(), key=lambda kv: (kv[1]["parsed"], kv[0]), reverse=True)
+    out_periods = []
+    for printed, p in ordered:
+        total = p["total"]
+        computable = total > 0
+        hhi = sum((amt / total) ** 2 for amt in p["amounts"].values()) if computable else None
+        mix = sorted(
+            p["rel_amounts"].items(),
+            key=lambda kv: (-kv[1], -p["rel_txns"][kv[0]], kv[0]),
+        )[:3]
+        n_parties = len(p["amounts"])
+        entry = {
+            "period_end": printed,
+            "txns": p["txns"],
+            "counterparties": n_parties,
+            "n_counterparties": n_parties,
+            "amount_sum": round(total, 2) if computable else total,
+            "amount_total": round(total, 2) if computable else total,
+            "hhi_amount": round(hhi, 4) if hhi is not None else None,
+            "top1_share": (round(max(p["amounts"].values()) / total, 4) if computable else None),
+            "effective_counterparties": round(1.0 / hhi, 4) if hhi else None,
+            "relationship_mix": [
+                {
+                    "relationship": label,
+                    "amount": round(amt, 2),
+                    "txns": p["rel_txns"][label],
+                    "share": round(amt / total, 4) if computable else None,
+                }
+                for label, amt in mix
+            ],
+            "group_related_share": (round(p["group_amount"] / total, 4) if computable else None),
+        }
+        out_periods.append(entry)
+
     parties = src.fetch(
         "sources",
         "rpt_transactions",
-        "SELECT counter_party, count(*) FROM {t} WHERE symbol = ? GROUP BY 1 ORDER BY 2 DESC LIMIT 5",
+        "SELECT counter_party, count(*), sum(TRY_CAST(amount_during_period AS DOUBLE)) "
+        "FROM {t} WHERE symbol = ? GROUP BY 1 "
+        "ORDER BY sum(TRY_CAST(amount_during_period AS DOUBLE)) DESC NULLS LAST, "
+        "count(*) DESC, counter_party LIMIT 5",
         [stem],
     )
-    return {
+    out: dict = {
         "symbol": stem,
-        "periods": [
-            {"period_end": r[0], "txns": r[2], "counterparties": r[3], "amount_sum": r[4]}
-            for r in rows
+        "periods": out_periods,
+        "top_counterparties": [
+            {"name": r[0], "txns": int(r[1]), "amount": float(r[2]) if r[2] is not None else None}
+            for r in parties
         ],
-        "top_counterparties": [{"name": r[0], "txns": r[1]} for r in parties],
+    }
+    latest_amt = out_periods[0]["amount_total"]
+    if len(out_periods) < 2:
+        out["momentum_coverage"] = "amount momentum requires two periods"
+    else:
+        prev_amt = out_periods[1]["amount_total"]
+        if prev_amt is None or prev_amt <= 0:
+            out["momentum_coverage"] = "previous period amount is zero or null"
+        elif latest_amt is None:
+            out["momentum_coverage"] = "latest period amount is null"
+        else:
+            out["amount_momentum_qoq"] = round((latest_amt - prev_amt) / prev_amt, 4)
+
+    candidates = [out_periods[0]["period_end"]]
+    latest_parsed = ordered[0][1]["parsed"]
+    if latest_parsed:
+        candidates.append(latest_parsed)
+    revenue, rev_note = _rpt_total_revenue_rupees(src, name, candidates)
+    if rev_note:
+        out["amount_to_revenue_coverage"] = rev_note
+    elif latest_amt is None:
+        out["amount_to_revenue_coverage"] = "latest period amount is null"
+    else:
+        out["amount_to_revenue"] = round(float(latest_amt) / revenue, 6)
+    return out
+
+
+def _shareholding_drift(history: list[tuple]) -> dict:
+    """Δ promoter/public stake across the latest two distinct periods.
+
+    ``history`` rows are ``(filing_id, period_end, submission_dt,
+    promoter_pct, public_pct)``. Duplicate periods (BSE + NSE filings of
+    one quarter) collapse per field: a period whose peers agree yields
+    that value (so a filing missing ``promoter_pct`` does not erase the
+    peer filing that carries it — live ARSSINFRA shape); a period whose
+    peers disagree is AMBIGUOUS and yields no delta (live NOTLISTED
+    shape: 41.31 vs 94.57 public_pct on the same 2026-10-28 date).
+    Returns a ``{"coverage": ...}`` note when not computable — never a
+    fabricated 0.0 pp drift.
+    """
+    by_period: dict[str, dict[str, set[float]]] = {}
+    for row in history:
+        pe = str(row[1]) if row[1] is not None else "unknown"
+        vals = by_period.setdefault(pe, {"promoter": set(), "public": set()})
+        if row[3] is not None:
+            vals["promoter"].add(float(row[3]))
+        if row[4] is not None:
+            vals["public"].add(float(row[4]))
+    periods = sorted(by_period, reverse=True)
+    if len(periods) < 2:
+        return {
+            "coverage": "single filing period — drift requires two periods",
+        }
+    latest_pe, prior_pe = periods[0], periods[1]
+    out: dict = {"from_period_end": prior_pe, "to_period_end": latest_pe}
+    notes: list[str] = []
+    for fld, label in (("promoter", "promoter_delta_pp"), ("public", "public_delta_pp")):
+        latest_vals, prior_vals = by_period[latest_pe][fld], by_period[prior_pe][fld]
+        if len(latest_vals) > 1 or len(prior_vals) > 1:
+            notes.append(f"{fld}_pct conflicts across duplicate filings")
+            continue
+        if not latest_vals or not prior_vals:
+            notes.append(f"{fld}_pct missing in the latest two periods")
+            continue
+        out[label] = round(next(iter(latest_vals)) - next(iter(prior_vals)), 2)
+    if notes:
+        out["coverage"] = "; ".join(notes)
+    return out
+
+
+def _holder_category_hhi(src: Sources, filing_id: str) -> dict:
+    """Holder-category HHI over one filing's named holder rows.
+
+    Live ``shp_holders`` mixes hierarchy aggregates (``named=0``, NULL
+    holder_name) and named holders (``holder_name`` set). BSE-parsed rows
+    also carry printed subtotal lines ("Total (...)", "Sub-Total (...)");
+    those are excluded by name prefix. Zero-stake rows carry no weight.
+    HHI is computed over category shares of the remaining named stake.
+    """
+    rows = src.fetch(
+        "sources",
+        "shp_holders",
+        "SELECT COALESCE(NULLIF(category, ''), 'Unclassified'), SUM(stake_pct) FROM {t} "
+        "WHERE filing_id = ? AND holder_name IS NOT NULL AND stake_pct IS NOT NULL "
+        "AND stake_pct > 0 AND lower(holder_name) NOT LIKE 'total%' "
+        "AND lower(holder_name) NOT LIKE 'sub-total%' AND holder_name NOT LIKE '(%' "
+        "AND holder_name NOT LIKE '%=%' GROUP BY 1 ORDER BY 2 DESC",
+        [filing_id],
+    )
+    total = sum(float(r[1]) for r in rows)
+    if total <= 0:
+        return {"holder_hhi_coverage": "no named holder stakes for latest filing"}
+    hhi = sum((float(r[1]) / total) ** 2 for r in rows)
+    return {
+        "holder_category_hhi": round(hhi, 4),
+        "holder_category_count": len(rows),
     }
 
 
@@ -1141,13 +1631,31 @@ def section_shareholding_recent(src: Sources, name: str, ticker: str | None) -> 
     if not src.has("sources", "shp_filings"):
         return {"filings": [], "coverage": "shp tables absent"}
     stem = _ticker_stem(name, ticker)
-    filings = src.fetch(
+    # shp_filings.symbol mixes tickers and BSE scrip codes (the XBRL
+    # Symbol identifier carries either): include the ISIN's other listing
+    # symbols so a ticker's BSE-code NSE filing is not orphaned.
+    symbols = [stem] if stem else []
+    isins = _isins_of(src, name)
+    if isins and src.has("sources", "exchange_listings"):
+        ph = ",".join("?" * len(isins))
+        alias_rows = src.fetch(
+            "sources",
+            "exchange_listings",
+            f"SELECT DISTINCT symbol FROM {{t}} WHERE isin IN ({ph}) AND symbol IS NOT NULL",
+            isins,
+        )
+        symbols.extend(r[0] for r in alias_rows if r[0] and r[0] not in symbols)
+    sym_params = symbols or ["__none__"]
+    sym_ph = ",".join("?" * len(sym_params))
+    history = src.fetch(
         "sources",
         "shp_filings",
         "SELECT filing_id, period_end, submission_dt, promoter_pct, public_pct FROM {t} "
-        "WHERE symbol = ? ORDER BY submission_dt DESC LIMIT 3",
-        [stem] if stem else ["__none__"],
+        f"WHERE symbol IN ({sym_ph}) "  # noqa: S608  sym_ph is a ?-builder
+        "ORDER BY period_end DESC NULLS LAST, submission_dt DESC",
+        sym_params,
     )
+    filings = history[:3]
     out = {
         "filings": [
             {
@@ -1166,53 +1674,228 @@ def section_shareholding_recent(src: Sources, name: str, ticker: str | None) -> 
     # (the LIMIT 3 window it can see) beside the store total as context.
     total = src.fetch("sources", "shp_filings", "SELECT count(*) FROM {t}")[0][0]
     symbol_total = (
-        src.fetch("sources", "shp_filings", "SELECT count(*) FROM {t} WHERE symbol = ?", [stem])[0][
-            0
-        ]
-        if stem
+        src.fetch(
+            "sources",
+            "shp_filings",
+            f"SELECT count(*) FROM {{t}} WHERE symbol IN ({sym_ph})",  # noqa: S608  sym_ph is a ?-builder
+            sym_params,
+        )[0][0]
+        if symbols
         else 0
     )
     out["coverage"] = (
         f"{symbol_total} filing(s) for symbol {stem or 'n/a'} in store "
         f"(latest {len(filings)} shown; store total {total})"
     )
-    if filings and src.has("sources", "shp_holders"):
-        fid = filings[0][0]
-        holders = src.fetch(
-            "sources",
-            "shp_holders",
-            "SELECT holder_name, category, stake_pct FROM {t} WHERE filing_id = ? "
-            "AND holder_name IS NOT NULL ORDER BY stake_pct DESC NULLS LAST LIMIT 6",
-            [fid],
-        )
-        out["top_holders_latest"] = [
-            {"holder": r[0], "category": r[1], "stake_pct": r[2]} for r in holders
-        ]
+    if filings:
+        # S7: drift spans the full period history, not just the 3 shown rows.
+        out["drift"] = _shareholding_drift(history)
+        if src.has("sources", "shp_holders"):
+            # prefer the row of the latest period with the most populated
+            # stakes (NSE XBRL over BSE RSS subtitle-only rows on a tie-free
+            # merge); max keeps the first on a tie.
+            latest_pe = str(filings[0][1])
+            fid = max(
+                (r for r in history if str(r[1]) == latest_pe),
+                key=lambda r: int(r[3] is not None) + int(r[4] is not None),
+            )[0]
+            holders = src.fetch(
+                "sources",
+                "shp_holders",
+                "SELECT holder_name, category, stake_pct FROM {t} WHERE filing_id = ? "
+                "AND holder_name IS NOT NULL ORDER BY stake_pct DESC NULLS LAST LIMIT 6",
+                [fid],
+            )
+            out["top_holders_latest"] = [
+                {"holder": r[0], "category": r[1], "stake_pct": r[2]} for r in holders
+            ]
+            out.update(_holder_category_hhi(src, fid))
     return out
 
 
-def section_credit_ratings(src: Sources, name: str, isins: list[str]) -> list[dict]:
+def _credit_date(value: object) -> date | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def _credit_outlook(value: object) -> str | None:
+    if value is None:
+        return None
+    s = str(value).strip()
+    if not s:
+        return None
+    return {"stable": "Stable", "positive": "Positive", "negative": "Negative"}.get(s.lower(), s)
+
+
+def _credit_latest_key(row: dict) -> tuple:
+    # same latest date: prefer long_term, then conservative lowest notch
+    scale_rank = {"long_term": 0, "short_term": 1}.get(row["scale"], 2)
+    notch = row["notch"] if row["notch"] is not None else 999
+    return (scale_rank, notch, row["instrument"] or "", row["isin"] or "")
+
+
+def section_credit_ratings(src: Sources, name: str, isins: list[str]) -> dict:
+    """S3 latest agency ratings, consensus and transition counts.
+
+    Dedups on (isin, equity_isin, agency, instrument_type, date_of_rating),
+    parses every string via ``helpers.research.rating_scale.parse_rating``
+    (unparsed strings counted with reasons — never coerced to a notch),
+    reports one latest row per agency (same-date ties: long-term first,
+    then lowest notch), consensus notch range/dispersion per scale,
+    latest-action mix, 12/24-month Upgrade/Downgrade counts relative to
+    the newest dated rating, and red_flag_reason / verify_status counts.
+    """
     if not isins or not src.has("sources", "credit_ratings"):
-        return []
+        return {"agencies": [], "coverage": "credit_ratings absent or no ISINs"}
     ph = ",".join("?" * len(isins))
-    rows = src.fetch(
+    raw = src.fetch(
         "sources",
         "credit_ratings",
-        f"SELECT rating_agency, credit_rating, rating_action, date_of_rating, instrument_type "
-        f"FROM {{t}} WHERE equity_isin IN ({ph}) OR isin IN ({ph}) "
-        f"ORDER BY date_of_rating DESC NULLS LAST LIMIT 8",  # noqa: S608  ph ?-builders; isins bound
+        "SELECT isin, equity_isin, rating_agency, credit_rating, rating_action, "
+        "date_of_rating, instrument_type, outlook, red_flag_reason, verify_status "
+        "FROM {t} "  # noqa: S608  ph ?-builders; isins bound
+        f"WHERE equity_isin IN ({ph}) OR isin IN ({ph}) "
+        "ORDER BY date_of_rating DESC NULLS LAST, rating_agency, instrument_type, isin",
         isins + isins,
     )
-    return [
-        {
-            "agency": r[0],
-            "rating": r[1],
-            "action": r[2],
-            "date": str(r[3]) if r[3] else None,
-            "instrument": r[4],
+    if not raw:
+        return {"agencies": [], "coverage": f"no credit ratings for {name}"}
+    rows: list[dict] = []
+    seen: set[tuple] = set()
+    for (
+        isin,
+        eq_isin,
+        agency,
+        rating,
+        action,
+        dt,
+        instr,
+        outlook,
+        red_flag,
+        verify,
+    ) in raw:
+        key = (isin, eq_isin, agency, instr, str(dt) if dt is not None else None)
+        if key in seen:
+            continue
+        seen.add(key)
+        parsed = parse_rating(rating)
+        rows.append(
+            {
+                "isin": isin,
+                "equity_isin": eq_isin,
+                "agency": agency or "Unknown",
+                "rating": rating,
+                "action": action,
+                "date": str(dt) if dt is not None else None,
+                "date_obj": _credit_date(dt),
+                "instrument": instr,
+                "outlook": _credit_outlook(outlook),
+                "red_flag": red_flag,
+                "verify": verify,
+                "scale": parsed["scale"],
+                "canonical": parsed["rating"],
+                "notch": parsed["notch"],
+                "reason": parsed["reason"],
+            }
+        )
+
+    by_agency: dict[str, list[dict]] = {}
+    for r in rows:
+        by_agency.setdefault(r["agency"], []).append(r)
+    agencies = []
+    for agency in sorted(by_agency):
+        grp = by_agency[agency]
+        dated = [r for r in grp if r["date_obj"] is not None]
+        if dated:
+            latest_dt = max(r["date_obj"] for r in dated)
+            peers = [r for r in grp if r["date_obj"] == latest_dt]
+        else:
+            peers = grp
+        pick = min(peers, key=_credit_latest_key)
+        agencies.append(
+            {
+                "agency": agency,
+                "rating": pick["rating"],
+                "canonical": pick["canonical"],
+                "scale": pick["scale"],
+                "notch": pick["notch"],
+                "date": pick["date"],
+                "outlook": pick["outlook"],
+                "action": pick["action"],
+                "instrument": pick["instrument"],
+            }
+        )
+
+    consensus: dict[str, Any] = {}
+    for scale in ("long_term", "short_term"):
+        vals = [a["notch"] for a in agencies if a["scale"] == scale and a["notch"] is not None]
+        if not vals:
+            consensus[scale] = {"coverage": f"no parsed {scale} agency ratings"}
+            continue
+        lo, hi = min(vals), max(vals)
+        consensus[scale] = {
+            "n_agencies": len(vals),
+            "min_notch": lo,
+            "max_notch": hi,
+            "notch_range": hi - lo,
+            "rating_low": SCORE_TO_RATING[scale][lo],
+            "rating_high": SCORE_TO_RATING[scale][hi],
+            "dispersion": round(statistics.pstdev(vals), 4),
+            "unanimous": len(set(vals)) == 1,
         }
-        for r in rows
-    ]
+    action_mix = Counter(a["action"] for a in agencies if a["action"])
+    consensus["action_mix"] = dict(sorted(action_mix.items(), key=lambda kv: (-kv[1], kv[0])))
+
+    dated_actions = [r for r in rows if r["date_obj"] is not None]
+    if dated_actions:
+        ref_date = max(r["date_obj"] for r in dated_actions)
+        transitions: dict[str, Any] = {"as_of": str(ref_date)}
+        for label, days in (("12m", 365), ("24m", 730)):
+            start = ref_date - timedelta(days=days)
+            up = sum(
+                1
+                for r in dated_actions
+                if r["date_obj"] >= start and (r["action"] or "").strip().lower() == "upgrade"
+            )
+            down = sum(
+                1
+                for r in dated_actions
+                if r["date_obj"] >= start and (r["action"] or "").strip().lower() == "downgrade"
+            )
+            transitions[label] = {
+                "window_start": str(start),
+                "upgrades": up,
+                "downgrades": down,
+            }
+    else:
+        transitions = {"coverage": "no dated rating rows"}
+
+    red_flags = Counter(r["red_flag"] or "unknown" for r in rows)
+    verify_counts = Counter(r["verify"] or "unknown" for r in rows)
+    unparsed = [r for r in rows if r["notch"] is None]
+    unparsed_reasons = Counter(r["reason"] or "unknown" for r in unparsed)
+    out: dict[str, Any] = {
+        "rows_total": len(raw),
+        "rows_deduped": len(rows),
+        "agencies": agencies,
+        "consensus": consensus,
+        "transitions": transitions,
+        "red_flags": dict(sorted(red_flags.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "verify_status": dict(sorted(verify_counts.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "unparsed_count": len(unparsed),
+        "unparsed_reasons": dict(sorted(unparsed_reasons.items(), key=lambda kv: (-kv[1], kv[0]))),
+    }
+    if unparsed:
+        out["unparsed_distinct"] = sorted({str(r["rating"]) for r in unparsed})
+    return out
 
 
 def section_index_membership(src: Sources, name: str, isins: list[str]) -> list[dict]:
@@ -1712,7 +2395,11 @@ def bulk_rows(src: Sources, names: list[str], fields: list[str]) -> list[dict]:
 def _metric_values(vals: dict[str, list[float]], metrics: dict) -> None:
     """Fold numeric ``company_metrics`` label values into ``vals``."""
     for label, series in metrics.items():
-        for item in series or []:
+        if label.startswith("_") or not isinstance(series, list):
+            continue
+        for item in series:
+            if not isinstance(item, dict):
+                continue
             try:
                 num = float(item.get("value"))
             except TypeError, ValueError:
@@ -1770,7 +2457,7 @@ def _entity_digest(src: Sources, name: str) -> dict:
     mcap = ""
     for label, vals in section_company_metrics(src, name).items():
         if label == "market_capitalization" and vals:
-            mcap = str(vals[0].get("value") or "")
+            mcap = str(vals[0].get("value_raw") or vals[0].get("value") or "")
             break
     key = ticker or name
     flag = "--ticker" if ticker else "--name"

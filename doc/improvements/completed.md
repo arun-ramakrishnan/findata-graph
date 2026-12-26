@@ -18220,3 +18220,59 @@ A 2026-12-19 unlock sweep re-checked the three lanes `graph_lane_unlocks`
   green; `cargo check`/`cargo test` on both crates green; md-lint clean.
   The user stated cargo clean reclaimed the workspace target; a full
   `cargo test --workspace` was skipped on that instruction.
+
+## 624. Company analysis algorithms — weighted supplier HHI, RPT amounts, rating transitions, sector factors, quote-dated trial, hyper-peer probe, shareholding drift
+
+**Date:** filed 2026-12-26, executed 2026-12-26 · **Area:** `helpers/research/company_query.py`, `helpers/research/metric_value.py`, `helpers/research/rating_scale.py`, `helpers/research/hyper_peer_probe.py`, `helpers/research/quote_event_study.py`, `tests/test_company_query.py`, `tests/test_metric_value.py`, `tests/test_rating_scale.py`, `doc/reference/company_query.md`
+
+Proposal `doc/improvements/archive/data/company_analysis_algos_2026_12_26.md`
+(seven slices, all executed; report-only trials left unwired):
+
+- **S7 — shareholding drift/HHI:** `section_shareholding_recent`
+  gains consecutive-period `drift` (duplicate peer filings that disagree
+  mark ambiguous coverage, never a fabricated 0), ISIN-alias symbol union
+  from `exchange_listings`, and named-holder category HHI excluding
+  subtotal/total artifacts; live TATAELXSI 4 filings drift `-0.01/+0.01`
+  and HHI `0.7153`; SBIN/RELIANCE/HDFCBANK/TCS report 0 filings with
+  store-total 196 context.
+- **S1 — supply-chain concentration:** `section_supply_chain` adds
+  `weighting: "tier_idf_v1"`, `as_buyer_hhi_weighted` (`tier_w` ×
+  `ln(1 + N_buyers/deg)`), effective breadth and top-1 share beside the
+  raw HHI; live HDFCBANK 0.203899 / TCS 0.015268 / RELIANCE 0.004757.
+- **S2 — RPT concentration:** `section_rpt_summary` adds per-period
+  amount totals/HHI/top-1/breadth, relationship mix, group-related share,
+  amount momentum and exact-period amount/revenue coverage (live rulings
+  are TTM-only so coverage-only) while keeping legacy aliases.
+- **S3 — credit-rating transitions:** new `rating_scale.py` (22-notch
+  long-term + 9-notch short-term parser; unparsed reasons explicit) and
+  deduplicated `section_credit_ratings` with agency consensus, 12m/24m
+  transitions and red flags; live census 327 strings → 286 parsed / 41
+  unparsed; RELIANCE 75→65 rows, SBIN 277→231.
+- **S4 — sector fundamentals:** new `metric_value.py` parses 43,978
+  distinct `company_metrics_ruled` strings (6 unparsed, reported);
+  `section_company_metrics` reads only ruled rows and computes robust
+  sector-relative z (`1.4826*MAD`, min group 4) over
+  `(sector, metric_label, consolidated, period, unit)` with
+  `_sector_relative` / `_top_deviations` / `_parse_failures` metadata;
+  live SBIN Banking 54 peers, market cap z 20.1338 over 42 peers.
+- **S5 — quote-dated event study (report-only):** new
+  `quote_event_study.py` with strict first-bar-strictly-after
+  `valid_from` entry, raw and sector-abnormal 4/13/26-week returns over
+  7,601 dated quotes (1,718 undated excluded; all source_tier=derive).
+  13w N=5,148, median abnormal +0.0046, Wilcoxon p=0.0000, 90% CI
+  [+0.0002, +0.0083] → pre-registered SIGNAL PRESENT, report-only; 4w/26w
+  abnormal medians negative and survivorship/clustering caveats keep it
+  unwired. Follow-on filed:
+  `doc/improvements/proposals/quote_dated_followup_2026_12_26.md`.
+- **S6 — hyper-peer reranking probe (report-only):** new
+  `hyper_peer_probe.py` freezes raw-shared/Jaccard/IDF/BM25 top-50
+  candidates over 499 prediction-grade hyperedges/1,573 nodes and scores
+  them plus the frozen `link_prediction` baseline against acquired deals
+  after `2026-12-26T16:18:21+00:00`; all arms had 0 scoreable events
+  (33 dated deals all pre-cutoff), so precision/AUC are undefined and the
+  verdict is HOLD (underpowered, no wiring).
+- **Validation:** targeted pytest (`tests/test_company_query.py`,
+  `tests/test_metric_value.py`, `tests/test_rating_scale.py`,
+  `tests/test_hyper_peer_probe.py`, `tests/test_quote_event_study.py`)
+  115 passed; ruff and md-lint clean; report-only S5/S6 changed no
+  served/API/company_query surface.

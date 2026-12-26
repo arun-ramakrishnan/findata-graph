@@ -11,6 +11,7 @@ honest 0 hits).
 """
 
 import json
+import math
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -282,14 +283,118 @@ _DDL = {
     ),
     ("sources", "rpt_transactions"): (
         "symbol VARCHAR, period_end_date VARCHAR, period_end_date_parsed VARCHAR, "
-        "counter_party VARCHAR, amount_during_period VARCHAR",
+        "counter_party VARCHAR, amount_during_period VARCHAR, relationship VARCHAR",
         [
-            ("ACME", "31-MAR-2026", "2026-03-31", "Acme AMC", "1000.0"),
-            ("ACME", "31-MAR-2026", "2026-03-31", "Acme Holdings", "2000.0"),
+            ("ACME", "31-MAR-2026", "2026-03-31", "Acme AMC", "1000.0", "Subsidiary"),
+            (
+                "ACME",
+                "31-MAR-2026",
+                "2026-03-31",
+                "Acme Holdings",
+                "2000.0",
+                "Fellow Subsidiary",
+            ),
             # printed periods whose text order (31-MAR-2026 > 31-DEC-2025 >
             # 30-JUN-2026) is not their date order
-            ("ACME", "31-DEC-2025", "2025-12-31", "Acme AMC", "500.0"),
-            ("ACME", "30-JUN-2026", "2026-06-30", "Acme AMC", "3000.0"),
+            ("ACME", "31-DEC-2025", "2025-12-31", "Acme AMC", "500.0", "Promoter Group"),
+            ("ACME", "30-JUN-2026", "2026-06-30", "Acme AMC", "4500.0", "Other related party"),
+        ],
+    ),
+    ("sqlite", "company_metrics_ruled"): (
+        "id BIGINT, entity VARCHAR, metric_label VARCHAR, value_raw VARCHAR, "
+        "value_num DOUBLE, unit VARCHAR, period VARCHAR, as_of_edition VARCHAR, "
+        "consolidated INTEGER",
+        [
+            # S2: same-period total_revenue for Acme Bank's latest RPT period
+            # (0.00045 crore = 4,500 rupees -> amount_to_revenue 1.0)
+            (
+                1,
+                "Acme Bank",
+                "total_revenue",
+                "₹0.00045 Cr",
+                0.00045,
+                "crore_inr",
+                "30-JUN-2026",
+                None,
+                1,
+            ),
+            # S4: Banking peer group (4 entities) for market_capitalization;
+            # consolidated=NULL and consolidated=1 stay separate series.
+            (
+                2,
+                "Acme Bank",
+                "market_capitalization",
+                "₹1,000 Cr",
+                1000.0,
+                "crore_inr",
+                "latest",
+                None,
+                None,
+            ),
+            (
+                3,
+                "Acme Bank",
+                "market_capitalization",
+                "₹500 Cr",
+                500.0,
+                "crore_inr",
+                "latest",
+                None,
+                1,
+            ),
+            (4, "Acme Bank", "pe_ratio", "10.1", 10.1, "ratio", "latest", None, None),
+            # range: value=mid 7.0, low 6, high 8; value_num is low 6.0
+            (5, "Acme Bank", "revenue_growth_yoy", "6-8%", 6.0, "percent", "TTM", None, None),
+            # unparsed and null rows retained + counted
+            (6, "Acme Bank", "guidance", "not-a-number", None, "percent", "TTM", None, None),
+            (7, "Acme Bank", "beta", None, None, "dimensionless", "latest", None, None),
+            # NULL metric_label residue
+            (8, "Acme Bank", None, "over 50% of global output", None, None, "latest", None, None),
+            (
+                9,
+                "Acme Technologies",
+                "market_capitalization",
+                "₹2,000 Cr",
+                2000.0,
+                "crore_inr",
+                "latest",
+                None,
+                None,
+            ),
+            (
+                10,
+                "Acme AMC",
+                "market_capitalization",
+                "₹3,000 Cr",
+                3000.0,
+                "crore_inr",
+                "latest",
+                None,
+                None,
+            ),
+            # duplicate key row for Old Co must not count the entity twice
+            (
+                11,
+                "Old Co",
+                "market_capitalization",
+                "₹4,000 Cr",
+                4000.0,
+                "crore_inr",
+                "latest",
+                None,
+                None,
+            ),
+            (
+                12,
+                "Old Co",
+                "market_capitalization",
+                "₹4,000 Cr",
+                4000.0,
+                "crore_inr",
+                "latest",
+                None,
+                None,
+            ),
         ],
     ),
     ("sources", "shp_filings"): (
@@ -303,8 +408,85 @@ _DDL = {
     ),
     ("sources", "credit_ratings"): (
         "equity_isin VARCHAR, isin VARCHAR, rating_agency VARCHAR, credit_rating VARCHAR, "
-        "rating_action VARCHAR, date_of_rating DATE, instrument_type VARCHAR",
-        [("INE123456789", "INE123456789", "CRISIL", "AAA", "Reaffirm", "2026-03-05", "BOND")],
+        "rating_action VARCHAR, date_of_rating DATE, instrument_type VARCHAR, outlook VARCHAR, "
+        "red_flag_reason VARCHAR, verify_status VARCHAR",
+        [
+            # CRISIL row duplicated verbatim -> dedup keeps one
+            (
+                "INE123456789",
+                "INE123456789",
+                "CRISIL",
+                "CRISIL AAA",
+                "Reaffirm",
+                "2026-03-05",
+                "BOND",
+                "Stable",
+                "not_flagged",
+                "Verified",
+            ),
+            (
+                "INE123456789",
+                "INE123456789",
+                "CRISIL",
+                "CRISIL AAA",
+                "Reaffirm",
+                "2026-03-05",
+                "BOND",
+                "Stable",
+                "not_flagged",
+                "Verified",
+            ),
+            (
+                "INE123456789",
+                "INE123456789",
+                "CARE",
+                "CARE AA+",
+                "Upgrade",
+                "2026-03-05",
+                "BOND",
+                "Positive",
+                "negative_outlook",
+                "Verified",
+            ),
+            # within 24m but outside 12m of ref 2026-03-05
+            (
+                "INE123456789",
+                "INE123456789",
+                "ICRA",
+                "ICRA AA",
+                "Downgrade",
+                "2024-06-01",
+                "BOND",
+                "Stable",
+                "downgrade",
+                "Not Verified",
+            ),
+            (
+                "INE123456789",
+                "INE123456789",
+                "BWR",
+                "BWR A1+",
+                "Reaffirm",
+                "2026-02-01",
+                "COMMERCIAL PAPER",
+                "Stable",
+                "not_flagged",
+                "Verified",
+            ),
+            # unparsed withdrawn bucket (counted, never coerced to D)
+            (
+                "INE123456789",
+                "INE123456789",
+                "ACUITE",
+                "Withdrawn",
+                "New",
+                "2025-01-01",
+                "BOND",
+                None,
+                "data_quality",
+                "Not Verified",
+            ),
+        ],
     ),
     ("sources", "index_constituents"): (
         "index_name VARCHAR, isin VARCHAR, as_of DATE",
@@ -550,6 +732,25 @@ class TestSnapshot:
         assert s["source_tiers"] == ["derive", "external"]
         assert "chatter-derived" in s["caveat"]
 
+    def test_supply_chain_weighted_hhi_tier_idf(self, src):
+        # S1: N_buyers=4; Alpha deg=1 with two derive rows (0.5 each),
+        # Beta deg=2 external (1.0). w = tier_w * ln(1 + N/deg).
+        assert cq.SUPPLIER_TIER_WEIGHTS == {"external": 1.0, "manual": 1.0, "derive": 0.5}
+        s = cq.section_supply_chain(src, "Acme Bank")
+        wa = 2 * 0.5 * math.log(1 + 4 / 1)
+        wb = 1.0 * math.log(1 + 4 / 2)
+        hhi = (wa * wa + wb * wb) / (wa + wb) ** 2
+        assert s["weighting"] == "tier_idf_v1"
+        assert s["as_buyer_hhi_weighted"] == round(hhi, 6)
+        assert s["as_buyer_effective_breadth"] == round(1 / hhi, 6)
+        assert s["as_buyer_top1_share"] == round(max(wa, wb) / (wa + wb), 6)
+        # weighted companions must not collapse to raw 1/breadth (0.5)
+        assert s["as_buyer_hhi_weighted"] != round(1 / s["as_buyer_breadth"], 4)
+        assert s["as_buyer_hhi_weighted"] != s["as_buyer_hhi"]
+        # single supplier: weighted HHI is 1.0, effective breadth 1.0
+        old = cq.section_supply_chain(src, "Old Co")
+        assert (old["as_buyer_hhi_weighted"], old["as_buyer_effective_breadth"]) == (1.0, 1.0)
+
     def test_supply_chain_supplier_axis_reach(self, src):
         s = cq.section_supply_chain(src, "Acme Technologies")
         assert s["as_supplier_reach"] == 2
@@ -589,6 +790,125 @@ class TestSnapshot:
         assert [p["txns"] for p in rpt["periods"]] == [1, 2, 1]
         assert rpt["periods"][1]["counterparties"] == 2
 
+    def test_rpt_amount_concentration_momentum_and_revenue(self, src):
+        rpt = cq.snapshot_sections(src, "Acme Bank")["sections"]["rpt_summary"]
+        latest, prior, oldest = rpt["periods"]
+        # latest 30-JUN-2026: one counterparty, not group-related
+        assert (latest["amount_total"], latest["n_counterparties"]) == (4500.0, 1)
+        assert (latest["hhi_amount"], latest["top1_share"]) == (1.0, 1.0)
+        assert latest["effective_counterparties"] == 1.0
+        assert latest["group_related_share"] == 0.0
+        assert latest["relationship_mix"] == [
+            {
+                "relationship": "Other Related Party",
+                "amount": 4500.0,
+                "txns": 1,
+                "share": 1.0,
+            }
+        ]
+        # prior 31-MAR-2026: 1000 + 2000 => HHI 5/9, top1 2/3, both group-related
+        assert prior["amount_total"] == 3000.0
+        assert prior["hhi_amount"] == round(5 / 9, 4)
+        assert prior["top1_share"] == round(2 / 3, 4)
+        assert prior["effective_counterparties"] == round(9 / 5, 4)
+        assert prior["group_related_share"] == 1.0
+        assert [m["relationship"] for m in prior["relationship_mix"]] == [
+            "Fellow Subsidiary",
+            "Subsidiary",
+        ]
+        # oldest 31-DEC-2025: promoter group counts as group-related
+        assert oldest["amount_total"] == 500.0
+        assert oldest["group_related_share"] == 1.0
+        # momentum latest vs prior: (4500-3000)/3000 = 0.5
+        assert rpt["amount_momentum_qoq"] == 0.5
+        # exact-period revenue match: 4500 rupees / (0.00045 crore * 1e7) = 1.0
+        assert rpt["amount_to_revenue"] == 1.0
+        # top counterparties rank by summed amount, count alongside
+        assert rpt["top_counterparties"][0] == {
+            "name": "Acme AMC",
+            "txns": 3,
+            "amount": 6000.0,
+        }
+        assert rpt["top_counterparties"][1] == {
+            "name": "Acme Holdings",
+            "txns": 1,
+            "amount": 2000.0,
+        }
+
+    def test_rpt_zero_rows_coverage(self, src):
+        rpt = cq.section_rpt_summary(src, "No Filing Co", "NOFIL.NS")
+        assert rpt == {"coverage": "no RPT filings for symbol NOFIL"}
+
+    def test_credit_ratings_dedup_consensus_transitions(self, src):
+        cr = cq.snapshot_sections(src, "Acme Bank")["sections"]["credit_ratings"]
+        # 6 raw rows, verbatim duplicate CRISIL row collapsed by the
+        # (isin, equity_isin, agency, instrument_type, date) key
+        assert (cr["rows_total"], cr["rows_deduped"]) == (6, 5)
+        by_agency = {a["agency"]: a for a in cr["agencies"]}
+        assert list(by_agency) == ["ACUITE", "BWR", "CARE", "CRISIL", "ICRA"]
+        assert by_agency["CRISIL"]["canonical"] == "AAA"
+        assert by_agency["CRISIL"]["notch"] == 22
+        assert by_agency["CARE"]["canonical"] == "AA+"
+        assert by_agency["CARE"]["outlook"] == "Positive"
+        assert by_agency["CARE"]["action"] == "Upgrade"
+        assert by_agency["ICRA"]["rating"] == "ICRA AA"
+        assert by_agency["ICRA"]["date"] == "2024-06-01"
+        assert by_agency["BWR"]["scale"] == "short_term"
+        assert by_agency["BWR"]["canonical"] == "A1+"
+        # withdrawn must land nowhere near a notch
+        assert by_agency["ACUITE"]["canonical"] is None
+        assert by_agency["ACUITE"]["scale"] is None
+        consensus = cr["consensus"]
+        assert consensus["long_term"] == {
+            "n_agencies": 3,
+            "min_notch": 20,
+            "max_notch": 22,
+            "notch_range": 2,
+            "rating_low": "AA",
+            "rating_high": "AAA",
+            "dispersion": round((2 / 3) ** 0.5, 4),
+            "unanimous": False,
+        }
+        assert consensus["short_term"]["rating_low"] == "A1+"
+        assert consensus["short_term"]["unanimous"] is True
+        assert consensus["action_mix"] == {
+            "Reaffirm": 2,
+            "Downgrade": 1,
+            "New": 1,
+            "Upgrade": 1,
+        }
+        assert cr["transitions"]["as_of"] == "2026-03-05"
+        assert cr["transitions"]["12m"] == {
+            "window_start": "2025-03-05",
+            "upgrades": 1,
+            "downgrades": 0,
+        }
+        assert cr["transitions"]["24m"] == {
+            "window_start": "2024-03-05",
+            "upgrades": 1,
+            "downgrades": 1,
+        }
+        assert cr["red_flags"] == {
+            "not_flagged": 2,
+            "data_quality": 1,
+            "downgrade": 1,
+            "negative_outlook": 1,
+        }
+        assert cr["verify_status"] == {"Verified": 3, "Not Verified": 2}
+        assert cr["unparsed_count"] == 1
+        assert cr["unparsed_reasons"] == {"withdrawn": 1}
+        assert cr["unparsed_distinct"] == ["Withdrawn"]
+
+    def test_credit_ratings_no_isins_or_rows(self, src):
+        assert cq.section_credit_ratings(src, "No ISIN", []) == {
+            "agencies": [],
+            "coverage": "credit_ratings absent or no ISINs",
+        }
+        assert cq.section_credit_ratings(src, "No CR", ["INE999999999"]) == {
+            "agencies": [],
+            "coverage": "no credit ratings for No CR",
+        }
+
     def test_shareholding_coverage_line(self, src):
         # engineering_hunt_2026_12_09 S6a: the symbol's own filing count is
         # the coverage; the store total is context, not the denominator.
@@ -607,6 +927,118 @@ class TestSnapshot:
             "0 filing(s) for symbol NOFIL in store (latest 0 shown; store total 1)"
         )
         assert shp["filings"] == []
+        # S7: no filings -> no drift key and no holder HHI (never 0% drift)
+        assert "drift" not in shp
+        assert "holder_category_hhi" not in shp
+
+    def test_shareholding_fixture_single_filing_drift_note_and_hhi(self, src):
+        # one filing period: coverage note instead of a 0.0 pp drift; HHI
+        # over named holders only (the unnamed 'Public' row is excluded)
+        shp = cq.snapshot_sections(src, "Acme Bank")["sections"]["shareholding_recent"]
+        assert shp["drift"] == {"coverage": "single filing period — drift requires two periods"}
+        assert shp["holder_category_hhi"] == 1.0
+        assert shp["holder_category_count"] == 1
+
+    def test_shareholding_drift_hhi_filters_aggregates_and_artifacts(self, snap_root):
+        # S7 fixture: two periods -> promoter +2.5pp / public -1.5pp; latest
+        # filing's HHI ignores unnamed rows, total/sub-total artifacts and
+        # zero-stake rows.
+        p_files = snap_root / "snapshots" / "parquet" / "sources" / "shp_filings.parquet"
+        p_hold = snap_root / "snapshots" / "parquet" / "sources" / "shp_holders.parquet"
+        con = duckdb.connect()
+        try:
+            con.execute(f"CREATE TABLE f AS SELECT * FROM read_parquet('{p_files}')")
+            con.executemany(
+                "INSERT INTO f VALUES (?,?,?,?,?,?)",
+                [
+                    ("D1", "DRIFT", "2026-06-30", "2026-07-01", 50.0, 40.0),
+                    ("D2", "DRIFT", "2026-09-30", "2026-10-01", 52.5, 38.5),
+                ],
+            )
+            con.execute(f"COPY f TO '{p_files}' (FORMAT PARQUET)")
+            con.execute(f"CREATE TABLE h AS SELECT * FROM read_parquet('{p_hold}')")
+            con.executemany(
+                "INSERT INTO h VALUES (?,?,?,?)",
+                [
+                    ("D2", "Drift Holdings", "Promoter", 52.5),
+                    ("D2", "Drift Public Holder", "Public", 38.5),
+                    ("D2", None, "Total", 999.0),
+                    ("D2", "Total (A)=(A)(1)", "Promoter", 52.5),
+                    ("D2", "Zero Stake Holder", "Promoter", 0.0),
+                ],
+            )
+            con.execute(f"COPY h TO '{p_hold}' (FORMAT PARQUET)")
+        finally:
+            con.close()
+        s = cq.Sources(snap_root)
+        try:
+            shp = cq.section_shareholding_recent(s, "Drift Co", "DRIFT.NS")
+        finally:
+            s.close()
+        assert [f["period_end"] for f in shp["filings"]] == ["2026-09-30", "2026-06-30"]
+        assert shp["drift"] == {
+            "from_period_end": "2026-06-30",
+            "to_period_end": "2026-09-30",
+            "promoter_delta_pp": 2.5,
+            "public_delta_pp": -1.5,
+        }
+        expect = round((52.5 / 91.0) ** 2 + (38.5 / 91.0) ** 2, 4)
+        assert shp["holder_category_hhi"] == expect
+        assert shp["holder_category_count"] == 2
+
+    def test_shareholding_conflicting_duplicate_period_is_ambiguous(self, snap_root):
+        # live NOTLISTED shape: two filings on one period disagree on
+        # public_pct -> no delta for that field, coverage says why
+        p_files = snap_root / "snapshots" / "parquet" / "sources" / "shp_filings.parquet"
+        con = duckdb.connect()
+        try:
+            con.execute(f"CREATE TABLE f AS SELECT * FROM read_parquet('{p_files}')")
+            con.executemany(
+                "INSERT INTO f VALUES (?,?,?,?,?,?)",
+                [
+                    ("U1", "DUPSYM", "2026-06-30", "2026-07-01", 50.0, 50.0),
+                    ("U2", "DUPSYM", "2026-09-30", "2026-10-01", 50.0, 41.0),
+                    ("U3", "DUPSYM", "2026-09-30", "2026-10-02", 50.0, 94.0),
+                ],
+            )
+            con.execute(f"COPY f TO '{p_files}' (FORMAT PARQUET)")
+        finally:
+            con.close()
+        s = cq.Sources(snap_root)
+        try:
+            shp = cq.section_shareholding_recent(s, "Dup Co", "DUPSYM.NS")
+        finally:
+            s.close()
+        assert shp["drift"]["promoter_delta_pp"] == 0.0
+        assert "public_delta_pp" not in shp["drift"]
+        assert "public_pct conflicts across duplicate filings" in shp["drift"]["coverage"]
+
+    def test_shareholding_alias_symbols_via_isin(self, snap_root):
+        # shp_filings.symbol mixes tickers and BSE scrip codes: the ISIN's
+        # other listing symbol is folded in (TATAELXSI shape: NSE row under
+        # 500408, BSE row under TATAELXSI)
+        p_files = snap_root / "snapshots" / "parquet" / "sources" / "shp_filings.parquet"
+        con = duckdb.connect()
+        try:
+            con.execute(f"CREATE TABLE f AS SELECT * FROM read_parquet('{p_files}')")
+            con.execute(
+                "INSERT INTO f VALUES (?,?,?,?,?,?)",
+                ["A1", "500001", "2026-06-30", "2026-07-01", 55.0, 45.0],
+            )
+            con.execute(f"COPY f TO '{p_files}' (FORMAT PARQUET)")
+        finally:
+            con.close()
+        s = cq.Sources(snap_root)
+        try:
+            shp = cq.section_shareholding_recent(s, "Acme Bank", "ACME.NS")
+        finally:
+            s.close()
+        assert shp["coverage"] == (
+            "2 filing(s) for symbol ACME in store (latest 2 shown; store total 2)"
+        )
+        assert {f["filing_id"] for f in shp["filings"]} == {"F1", "A1"}
+        assert shp["drift"]["promoter_delta_pp"] == 0.0
+        assert shp["drift"]["public_delta_pp"] == 0.0
 
     def test_company_metrics_null_labels_become_coverage_line(self, src):
         # engineering_hunt_2026_12_09 S5c: NULL metric_label is designed
@@ -616,12 +1048,84 @@ class TestSnapshot:
         assert cm["_unlabelled"] == (
             "1 derived value(s) carry no metric_label (write-time classifier residue; not shown)"
         )
-        assert set(cm["market_capitalization"][0]) == {
+        row_keys = set(cm["market_capitalization"][0])
+        assert {
             "value",
             "period",
             "as_of_edition",
             "consolidated",
+            "unit",
+            "value_raw",
+            "value_kind",
+            "is_range",
+            "sector_z",
+            "sector_group_median",
+            "sector_group_size",
+            "sector_z_status",
+            "parse_error",
+        } <= row_keys
+
+    def test_company_metrics_sector_relative_parsing(self, src):
+        cm = cq.snapshot_sections(src, "Acme Bank")["sections"]["company_metrics"]
+        assert cm["_sector_relative"] == {
+            "sector": "Banking",
+            "peer_companies": 4,
+            "min_group_size": 4,
+            "z_formula": "0.6745*(value-median)/MAD",
         }
+        mc = cm["market_capitalization"]
+        by_scope = {(r["consolidated"], r["period"]): r for r in mc}
+        pooled = by_scope[(None, "latest")]
+        assert pooled["value"] == 1000.0
+        assert pooled["unit"] == "crore_inr"
+        assert pooled["value_raw"] == "₹1,000 Cr"
+        assert pooled["value_kind"] == "currency"
+        # peer values 1000/2000/3000/4000: median 2500, MAD 1000
+        # (Old Co duplicate collapsed to one entity -> group_size 4)
+        assert pooled["sector_group_size"] == 4
+        assert pooled["sector_group_median"] == 2500.0
+        assert pooled["sector_z"] == round((1000.0 - 2500.0) / (1.4826 * 1000.0), 4)
+        assert pooled["sector_z_status"] == "ok"
+        # standalone scope never mixes with the consolidated=NULL series
+        standalone = by_scope[(1, "latest")]
+        assert standalone["value"] == 500.0
+        assert standalone["sector_group_size"] == 1
+        assert standalone["sector_z"] is None
+        assert standalone["sector_z_status"] == "n/a: group size 1 < 4"
+        assert standalone["sector_group_median"] == 500.0
+        # range row: low/mid/high kept, value is mid, is_range flagged
+        rng = cm["revenue_growth_yoy"][0]
+        assert (rng["value"], rng["value_low"], rng["value_mid"], rng["value_high"]) == (
+            7.0,
+            6.0,
+            7.0,
+            8.0,
+        )
+        assert rng["is_range"] is True and rng["value_kind"] == "range"
+        # unparsed and null retained, not dropped, counted with reasons
+        bad = cm["guidance"][0]
+        assert bad["value"] is None and bad["parse_error"] == "unrecognized_format"
+        assert bad["value_kind"] == "unparsed"
+        nul = cm["beta"][0]
+        assert nul["value"] is None and nul["parse_error"] == "null_value"
+        assert nul["value_kind"] == "null"
+        assert cm["_parse_failures"] == 2
+        assert cm["_parse_failure_reasons"] == {
+            "null_value": 1,
+            "unrecognized_format": 1,
+        }
+        assert cm["_top_deviations"] == [
+            {
+                "metric": "market_capitalization",
+                "value": 1000.0,
+                "unit": "crore_inr",
+                "period": "latest",
+                "consolidated": None,
+                "sector_z": round((1000.0 - 2500.0) / (1.4826 * 1000.0), 4),
+                "sector_group_median": 2500.0,
+                "sector_group_size": 4,
+            }
+        ]
 
     def test_index_membership_latest_vintage_only(self, src):
         rows = cq.snapshot_sections(src, "Acme Bank")["sections"]["index_membership"]

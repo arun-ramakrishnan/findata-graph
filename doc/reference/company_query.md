@@ -40,12 +40,68 @@ $Q/company_query.py "parent of Jio Platforms"           # bare query autoroutes
   selects, absent sections are omitted (never null). `core_periphery` is
   the hyper-layer coreness with its rank among entities carrying the
   metric and the fit's `seed`/`n_iter`; `shared_hyperedges` lists the top
-  co-member companies over k≥3 hyperedges, per family; `supply_chain`
+  co-member companies over k≥3 hyperedges, per family; `shareholding_recent`
+  reports the latest filings plus a `drift` object (Δ `promoter_pct` /
+  `public_pct` over the latest two distinct periods as `*_delta_pp`, or a
+  `coverage` note when not computable — never a fabricated 0) and
+  `holder_category_hhi` / `holder_category_count` over named holders of the
+  latest filing (filings resolve by ticker stem + the entity's ISIN listing
+  symbols, since `shp_filings.symbol` mixes tickers and BSE scrip codes);
+  `rpt_summary` lists periods newest-first by parsed date with legacy
+  `amount_sum`/`counterparties` plus `amount_total`, `n_counterparties`,
+  amount-weighted `hhi_amount` / `top1_share` /
+  `effective_counterparties`, `relationship_mix` (top 3 by amount) and
+  `group_related_share` (relationship contains subsidiary / wholly-owned /
+  promoter-group tokens); symbol-level `amount_momentum_qoq` is the
+  fractional latest-vs-previous change (or `momentum_coverage`), and
+  `amount_to_revenue` divides latest `amount_total` by an exact-period
+  `company_metrics_ruled.total_revenue` converted from declared INR units
+  (else `amount_to_revenue_coverage`; period/unit null is never guessed).
+  `top_counterparties` rank by summed amount with `txns` alongside;
+  `credit_ratings` is deduped on `(isin, equity_isin, agency,
+  instrument_type, date_of_rating)` and returns `rows_total` /
+  `rows_deduped`, one latest `agencies` row per agency (`rating` raw,
+  `canonical` scale token, `scale`, `notch`, `date`, `outlook`, `action`),
+  `consensus` per `long_term`/`short_term` (`n_agencies`, notch range,
+  dispersion = population std-dev, `rating_low`/`rating_high`,
+  `unanimous`) plus latest `action_mix`, `transitions` (`12m`/`24m`
+  Upgrade/Downgrade counts relative to newest dated rating), `red_flags`
+  and `verify_status` counts, and `unparsed_count` / `unparsed_reasons`
+  (strings are parsed by `helpers/research/rating_scale.py`: agency
+  prefixes stripped, 22-notch long-term AAA..D and separate 9-notch
+  short-term A1+..D scales; withdrawn/ESG/missing/no-token strings stay
+  unparsed — never coerced to a notch);
+  `company_metrics` reads only `company_metrics_ruled` and returns per-label
+  rows with parsed typed `value` + `value_kind`/`value_raw`/`unit`/`period`/
+  `consolidated` (`helpers/research/metric_value.py`: plain numbers,
+  INR/USD currency to base units, percent, bps, `x` multiples, GW/MW power,
+  ranges with `value_low`/`value_mid`/`value_high`, `is_range=true`,
+  `value=mid`; null/unparsed rows stay with `parse_error` and are counted
+  under `_parse_failures`/`_parse_failure_reasons`, `_unlabelled` keeps the
+  NULL-label residue count). Peer stats group by
+  `(sector, metric_label, consolidated, period, unit)` and each row carries
+  `sector_z`, `sector_group_median`, `sector_group_size`, `sector_z_status`
+  (`z = (value - median) / (1.4826 * MAD)`; groups below 4 peers or zero
+  MAD report `n/a` with the group size); `_sector_relative` declares the
+  peer universe/threshold and `_top_deviations` lists the top |z| rows
+  (descriptive only, never an alpha score); `bulk --summary` now folds the
+  parsed numeric `value`s;
+  `supply_chain`
   reads the `supplier_to` edges both ways — as-buyer breadth +
   weight-vector HHI over distinct suppliers, as-supplier reach, top-8
   lists each way, dating coverage and `source_tier`s — with a standing
   caveat: these are chatter-derived mentions, not transaction-verified
-  (an entity no such edge touches gets a coverage note).
+  (an entity no such edge touches gets a coverage note). Raw
+  `as_buyer_hhi` keeps stored weights (live: all 1.0, so it collapses to
+  `1/breadth`); the `weighting: "tier_idf_v1"` companions
+  `as_buyer_hhi_weighted`, `as_buyer_effective_breadth` and
+  `as_buyer_top1_share` (6-decimal) weight each edge by
+  `tier_w(source_tier) * ln(1 + N_buyers / deg_supplier)` with
+  `external=1.0`, `manual=1.0`, `derive=0.5` (unknown/NULL = 0.5),
+  summed per supplier before HHI. It is a specificity proxy, not audited
+  spend; where every supplier has the same tier and degree (e.g. SBIN's
+  three deg-1 external suppliers) weighted HHI is uniform `1/breadth` by
+  construction.
 - **group** — three labeled rosters (`family`, `ownership`, `disclosed`)
   plus BFS-bounded relations (`subsidiaries`, `peers`, `parents`,
   `acquisitions`, `invested`, `jv`; default first two) with cycle flags;
