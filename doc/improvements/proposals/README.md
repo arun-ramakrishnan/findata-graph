@@ -38,13 +38,19 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
-- `quote_dated_followup_2026_12_26.md` (filed 2026-12-26) — follow-up to
-  the archived quote-dated event study: entity-clustered/deduplicated
-  replication (7,601 rows → 1,175 entity/date clusters), pre-event
-  placebo/concentration/coverage falsification, and frozen out-of-sample
-  confirmation with a maturity guard; report-only, no served wiring.
+- *(none)*
 
 ## Archived proposals
+
+- *(archived 2026-12-27, deferred)* — `quote_dated_followup_2026_12_26`
+  (data/, filed 2026-12-26, Q1/Q2 executed 2026-12-27, completed.md #625 —
+  Q1 dedup 13w N=843 median +0.0066, entity CI `[-0.0034, +0.0158]`,
+  p 0.1416 FAIL; Q2 pre-event placebos both positive/significant
+  (`-4w` +0.0087 CI `[+0.0018, +0.0166]`; `-13w` +0.0154 CI
+  `[+0.0026, +0.0250]`) FAIL → NO-GO; Q3 out-of-sample confirmation
+  deferred/not started; Q4 deterministic scaffold executed: write-once
+  manifest hash `c8d9d968…2744b6c4` + baseline hash, no-outcome
+  `confirm --require-matured 30` guard exits 3 at cohort 0; 11 tests)
 
 - *(archived 2026-12-26)* — `company_analysis_algos_2026_12_26` (data/,
   filed 2026-12-26, executed 2026-12-26, completed.md #624 — seven
@@ -54,7 +60,8 @@ entry number and stale DONE pointers):
   event study (13w sector-abnormal +0.0046, pre-registered signal
   present), report-only hyper-peer reranking probe (HOLD, 0 scoreable
   post-cutoff acquired deals), shareholding drift/category HHI; 115
-  targeted tests; follow-on `quote_dated_followup_2026_12_26.md` filed)
+  targeted tests; follow-on archived as
+  `archive/data/quote_dated_followup_2026_12_26.md`, completed.md #625)
 
 - *(archived 2026-12-24)* — `graph_lane_unlocks_residual_2026_12_19` (graph/,
   filed 2026-12-19, executed 2026-12-19 for S1–S3 and 2026-12-24 for S4,

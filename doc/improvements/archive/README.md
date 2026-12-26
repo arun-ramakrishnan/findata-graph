@@ -884,8 +884,21 @@ commit, referenced by nothing). Entry numbers point at
   quote-dated event study (13w sector-abnormal +0.0046, pre-registered
   signal present with follow-up proposal), report-only hyper-peer
   reranking probe (HOLD: 0 post-cutoff acquired deals), and shareholding
-  drift/category HHI — completed.md #624; follow-on
-  `proposals/quote_dated_followup_2026_12_26.md`
+  drift/category HHI — completed.md #624; follow-on archived as
+  `archive/data/quote_dated_followup_2026_12_26.md`
+
+- [`quote_dated_followup_2026_12_26.md`](data/quote_dated_followup_2026_12_26.md) —
+  **DEFERRED (archived 2026-12-27)**: quote-dated signal follow-up Q1/Q2
+  executed NO-GO — 7,601 dated quote rows collapse to 1,175 entity/date
+  clusters; dedup 13w median abnormal +0.0066, entity-cluster CI
+  `[-0.0034, +0.0158]` / p 0.1416; both pre-event placebos positive and
+  entity-significant (`-4w` +0.0087 CI `[+0.0018, +0.0166]` p 0.0086;
+  `-13w` +0.0154 CI `[+0.0026, +0.0250]` p 0.0357). Q3 frozen out-of-sample
+  confirmation deferred; Q4 deterministic scaffold landed: write-once
+  manifest (`bench_data/alpha_research/quote_dated_followup_manifest.json`,
+  SHA256 `c8d9d968…2744b6c4`, baseline 9,319 rows/max id 104,202) and
+  no-outcome `confirm --require-matured 30` guard (live exit 3, cohort 0);
+  11 tests — completed.md #625
 
 ## okf/ — OKF v0.2 — provenance vocabulary, activation, sources maintenance, read-side
 

@@ -18262,8 +18262,9 @@ Proposal `doc/improvements/archive/data/company_analysis_algos_2026_12_26.md`
   13w N=5,148, median abnormal +0.0046, Wilcoxon p=0.0000, 90% CI
   [+0.0002, +0.0083] → pre-registered SIGNAL PRESENT, report-only; 4w/26w
   abnormal medians negative and survivorship/clustering caveats keep it
-  unwired. Follow-on filed:
-  `doc/improvements/proposals/quote_dated_followup_2026_12_26.md`.
+  unwired. Follow-on filed (now archived at
+  `doc/improvements/archive/data/quote_dated_followup_2026_12_26.md`,
+  completed.md #625).
 - **S6 — hyper-peer reranking probe (report-only):** new
   `hyper_peer_probe.py` freezes raw-shared/Jaccard/IDF/BM25 top-50
   candidates over 499 prediction-grade hyperedges/1,573 nodes and scores
@@ -18276,3 +18277,52 @@ Proposal `doc/improvements/archive/data/company_analysis_algos_2026_12_26.md`
   `tests/test_hyper_peer_probe.py`, `tests/test_quote_event_study.py`)
   115 passed; ruff and md-lint clean; report-only S5/S6 changed no
   served/API/company_query surface.
+
+## 625. Quote-dated follow-up — cluster-robust NO-GO, Q3 deferred, deterministic manifest/maturity scaffold (Q4)
+
+**Date:** filed 2026-12-26, executed 2026-12-27 (deferred remainder Q3) ·
+**Area:** `helpers/research/quote_event_study.py`,
+`tests/test_quote_event_study.py`,
+`bench_data/alpha_research/quote_dated_followup_manifest.json`
+
+Proposal
+`doc/improvements/archive/data/quote_dated_followup_2026_12_26.md`
+(status deferred; preregistration
+`doc/local/evaluations/quote_dating_followup_prereg.md`, report
+`doc/local/evaluations/quote_dating_followup_report.md`):
+
+- **Q1 — deduplicated entity-clustered replication (executed):** 7,601
+  dated quote rows collapsed to 1,175 distinct `(entity, valid_from)`
+  clusters (6,426 duplicates; max 43/pair, mean 6.469). Dedup 13w
+  N=843, median abnormal +0.0066, entity-block bootstrap 90% CI
+  `[-0.0034, +0.0158]`, entity sign-flip p 0.1416 (full-row 13w N=5,148
+  median +0.0046, row CI `[+0.0002, +0.0083]`, but entity CI
+  `[-0.0075, +0.0185]`, p 0.5527). **FAIL** on the pre-registered
+  entity-clustered bar; 4w/26w dedup medians `-0.0005`/`-0.0013`.
+- **Q2 — falsification/coverage audit (executed):** both pre-event
+  placebos positive and entity-significant: `valid_from-4w` h4 N=924
+  median +0.0087, CI `[+0.0018, +0.0166]`, p 0.0086; `valid_from-13w`
+  h13 N=918 median +0.0154, CI `[+0.0026, +0.0250]`, p 0.0357. LOEO
+  passed (531 entities, range `[+0.0058, +0.0073]`, 0 flips; max
+  single-entity share 0.0071). Typed strata (`catch_all` 500 rows /
+  `Quotes` super_sector; 8 `sector_commentary` sector entities / 84 rows)
+  are category nodes with 0 ticker/CIN/identifiers/listings — structurally
+  unpriceable. **Q2 FAIL → NO-GO before Q3.**
+- **Q3 — frozen out-of-sample confirmation:** **deferred/not started**
+  per pre-registered stop rule; no out-of-sample look.
+- **Q4 — deterministic scaffold (executed):** new
+  `quote_event_study.py manifest|confirm`; write-once canonical
+  `bench_data/alpha_research/quote_dated_followup_manifest.json` cutoff
+  `2026-12-26T22:00:00+00:00`, baseline 9,319 quote rows / max id
+  104,202 / IDs-dates SHA256 `8444d000…ad180c0`, file SHA256
+  `c8d9d968…2744b6c4`; selection `id > 104202 AND valid_from >
+  2026-12-26` dedup entity/date; frozen strict-after-bar formula +
+  thresholds. `confirm --require-matured 30` verifies baseline hash
+  (OK), counts matured clusters from bar availability only (live cohort
+  rows 0 / clusters 0 / matured 0) and **exits 3**; no returns computed
+  or printed. Baseline tamper fails closed.
+- **Validation:** `tests/test_quote_event_study.py` 11 passed (dedup,
+  clustered bootstrap/permutation determinism, placebo guard,
+  LOEO/top-contributor, coverage audit, manifest determinism/hash,
+  maturity guard exit 3/0); ruff, md-lint, proposal lifecycle/frontmatter
+  clean; report-only, no served/API/company_query change.
