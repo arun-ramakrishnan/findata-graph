@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
 import re
 from pathlib import Path
 
@@ -32,6 +33,32 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 WRITE = re.compile(r"^\s*(INSERT|UPDATE|DELETE|MERGE|REPLACE)\b", re.I)
 EXEC = {"execute", "executemany"}
 ENGINE_GUARD = re.compile(r"\bis_duckdb_conn\b")
+
+PY_SCAN_RUST_VAR = "PY_SCAN_RUST"
+
+
+def _py_scan_lane() -> str:
+    """``"off"`` / ``"auto"`` / ``"force"`` for the Rust Python-source scanner."""
+    raw = os.environ.get(PY_SCAN_RUST_VAR, "").strip().lower()
+    if raw in ("0", "off", "false", "no", "python"):
+        return "off"
+    if raw in ("", "auto"):
+        return "auto"
+    return "force"
+
+
+def _py_scan_kernel():
+    """`py_scan` module when installed, else None (or loud in force mode)."""
+    mode = _py_scan_lane()
+    if mode == "off":
+        return None
+    try:
+        import py_scan
+    except ImportError:
+        if mode == "force":
+            raise RuntimeError(f"{PY_SCAN_RUST_VAR} is set but py_scan is not installed") from None
+        return None
+    return py_scan
 
 
 def sql_of(call: ast.Call) -> str | None:
@@ -55,17 +82,41 @@ def loop_nodes(tree: ast.AST):
             yield n
 
 
+_HIT_KEYS = ("file", "line", "loop_line", "kind", "call", "verb", "conn", "engine")
+
+
 def census() -> tuple[list[dict], list[dict]]:
     hits: list[dict] = []
-    for py in sorted(_REPO_ROOT.joinpath("helpers").rglob("*.py")):
-        try:
-            src = py.read_text(encoding="utf-8", errors="replace")
-            tree = ast.parse(src)
-        except OSError, SyntaxError:
-            continue
-        parents = _parent_map(tree)
-        for loop in loop_nodes(tree):
-            hits.extend(_loop_write_hits(py, loop, parents))
+    files = sorted(_REPO_ROOT.joinpath("helpers").rglob("*.py"))
+    kernel = _py_scan_kernel()
+    if kernel is not None and hasattr(kernel, "per_row_write_candidates"):
+        for row in kernel.per_row_write_candidates([str(p) for p in files], str(_REPO_ROOT)):
+            for hit in row:
+                hits.append(dict(zip(_HIT_KEYS, hit, strict=True)))
+    else:
+        for py in files:
+            try:
+                src = py.read_text(encoding="utf-8", errors="replace")
+                tree = ast.parse(src)
+            except OSError, SyntaxError:
+                continue
+            parents = _parent_map(tree)
+            for loop in loop_nodes(tree):
+                hits.extend(_loop_write_hits(py, loop, parents))
+    # One deterministic order for both lanes (the Python walk is BFS-ordered;
+    # the Rust walk is source-ordered): the text report re-sorts anyway.
+    hits.sort(
+        key=lambda h: (
+            h["file"],
+            h["line"],
+            h["loop_line"],
+            h["kind"],
+            h["call"],
+            h["verb"],
+            h["conn"],
+            h["engine"],
+        )
+    )
     per_row = [h for h in hits if h["call"] == "execute"]
     batched = [h for h in hits if h["call"] == "executemany"]
     return per_row, batched

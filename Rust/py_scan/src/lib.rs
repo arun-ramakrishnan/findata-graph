@@ -1564,6 +1564,262 @@ fn decode_fstring_middle(text: &str, prefix: &str) -> Option<String> {
     }
 }
 
+// ---- per-row write census (audit_per_row_writes.py port) ----
+
+type WriteHit = (String, usize, usize, String, String, String, String, String);
+
+#[derive(Clone, Copy, PartialEq)]
+enum EngineCtx {
+    Duck,
+    Sqlite,
+}
+
+fn sql_of_expr(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::StringLiteral(s) => Some(s.value.to_str().to_string()),
+        Expr::FString(f) => {
+            let mut out = String::new();
+            for part in f.value.iter() {
+                match part {
+                    ruff_python_ast::FStringPartRef::Literal(s) => {
+                        out.push_str(s.value.as_ref());
+                    }
+                    ruff_python_ast::FStringPartRef::FString(fs) => {
+                        for el in &fs.elements {
+                            match el {
+                                ruff_python_ast::InterpolatedStringElement::Literal(lit) => {
+                                    out.push_str(lit.value.as_ref());
+                                }
+                                _ => out.push_str("{}"),
+                            }
+                        }
+                    }
+                }
+            }
+            Some(out)
+        }
+        _ => None,
+    }
+}
+
+fn write_verb(sql: &str) -> Option<String> {
+    let t = sql.trim_start();
+    for verb in ["INSERT", "UPDATE", "DELETE", "MERGE", "REPLACE"] {
+        if t.len() >= verb.len() && t[..verb.len()].eq_ignore_ascii_case(verb) {
+            let next = t[verb.len()..].chars().next();
+            if next.is_none_or(|c| !c.is_alphanumeric() && c != '_') {
+                return Some(verb.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn dotted_name(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Name(n) => Some(n.id.to_string()),
+        Expr::Attribute(a) => {
+            dotted_name(a.value.as_ref()).map(|base| format!("{base}.{}", a.attr))
+        }
+        _ => None,
+    }
+}
+
+fn conn_text(expr: &Expr, src: &str) -> String {
+    let text = dotted_name(expr).unwrap_or_else(|| {
+        let range = expr.range();
+        src[range.start().to_usize()..range.end().to_usize()]
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    });
+    text.chars().take(30).collect()
+}
+
+fn mentions_engine_guard(expr: &Expr) -> bool {
+    struct GuardVisitor(bool);
+    impl<'a> Visitor<'a> for GuardVisitor {
+        fn visit_expr(&mut self, expr: &'a Expr) {
+            match expr {
+                Expr::Name(n) if n.id.as_str() == "is_duckdb_conn" => self.0 = true,
+                Expr::Attribute(a) if a.attr.as_str() == "is_duckdb_conn" => self.0 = true,
+                _ => {}
+            }
+            visitor::walk_expr(self, expr);
+        }
+    }
+    let mut v = GuardVisitor(false);
+    v.visit_expr(expr);
+    v.0
+}
+
+struct WriteCensus<'a> {
+    src: &'a str,
+    rel: &'a str,
+    loops: Vec<(usize, String)>,
+    engines: Vec<Option<EngineCtx>>,
+    out: Vec<WriteHit>,
+}
+
+impl WriteCensus<'_> {
+    fn engine(&self) -> Option<EngineCtx> {
+        self.engines.last().copied().flatten()
+    }
+    fn engine_str(&self) -> &'static str {
+        match self.engine() {
+            Some(EngineCtx::Duck) => "duckdb",
+            Some(EngineCtx::Sqlite) => "sqlite",
+            None => "",
+        }
+    }
+}
+
+impl<'a> Visitor<'a> for WriteCensus<'_> {
+    fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        match stmt {
+            Stmt::For(_) | Stmt::While(_) => {
+                let kind = match stmt {
+                    Stmt::For(f) if f.is_async => "AsyncFor",
+                    Stmt::For(_) => "For",
+                    _ => "While",
+                }
+                .to_string();
+                self.loops
+                    .push((line_of(self.src, stmt.range().start().to_usize()), kind));
+                visitor::walk_stmt(self, stmt);
+                self.loops.pop();
+            }
+            Stmt::If(s) => {
+                let guard = mentions_engine_guard(&s.test);
+                let outer = self.engine();
+                self.engines
+                    .push(if guard { Some(EngineCtx::Duck) } else { outer });
+                self.visit_expr(&s.test);
+                self.engines.pop();
+                self.engines
+                    .push(if guard { Some(EngineCtx::Duck) } else { outer });
+                for st in &s.body {
+                    self.visit_stmt(st);
+                }
+                self.engines.pop();
+                let mut else_engine = if guard {
+                    Some(EngineCtx::Sqlite)
+                } else {
+                    outer
+                };
+                for clause in &s.elif_else_clauses {
+                    let clause_guard = clause.test.as_ref().is_some_and(mentions_engine_guard);
+                    if let Some(test) = &clause.test {
+                        self.engines.push(if clause_guard {
+                            Some(EngineCtx::Duck)
+                        } else {
+                            else_engine
+                        });
+                        self.visit_expr(test);
+                        self.engines.pop();
+                    }
+                    self.engines.push(if clause_guard {
+                        Some(EngineCtx::Duck)
+                    } else {
+                        else_engine
+                    });
+                    for st in &clause.body {
+                        self.visit_stmt(st);
+                    }
+                    self.engines.pop();
+                    if clause_guard {
+                        else_engine = Some(EngineCtx::Sqlite);
+                    }
+                }
+            }
+            _ => visitor::walk_stmt(self, stmt),
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        if let Expr::Call(call) = expr {
+            if let Expr::Attribute(func) = call.func.as_ref() {
+                let name = func.attr.as_str();
+                if name == "execute" || name == "executemany" {
+                    if let Some((loop_line, kind)) = self.loops.last().cloned() {
+                        if let Some(first) = call.arguments.args.first() {
+                            if let Some(sql) = sql_of_expr(first) {
+                                if let Some(verb) = write_verb(&sql) {
+                                    let engine = self.engine_str().to_string();
+                                    if !(engine == "duckdb"
+                                        && sql.to_uppercase().contains("UNNEST"))
+                                    {
+                                        let line =
+                                            line_of(self.src, expr.range().start().to_usize());
+                                        let conn = conn_text(func.value.as_ref(), self.src);
+                                        self.out.push((
+                                            self.rel.to_string(),
+                                            line,
+                                            loop_line,
+                                            kind,
+                                            name.to_string(),
+                                            verb,
+                                            conn,
+                                            engine,
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        visitor::walk_expr(self, expr);
+    }
+}
+
+fn per_row_write_candidates_for_source(src: &str, rel: &str) -> Vec<WriteHit> {
+    let parsed = match ruff_python_parser::parse_module(src) {
+        Ok(p) => p,
+        Err(_) => return Vec::new(),
+    };
+    let mut walker = WriteCensus {
+        src,
+        rel,
+        loops: Vec::new(),
+        engines: vec![None],
+        out: Vec::new(),
+    };
+    for stmt in parsed.syntax().body.iter() {
+        walker.visit_stmt(stmt);
+    }
+    walker.out
+}
+
+/// `py_scan.per_row_write_candidates(paths, root) -> list[list[tuple]]`.
+///
+/// Port of `audit_per_row_writes.census`: one hit tuple per write
+/// `execute`/`executemany` inside a loop, attributed to the innermost
+/// enclosing loop (mirroring `_loop_write_hits` + `_inside_nested_loop`).
+#[pyfunction]
+fn per_row_write_candidates(
+    py: Python<'_>,
+    paths: Vec<String>,
+    root: String,
+) -> PyResult<Vec<Vec<WriteHit>>> {
+    let out = py.detach(|| {
+        paths
+            .par_iter()
+            .map(|path| {
+                let bytes = match std::fs::read(path) {
+                    Ok(b) => b,
+                    Err(_) => return Vec::new(),
+                };
+                let src = String::from_utf8_lossy(&bytes);
+                let rel = slash_path(path, &root);
+                per_row_write_candidates_for_source(&src, &rel)
+            })
+            .collect()
+    });
+    Ok(out)
+}
+
 /// `py_scan.residue_candidates(paths) -> list[bool]`.
 ///
 /// Port of `static_checks._raw_source_has_residue_candidate` (the token-level
@@ -1595,12 +1851,16 @@ fn py_scan(m: &Bound<'_, pyo3::types::PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sql_literal_noqa_findings, m)?)?;
     m.add_function(wrap_pyfunction!(sql_string_literals, m)?)?;
     m.add_function(wrap_pyfunction!(residue_candidates, m)?)?;
+    m.add_function(wrap_pyfunction!(per_row_write_candidates, m)?)?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{analyze_source, has_noqa_directive, has_residue_candidate};
+    use super::{
+        analyze_source, has_noqa_directive, has_residue_candidate,
+        per_row_write_candidates_for_source,
+    };
 
     #[test]
     fn docstring_defs_imports_smoke() {
@@ -1650,6 +1910,35 @@ mod tests {
             "SQL = 'SELECT * FROM t WHERE x IS NOT NULL'\n"
         ));
         assert!(!has_residue_candidate("x = 1\n"));
+    }
+
+    #[test]
+    fn per_row_writes_innermost_loop_and_engine_guard() {
+        let src = "def f(items, con):\n    for it in items:\n        con.execute('INSERT INTO t VALUES (?)')\n        for sub in it:\n            con.execute(f'DELETE FROM t WHERE id = {sub}')\n        if is_duckdb_conn(con):\n            con.execute('INSERT INTO t SELECT * FROM UNNEST(?)')\n            con.executemany('UPDATE t SET x = ?')\n        else:\n            con.execute('UPDATE t SET y = ?')\n        con.execute('SELECT 1')\n    con.execute('INSERT INTO t VALUES (?)')\n";
+        let hits = per_row_write_candidates_for_source(src, "helpers/x.py");
+        let got: Vec<(usize, usize, &str, &str, &str, &str)> = hits
+            .iter()
+            .map(|h| {
+                (
+                    h.1,
+                    h.2,
+                    h.3.as_str(),
+                    h.4.as_str(),
+                    h.5.as_str(),
+                    h.7.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (3, 2, "For", "execute", "INSERT", ""),
+                (5, 4, "For", "execute", "DELETE", ""),
+                (8, 2, "For", "executemany", "UPDATE", "duckdb"),
+                (10, 2, "For", "execute", "UPDATE", "sqlite"),
+            ]
+        );
+        assert!(hits.iter().all(|h| h.6 == "con"));
     }
 
     #[test]

@@ -74,6 +74,11 @@ version = "*"
 allow = ["AGPL-3.0-or-later"]
 name = "py_scan"
 version = "*"
+
+[[licenses.exceptions]]
+allow = ["AGPL-3.0-or-later"]
+name = "zstd_mt"
+version = "*"
 [sources]
 unknown-registry = "warn"
 unknown-git = "warn"

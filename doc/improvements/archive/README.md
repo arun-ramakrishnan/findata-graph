@@ -90,6 +90,19 @@ commit, referenced by nothing). Entry numbers point at
   messages, patch text 165.6 MB → 74.5 MB after noise-exclude — completed.md #407
 
 ## rust/ — Rust toolchain and kernel lanes
+- [`multithreaded_rust_zstd_backups_2026_12_28.md`](rust/multithreaded_rust_zstd_backups_2026_12_28.md) —
+  Rust abi3 `zstd_mt` multithreaded backup compression behind
+  `ZSTD_MT_RUST=auto|off` (`db_maint.py` auto mean 219.63 s vs off 245.28 s,
+  convo_search 15.09/19.34 → 10.01/9.12 s, bili index 31.52/29.48 →
+  13.82/15.54 s, round-trip sha256 parity), plus a measured NO-GO register
+  for Mojo/Python/gate-runner port candidates — completed.md #628
+- [`rust_unlocks_gates_and_batch_2026_12_27.md`](rust/rust_unlocks_gates_and_batch_2026_12_27.md) —
+  Rust unlocks: `py_scan.per_row_write_candidates` write-census port
+  (`--json` byte-identical vs Python oracle, 0.15 s vs 4.3 s solo);
+  S0 quiet-box measurements (db_maint 267.22 s backup-I/O-bound,
+  unserved 10/10 maint 384.79 s, clean perf 38/38); S2 secondary batch
+  ports and S3 gate/perf runner port both ruled NO-GO by measurement —
+  completed.md #627
 - [`python_rust_duckdb_expansion_2026_12_27.md`](rust/python_rust_duckdb_expansion_2026_12_27.md) —
   Python→Rust expansion S1–S5: Rust core-periphery MLE (346 s → 7.38 s
   fit), incidence-form stationary pi (37.82 s → 1.895 s), s-walk

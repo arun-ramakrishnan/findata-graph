@@ -42,6 +42,19 @@ entry number and stale DONE pointers):
 
 ## Archived proposals
 
+- *(archived 2026-12-28)* — `multithreaded_rust_zstd_backups_2026_12_28`
+  (rust/, filed + executed 2026-12-28, completed.md #628 — Rust abi3
+  `zstd_mt` multithreaded backup compression behind `ZSTD_MT_RUST=auto|off`,
+  plus a measured NO-GO register for Mojo/Python/gate-runner ports)
+- *(archived 2026-12-28)* — `rust_unlocks_gates_and_batch_2026_12_27`
+  (rust/, filed 2026-12-27, executed 2026-12-28, completed.md #627 —
+  S0 quiet-box measurements (db_maint 267.22 s backup-I/O-bound,
+  unserved 10/10 maint 384.79 s, clean perf 38/38 221.56 s); S1
+  `py_scan.per_row_write_candidates` write-census port, `--json`
+  byte-identical vs Python oracle, 0.15 s vs 4.3 s solo; S2 secondary
+  batch ports NO-GO by measurement; S3 gate/perf runner Rust port
+  pre-registered NO-GO)
+
 - *(archived 2026-12-27)* — `python_rust_duckdb_expansion_2026_12_27`
   (rust/, filed + executed 2026-12-27, completed.md #626 — S1–S5: Rust
   `core_periphery_mle` 346 → 7.38 s fit, incidence-form `stationary_pi`

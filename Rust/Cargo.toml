@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["embed_cache", "cosine_knn", "graph_kernels", "py_scan"]
+members = ["embed_cache", "cosine_knn", "graph_kernels", "py_scan", "zstd_mt"]
 
 # Release tuning lives in .cargo/config.toml build.rustflags (target-cpu =
 # native) — [profile.release] has no target-cpu key; a stray one here is an

@@ -65,15 +65,16 @@ include = [
   [overrides.rules]
   import-not-found = "warn"
 
-# py_scan: locally-built Rust pyo3 abi3 module (make rust-install) — .so in
-# site-packages with no stubs, same class as graph_kernels. Imported by the
-# script-search AST extractor (and later the static-check scanner) with the
-# Python implementation kept as the fallback oracle.
+# py_scan / zstd_mt: locally-built Rust pyo3 abi3 modules (make rust-install)
+# — .so in site-packages with no stubs, same class as graph_kernels. Imported
+# with the stdlib/Python implementation kept as the fallback oracle.
 [[overrides]]
 include = [
   "helpers/maintenance/rebuild_script_search.py",
   "helpers/validators/static_checks.py",
   "helpers/validators/data_format_checks.py",
+  "helpers/maintenance/audit_per_row_writes.py",
+  "helpers/core/zstd_io.py",
 ]
 
   [overrides.rules]

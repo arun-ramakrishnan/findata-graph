@@ -18388,3 +18388,81 @@ cosine_knn wall after S1–S5). Python oracles stay as `=off` fallbacks via
 `make search-fresh` FRESH (rc=0). Pre-existing operator-local coverage
 ledger / route skeleton gaps for `/api/graph/hyper/trail/<path:name>`
 unchanged.
+
+## 627. Rust unlocks — py_scan write-census port, measurement-gated batch NO-GOs, gate/perf runner port NO-GO
+
+**Date:** filed 2026-12-27, executed 2026-12-28 ·
+**Area:** `Rust/py_scan`, `helpers/maintenance/audit_per_row_writes.py`,
+`tests/run_gate_report.py`, `tests/run_perf_benchmarks.py`, `ty.toml`
+
+Proposal
+`doc/improvements/archive/rust/rust_unlocks_gates_and_batch_2026_12_27.md`
+(follows #626 S6's unexecuted secondary-candidate gate).
+
+- **S0 — quiet-box measurement gate:** `db_maint.py` real run **267.22 s**
+  (primary `research.duckdb` 0.55 s, 14-store sidecar estate 1.12 s; wall
+  is the backup set's I/O, not CHECKPOINT/VACUUM compute); unserved 10/10
+  `make maint` **384.79 s** (`db_maint` 285.03 s, `stamp-centrality`
+  23.75 s); clean `make perf` **221.56 s, 38/38 passed, 0 CONTENDED** —
+  perf contention traced to the resident `llama-server` embedding
+  daemons, not self-xdist (perf has none).
+- **S1 — `py_scan.per_row_write_candidates`:** ruff-AST port of the
+  `audit_per_row_writes.py` census (innermost-loop attribution,
+  `is_duckdb_conn` engine-guard override, duckdb-UNNEST skip) wired
+  behind `PY_SCAN_RUST=auto` with the Python census kept as the `=off`
+  oracle; `--json` **byte-identical** auto vs off on the live tree
+  (200 per-row sites / 57 files), wall **0.15 s vs 4.3 s** (~29x solo,
+  best-of-3) — advisory `write-census` leg target met.
+- **S2 — secondary batch ports: NO-GO by measurement.** No >5 s
+  candidate with a Python-interpreter-bound inner loop survived S0
+  (`harvest_conversations --check` 18.36 s is zstd/orjson-backed and
+  algorithmic-tail-read shaped; `derive_insights` 4.6-5.6 s,
+  `hyper_communities`, `hyper_spectral_cluster` scipy/LAPACK-bound).
+- **S3 — gate/perf runner Rust port: pre-registered NO-GO.**
+  `run_gate_report.py` own CPU <2 s of a 494.9 s qa wall (90% pytest
+  children); `run_perf_benchmarks.py` is 38 serial subprocesses whose
+  CONTENDED verdicts diagnose external embed-daemon saturation
+  (load1 4.11-4.43 on 4 cores), not runner overhead.
+
+**Validation:** `cargo test -p py_scan` 6 passed (incl.
+`per_row_writes_innermost_loop_and_engine_guard`), `cargo clippy -p
+py_scan -- -D warnings` clean, `cargo fmt --check` clean, `make
+rust-deny` ok, `make types` rc=0, `tests/test_rebuild_script_search.py
+-k py_scan` 4 passed, `static_checks.py` rc=0, md-lint clean,
+`make search-fresh` FRESH (rc=0).
+
+## 628. Multithreaded Rust zstd backups — zstd_mt abi3 port + measured NO-GO register
+
+**Date:** filed + executed 2026-12-28 ·
+**Proposal:** `doc/improvements/archive/rust/multithreaded_rust_zstd_backups_2026_12_28.md`
+
+- **S0 — follow-on survey and NO-GO register:** operator asked for any
+  remaining Mojo/Python→Rust moves. One wall survived: `db_maint.py`
+  quiet-box 267.22 s is ~266 s backup-set I/O, dominated by single-threaded
+  `compression.zstd` level 3 in `helpers/core/zstd_io.py::compress_file`.
+  Recorded a measured NO-GO register so future sessions do not re-audit:
+  Mojo `integrity_check.mojo` parity mirror (Python original 5.36 s),
+  Mojo bench/GPU probes + `mojo doc` cache, gate/perf runner orchestrators,
+  `harvest_conversations.py`, `derive_insights.py`, `hyper_communities.py`,
+  `hyper_spectral_cluster.py` (LAPACK), incremental convo rebuild,
+  `stamp-centrality` SQL, primary/sidecar SQL maintenance.
+- **S1 — `Rust/zstd_mt`:** PyO3 abi3 crate (`zstd 0.13.6` + `zstdmt`)
+  exposing `compress_file(src, dst, workers=0)` and `decompress_file` with
+  `zstd::stream::Encoder::multithread(workers)` at level 3 (house #174
+  policy: no user-facing level switch); wired behind
+  `ZSTD_MT_RUST=auto|off` in `helpers/core/zstd_io.py` with stdlib fallback,
+  added to `Makefile` `rust-install`, `Rust/deny.toml`, `ty.toml`.
+- **S2 — parity + wall validation:** round-trip sha256 identical in both
+  lanes on `convo_search_backup.duckdb.zst` and `convo_corpus_backup.tar`;
+  `zstd -dc` recovered Rust MT frames; `db_maint.py` `auto` mean 219.63 s
+  vs `off` control 245.28 s and #627 S0 baseline 267.22 s; paired A/B/B/A
+  on `convo_search.duckdb` 15.09/19.34 → 10.01/9.12 s and `bili index.db`
+  31.52/29.48 → 13.82/15.54 s. `make search-fresh` APPLY parked by
+  operator directive (2026-12-28).
+
+**Validation:** `cargo test -p zstd_mt` 2 passed, `cargo test --workspace`
+green, `cargo clippy -p zstd_mt -- -D warnings` clean, `cargo fmt --check`
+clean, `make rust-install` installed `zstd_mt.abi3.so`, `make rust-deny` ok,
+`make types` rc=0, ruff format/check clean, `pytest -q` 5 targeted test
+modules: 100 passed, 1 skipped (quack-served by design), `static_checks` and
+`make md-lint` clean.
