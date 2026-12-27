@@ -22,7 +22,7 @@ import json
 import math
 import sys
 from collections import defaultdict
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from itertools import combinations
 from pathlib import Path
 from typing import Any
@@ -66,15 +66,21 @@ def _as_datetime(value: Any) -> datetime | None:
             except ValueError:
                 return None
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     return dt
+
+
+def _stamp_key(value: Any) -> datetime:
+    """Orderable key for a snapshot ``computed_at``; unparseable stamps
+    sort before every real date instead of raising on None comparison."""
+    return _as_datetime(value) or datetime.min.replace(tzinfo=UTC)
 
 
 def load_incidence(con) -> dict[int, set[str]]:
     """Prediction-grade hyperedges -> set of member entity names."""
     placeholders = ",".join("?" for _ in PREDICTION_FAMILIES)
     rows = con.execute(
-        "SELECT he.id, hi.entity_name FROM hyper_edges he "
+        "SELECT he.id, hi.entity_name FROM hyper_edges he "  # noqa: S608  # ?-bound IN builder
         "JOIN hyper_incidences hi ON hi.edge_id = he.id "
         f"WHERE he.edge_type IN ({placeholders})",
         list(PREDICTION_FAMILIES),
@@ -191,7 +197,7 @@ def write_probe_snapshot(
             ]
         ),
     )
-    pq.write_table(table, path)
+    pq.write_table(table, path, compression="zstd")
 
 
 def read_probe_snapshot(
@@ -214,7 +220,7 @@ def read_probe_snapshot(
         node = row["entity_name"]
         stamp = str(row.get("computed_at") or "")
         prev = out[method].get(node)
-        if prev is None or _as_datetime(stamp) >= _as_datetime(prev[0]):
+        if prev is None or _stamp_key(stamp) >= _stamp_key(prev[0]):
             out[method][node] = (stamp, candidates)
     return out
 
@@ -238,7 +244,7 @@ def read_baseline_snapshot(
         node = row["entity_name"]
         stamp = str(row.get("computed_at") or "")
         prev = out.get(node)
-        if prev is None or _as_datetime(stamp) >= _as_datetime(prev[0]):
+        if prev is None or _stamp_key(stamp) >= _stamp_key(prev[0]):
             out[node] = (stamp, candidates)
     return out
 
@@ -352,7 +358,7 @@ def run_score(
     for method in METHODS:
         for stamp, _entries in probe.get(method, {}).values():
             all_stamps.append(stamp)
-    parsed = [_as_datetime(s) for s in all_stamps if _as_datetime(s) is not None]
+    parsed = [dt for s in all_stamps if (dt := _as_datetime(s)) is not None]
     if not parsed:
         raise ValueError("no computed_at timestamps in snapshots")
     cutoff_dt = max(parsed)
@@ -415,7 +421,7 @@ def _cli(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "build":
-        computed_at = args.as_of or datetime.now(timezone.utc).isoformat(timespec="seconds")
+        computed_at = args.as_of or datetime.now(UTC).isoformat(timespec="seconds")
         con = connect(read_only=True)
         try:
             edges = load_incidence(con)

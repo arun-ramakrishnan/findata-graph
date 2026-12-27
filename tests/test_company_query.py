@@ -947,7 +947,7 @@ class TestSnapshot:
         p_hold = snap_root / "snapshots" / "parquet" / "sources" / "shp_holders.parquet"
         con = duckdb.connect()
         try:
-            con.execute(f"CREATE TABLE f AS SELECT * FROM read_parquet('{p_files}')")
+            con.execute(f"CREATE TABLE f AS SELECT * FROM read_parquet('{p_files}')")  # noqa: S608  # tmp_path fixture
             con.executemany(
                 "INSERT INTO f VALUES (?,?,?,?,?,?)",
                 [
@@ -955,8 +955,8 @@ class TestSnapshot:
                     ("D2", "DRIFT", "2026-09-30", "2026-10-01", 52.5, 38.5),
                 ],
             )
-            con.execute(f"COPY f TO '{p_files}' (FORMAT PARQUET)")
-            con.execute(f"CREATE TABLE h AS SELECT * FROM read_parquet('{p_hold}')")
+            con.execute(f"COPY f TO '{p_files}' (FORMAT PARQUET)")  # noqa: S608  # tmp_path fixture
+            con.execute(f"CREATE TABLE h AS SELECT * FROM read_parquet('{p_hold}')")  # noqa: S608  # tmp_path fixture
             con.executemany(
                 "INSERT INTO h VALUES (?,?,?,?)",
                 [
@@ -992,7 +992,7 @@ class TestSnapshot:
         p_files = snap_root / "snapshots" / "parquet" / "sources" / "shp_filings.parquet"
         con = duckdb.connect()
         try:
-            con.execute(f"CREATE TABLE f AS SELECT * FROM read_parquet('{p_files}')")
+            con.execute(f"CREATE TABLE f AS SELECT * FROM read_parquet('{p_files}')")  # noqa: S608  # tmp_path fixture
             con.executemany(
                 "INSERT INTO f VALUES (?,?,?,?,?,?)",
                 [
@@ -1001,7 +1001,7 @@ class TestSnapshot:
                     ("U3", "DUPSYM", "2026-09-30", "2026-10-02", 50.0, 94.0),
                 ],
             )
-            con.execute(f"COPY f TO '{p_files}' (FORMAT PARQUET)")
+            con.execute(f"COPY f TO '{p_files}' (FORMAT PARQUET)")  # noqa: S608  # tmp_path fixture
         finally:
             con.close()
         s = cq.Sources(snap_root)
@@ -1020,12 +1020,12 @@ class TestSnapshot:
         p_files = snap_root / "snapshots" / "parquet" / "sources" / "shp_filings.parquet"
         con = duckdb.connect()
         try:
-            con.execute(f"CREATE TABLE f AS SELECT * FROM read_parquet('{p_files}')")
+            con.execute(f"CREATE TABLE f AS SELECT * FROM read_parquet('{p_files}')")  # noqa: S608  # tmp_path fixture
             con.execute(
                 "INSERT INTO f VALUES (?,?,?,?,?,?)",
                 ["A1", "500001", "2026-06-30", "2026-07-01", 55.0, 45.0],
             )
-            con.execute(f"COPY f TO '{p_files}' (FORMAT PARQUET)")
+            con.execute(f"COPY f TO '{p_files}' (FORMAT PARQUET)")  # noqa: S608  # tmp_path fixture
         finally:
             con.close()
         s = cq.Sources(snap_root)

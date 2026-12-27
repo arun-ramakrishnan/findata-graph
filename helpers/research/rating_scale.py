@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Canonical credit-rating scale parser (S3).
 
 Pure functions, no I/O. Maps stored agency rating strings to two ordinal
@@ -147,7 +148,7 @@ def _unparsed(raw: str | None, reason: str) -> dict:
     }
 
 
-def parse_rating(raw: str | None) -> dict:
+def parse_rating(raw: str | None) -> dict:  # noqa: C901  # ordinal scale parser over 22-notch + 9-notch grammars
     """Parse one stored rating string.
 
     Returns ``{"raw", "scale", "rating", "notch", "reason"}``. ``scale`` is

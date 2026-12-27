@@ -1817,6 +1817,690 @@ fn fa2_rows_scalar(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Hypergraph core-periphery MLE (proposal python_rust_duckdb_expansion S1)
+// ---------------------------------------------------------------------------
+
+/// CPython-compatible MT19937 random source for the core-periphery sweep.
+///
+/// Reproduces `random.Random(seed)` in CPython: `init_by_array` seeding from
+/// little-endian 32-bit words, `getrandbits`, `_randbelow_with_getrandbits`,
+/// `shuffle`, and `sample(range(n), 2)` (pool branch for `n <= 21`, set
+/// branch above). Exact stream parity keeps the kernel bit-equal to the
+/// Python oracle for a fixed seed, so warm maintenance values stay stable.
+struct Mt19937 {
+    state: [u32; 624],
+    index: usize,
+}
+
+impl Mt19937 {
+    fn new(seed: u64) -> Self {
+        let mut rng = Self {
+            state: [0u32; 624],
+            index: 0,
+        };
+        let mut key: Vec<u32> = Vec::new();
+        let mut v = seed;
+        if v == 0 {
+            key.push(0);
+        } else {
+            while v > 0 {
+                key.push((v & 0xffff_ffff) as u32);
+                v >>= 32;
+            }
+        }
+        rng.init_by_array(&key);
+        rng
+    }
+
+    fn init_genrand(&mut self, s: u32) {
+        self.state[0] = s;
+        for i in 1..624 {
+            self.state[i] = 1_812_433_253u32
+                .wrapping_mul(self.state[i - 1] ^ (self.state[i - 1] >> 30))
+                .wrapping_add(i as u32);
+        }
+        self.index = 624;
+    }
+
+    fn init_by_array(&mut self, key: &[u32]) {
+        self.init_genrand(19_650_218);
+        let key_len = key.len().max(1);
+        let n = 624usize;
+        let mut i = 1usize;
+        let mut j = 0usize;
+        let mut k = n.max(key_len);
+        while k > 0 {
+            self.state[i] = (self.state[i]
+                ^ ((self.state[i - 1] ^ (self.state[i - 1] >> 30)).wrapping_mul(1_664_525)))
+            .wrapping_add(key[j])
+            .wrapping_add(j as u32);
+            i += 1;
+            j += 1;
+            if i >= n {
+                self.state[0] = self.state[n - 1];
+                i = 1;
+            }
+            if j >= key_len {
+                j = 0;
+            }
+            k -= 1;
+        }
+        k = n - 1;
+        while k > 0 {
+            self.state[i] = (self.state[i]
+                ^ ((self.state[i - 1] ^ (self.state[i - 1] >> 30)).wrapping_mul(1_566_083_941)))
+            .wrapping_sub(i as u32);
+            i += 1;
+            if i >= n {
+                self.state[0] = self.state[n - 1];
+                i = 1;
+            }
+            k -= 1;
+        }
+        self.state[0] = 0x8000_0000;
+    }
+
+    fn next_u32(&mut self) -> u32 {
+        if self.index >= 624 {
+            for kk in 0..624 {
+                let y = (self.state[kk] & 0x8000_0000) | (self.state[(kk + 1) % 624] & 0x7fff_ffff);
+                let mut next = self.state[(kk + 397) % 624] ^ (y >> 1);
+                if y & 1 != 0 {
+                    next ^= 0x9908_b0df;
+                }
+                self.state[kk] = next;
+            }
+            self.index = 0;
+        }
+        let mut y = self.state[self.index];
+        self.index += 1;
+        y ^= y >> 11;
+        y ^= (y << 7) & 0x9d2c_5680;
+        y ^= (y << 15) & 0xefc6_0000;
+        y ^= y >> 18;
+        y
+    }
+
+    fn getrandbits(&mut self, k: u32) -> u32 {
+        if k == 0 {
+            return 0;
+        }
+        self.next_u32() >> (32 - k)
+    }
+
+    fn randbelow(&mut self, n: u32) -> u32 {
+        let k = 32 - n.leading_zeros();
+        let mut r = self.getrandbits(k);
+        while r >= n {
+            r = self.getrandbits(k);
+        }
+        r
+    }
+
+    fn shuffle(&mut self, x: &mut [usize]) {
+        for i in (1..x.len()).rev() {
+            let j = self.randbelow((i + 1) as u32) as usize;
+            x.swap(i, j);
+        }
+    }
+
+    /// `random.Random.sample(range(n), 2)`: CPython's `sample` uses a
+    /// 21-slot pool for small populations and a rejection set above that.
+    fn sample_two(&mut self, n: usize) -> (usize, usize) {
+        const SETSIZE: usize = 21;
+        if n <= SETSIZE {
+            let mut pool: Vec<usize> = (0..n).collect();
+            let j0 = self.randbelow(n as u32) as usize;
+            let first = pool[j0];
+            pool[j0] = pool[n - 1];
+            let j1 = self.randbelow((n - 1) as u32) as usize;
+            (first, pool[j1])
+        } else {
+            let first = self.randbelow(n as u32);
+            let mut second = self.randbelow(n as u32);
+            while second == first {
+                second = self.randbelow(n as u32);
+            }
+            (first as usize, second as usize)
+        }
+    }
+}
+
+/// `transition_values` from `helpers/graph/core_periphery_mle.py`: piecewise
+/// linear coreness profile over ranks 1..=n_nodes.
+fn core_periphery_transition(n_nodes: usize, a: f64, b: f64) -> Vec<f64> {
+    let n = n_nodes as f64;
+    let breakpoint = (b * n).floor();
+    let one_minus_a = 1.0 - a;
+    let mut local = vec![0.0f64; n_nodes];
+    for (i, slot) in local.iter_mut().enumerate() {
+        let rank = (i + 1) as f64;
+        let second =
+            ((rank - breakpoint) * one_minus_a) / (2.0 * (n - breakpoint)) + (1.0 + a) / 2.0;
+        *slot = if breakpoint > 0.0 && rank <= breakpoint {
+            (rank * one_minus_a) / (2.0 * breakpoint)
+        } else {
+            second
+        };
+    }
+    local
+}
+
+/// Pure-Rust core-periphery MLE sweep.
+///
+/// `indptr`/`members` are the hyperedge CSR over node ids `0..n_nodes`,
+/// `ab` holds `n_iter` pairs of `(a, b)` uniforms drawn in Python by the
+/// caller's `np.random.default_rng(seed)` (preserving the numpy PCG64
+/// stream), and `seed` seeds the CPython-compatible MT19937 stream used by
+/// `shuffle` and `sample`. Returns per-node coreness normalised by the
+/// maximum. Mirrors `helpers/graph/core_periphery_mle.py::core_periphery_mle`.
+#[allow(clippy::too_many_arguments)]
+pub fn core_periphery_sweep(
+    indptr: &[i32],
+    members: &[i32],
+    n_nodes: usize,
+    n_iter: usize,
+    seed: u64,
+    ab: &[f64],
+    greedy_start: bool,
+) -> Vec<f64> {
+    let n_edges = indptr.len().saturating_sub(1);
+    let mut degree = vec![0usize; n_nodes];
+    let mut switch_mass = vec![0.0f64; n_nodes];
+    for e in 0..n_edges {
+        let lo = indptr[e] as usize;
+        let hi = indptr[e + 1] as usize;
+        let len = hi - lo;
+        if len == 0 {
+            continue;
+        }
+        let share = 1.0 / len as f64;
+        for &m in &members[lo..hi] {
+            let node = m as usize;
+            degree[node] += 1;
+            switch_mass[node] += share;
+        }
+    }
+    let deg_arr: Vec<f64> = degree.iter().map(|&d| d as f64).collect();
+    let greedy_order = if greedy_start {
+        let mut pairs: Vec<(usize, usize)> = (0..n_nodes).map(|n| (degree[n], n)).collect();
+        pairs.sort_unstable();
+        let mut order = vec![0usize; n_nodes];
+        for (rank, (_, node)) in pairs.into_iter().enumerate() {
+            order[node] = rank;
+        }
+        Some(order)
+    } else {
+        None
+    };
+
+    let mut rng = Mt19937::new(seed);
+    let mut cs = vec![0.0f64; n_nodes];
+    let num_switch = n_nodes * 10;
+    for it in 0..n_iter {
+        let a = ab[2 * it];
+        let b = ab[2 * it + 1];
+        let local = core_periphery_transition(n_nodes, a, b);
+        let mut order = match &greedy_order {
+            Some(o) => o.clone(),
+            None => {
+                let mut o: Vec<usize> = (0..n_nodes).collect();
+                rng.shuffle(&mut o);
+                o
+            }
+        };
+        let mut quality = 0.0f64;
+        for i in 0..n_nodes {
+            quality += deg_arr[i] * local[order[i]];
+        }
+        for _ in 0..num_switch {
+            let (i, j) = rng.sample_two(n_nodes);
+            let rank_i = order[i];
+            let rank_j = order[j];
+            let delta = (local[rank_j] - local[rank_i]) * (switch_mass[i] - switch_mass[j]);
+            if delta >= 0.0 {
+                order[i] = rank_j;
+                order[j] = rank_i;
+                quality += delta;
+            }
+        }
+        for i in 0..n_nodes {
+            cs[i] += local[order[i]] * quality;
+        }
+    }
+    let max = cs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let scale = 1.0 / max;
+    for v in &mut cs {
+        *v *= scale;
+    }
+    cs
+}
+
+/// `graph_kernels.core_periphery_mle(indptr, members, ab, n_nodes, seed, greedy_start=False)`
+/// -> `np.float64[n_nodes]`. `ab` is `float64[n_iter, 2]` generated by the
+/// caller from `np.random.default_rng(seed)` so the numpy PCG64 stream is
+/// unchanged; the MT19937 stream for shuffle/sample is reproduced in-crate.
+#[pyfunction]
+#[pyo3(signature = (indptr, members, ab, n_nodes, seed, greedy_start=false))]
+fn core_periphery_mle<'py>(
+    py: Python<'py>,
+    indptr: PyReadonlyArray1<'py, i32>,
+    members: PyReadonlyArray1<'py, i32>,
+    ab: PyReadonlyArray2<'py, f64>,
+    n_nodes: usize,
+    seed: u64,
+    greedy_start: bool,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    let ip: &[i32] = indptr.as_slice()?;
+    let mem: &[i32] = members.as_slice()?;
+    if n_nodes < 2 {
+        return Err(PyValueError::new_err(
+            "core_periphery_mle needs at least two nodes",
+        ));
+    }
+    if ip.len() < 2 {
+        return Err(PyValueError::new_err(
+            "core_periphery_mle needs at least one hyperedge",
+        ));
+    }
+    if ip[0] != 0 {
+        return Err(PyValueError::new_err("indptr[0] must be 0"));
+    }
+    if ip.windows(2).any(|w| w[0] > w[1]) {
+        return Err(PyValueError::new_err("indptr must be non-decreasing"));
+    }
+    if *ip.last().unwrap() as usize != mem.len() {
+        return Err(PyValueError::new_err("indptr[-1] must equal len(members)"));
+    }
+    if mem.iter().any(|&v| v < 0 || v as usize >= n_nodes) {
+        return Err(PyValueError::new_err("members out of range"));
+    }
+    let ab_shape = ab.as_array();
+    if ab_shape.ncols() != 2 {
+        return Err(PyValueError::new_err("ab must have shape (n_iter, 2)"));
+    }
+    let n_iter = ab_shape.nrows();
+    if n_iter < 1 {
+        return Err(PyValueError::new_err("n_iter must be >= 1"));
+    }
+    let ab_slice: &[f64] = ab.as_slice()?;
+    let out =
+        py.detach(|| core_periphery_sweep(ip, mem, n_nodes, n_iter, seed, ab_slice, greedy_start));
+    Ok(ndarray::Array1::from(out).into_pyarray(py))
+}
+
+/// Pure-Rust incidence-form power iteration for the weighted higher-order
+/// walk in `helpers/graph/hyper_centralities.py::stationary_pi`.
+///
+/// `indptr`/`members`/`weights` are the hyperedge incidence CSR over nodes
+/// `0..n_nodes`. For each hyperedge `e`, `s_e − 1 = (indptr[e+1] −
+/// indptr[e]) − 1`. The row-normalised transition matrix is
+/// `T = diag(1/row_sums) · M` with `M = W diag(s_e − 1) Wᵀ` and its
+/// diagonal zeroed, and the iteration is `pi <- Tᵀ pi = M diag(1/row_sums)
+/// pi`. The `M` product is evaluated in O(incidences) as:
+///   `y = pi / row_sums`
+///   `t_e = Σ_{i ∈ e} w[e,i] y_i`
+///   `(M y)_i = Σ_{e ∋ i} (s_e − 1) w[e,i] t_e − diag_i y_i`
+/// with `diag_i = Σ_{e ∋ i} (s_e − 1) w[e,i]²`.
+///
+/// Returns the L1 error message when a node has no outgoing mass.
+pub fn stationary_pi_incidence(
+    indptr: &[i32],
+    members: &[i32],
+    weights: &[f64],
+    n_nodes: usize,
+    max_iter: usize,
+    tol: f64,
+) -> Result<Vec<f64>, String> {
+    if n_nodes == 0 {
+        return Ok(Vec::new());
+    }
+    let n_edges = indptr.len().saturating_sub(1);
+    let mut row_sums = vec![0.0f64; n_nodes];
+    let mut diag = vec![0.0f64; n_nodes];
+    for e in 0..n_edges {
+        let lo = indptr[e] as usize;
+        let hi = indptr[e + 1] as usize;
+        let mut total = 0.0f64;
+        for &w in &weights[lo..hi] {
+            total += w;
+        }
+        let factor = (hi - lo).saturating_sub(1) as f64;
+        for k in lo..hi {
+            let node = members[k] as usize;
+            let w = weights[k];
+            row_sums[node] += factor * w * total;
+            diag[node] += factor * w * w;
+        }
+    }
+    for i in 0..n_nodes {
+        row_sums[i] -= diag[i];
+        if row_sums[i] == 0.0 {
+            return Err("walk undefined: a node has no outgoing mass".to_string());
+        }
+    }
+
+    let mut pi = vec![1.0 / n_nodes as f64; n_nodes];
+    let mut y = vec![0.0f64; n_nodes];
+    let mut t = vec![0.0f64; n_edges];
+    let mut z = vec![0.0f64; n_nodes];
+    for _ in 0..max_iter {
+        for i in 0..n_nodes {
+            y[i] = pi[i] / row_sums[i];
+        }
+        for e in 0..n_edges {
+            let lo = indptr[e] as usize;
+            let hi = indptr[e + 1] as usize;
+            let mut acc = 0.0f64;
+            for k in lo..hi {
+                acc += weights[k] * y[members[k] as usize];
+            }
+            t[e] = acc;
+        }
+        z.fill(0.0);
+        for e in 0..n_edges {
+            let lo = indptr[e] as usize;
+            let hi = indptr[e + 1] as usize;
+            let factor = (hi - lo).saturating_sub(1) as f64 * t[e];
+            for k in lo..hi {
+                z[members[k] as usize] += weights[k] * factor;
+            }
+        }
+        let mut diff = 0.0f64;
+        for i in 0..n_nodes {
+            let nxt = z[i] - diag[i] * y[i];
+            diff += (nxt - pi[i]).abs();
+            pi[i] = nxt;
+        }
+        if diff < tol {
+            break;
+        }
+    }
+    Ok(pi)
+}
+
+/// `graph_kernels.hyper_stationary_pi(edge_indptr, edge_members, edge_weights,
+/// n_nodes, max_iter=10_000, tol=1e-12)` -> `np.float64[n_nodes]`.
+#[pyfunction]
+#[pyo3(signature = (edge_indptr, edge_members, edge_weights, n_nodes, max_iter=10_000, tol=1e-12))]
+fn hyper_stationary_pi<'py>(
+    py: Python<'py>,
+    edge_indptr: PyReadonlyArray1<'py, i32>,
+    edge_members: PyReadonlyArray1<'py, i32>,
+    edge_weights: PyReadonlyArray1<'py, f64>,
+    n_nodes: usize,
+    max_iter: usize,
+    tol: f64,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    let ip: &[i32] = edge_indptr.as_slice()?;
+    let mem: &[i32] = edge_members.as_slice()?;
+    let wt: &[f64] = edge_weights.as_slice()?;
+    if ip.is_empty() {
+        return Err(PyValueError::new_err(
+            "edge_indptr must carry at least the [0] terminator",
+        ));
+    }
+    if ip[0] != 0 {
+        return Err(PyValueError::new_err("edge_indptr[0] must be 0"));
+    }
+    if ip.windows(2).any(|w| w[0] > w[1]) {
+        return Err(PyValueError::new_err("edge_indptr must be non-decreasing"));
+    }
+    if *ip.last().unwrap() as usize != mem.len() {
+        return Err(PyValueError::new_err(
+            "edge_indptr[-1] must equal len(edge_members)",
+        ));
+    }
+    if mem.len() != wt.len() {
+        return Err(PyValueError::new_err(
+            "edge_weights must have one entry per edge member",
+        ));
+    }
+    if mem.iter().any(|&v| v < 0 || v as usize >= n_nodes) {
+        return Err(PyValueError::new_err("edge members out of range"));
+    }
+    let out = py
+        .detach(|| stationary_pi_incidence(ip, mem, wt, n_nodes, max_iter, tol))
+        .map_err(PyValueError::new_err)?;
+    Ok(ndarray::Array1::from(out).into_pyarray(py))
+}
+
+/// Build the s-line graph CSR over hyperedges (line-graph node = hyperedge
+/// id): pair `(i, j)` is an edge iff `i` and `j` share at least `min_shared`
+/// members. Matches `hypergraphx.representations.projections.line_graph`
+/// (which only considers pairs incident to a shared node, hence the
+/// effective threshold is `max(s, 1)`).
+fn build_s_line_graph(
+    indptr: &[i32],
+    members: &[i32],
+    n_nodes: usize,
+    s: usize,
+) -> (Vec<i32>, Vec<i32>) {
+    let n_edges = indptr.len().saturating_sub(1);
+    if n_edges == 0 {
+        return (vec![0], Vec::new());
+    }
+    let min_shared = s.max(1);
+    // node -> incident hyperedge ids (CSR)
+    let mut node_deg = vec![0usize; n_nodes];
+    for &m in members {
+        node_deg[m as usize] += 1;
+    }
+    let mut node_indptr = vec![0usize; n_nodes + 1];
+    for i in 0..n_nodes {
+        node_indptr[i + 1] = node_indptr[i] + node_deg[i];
+    }
+    let mut node_edges = vec![0i32; members.len()];
+    let mut fill = node_indptr.clone();
+    for e in 0..n_edges {
+        for &m in &members[indptr[e] as usize..indptr[e + 1] as usize] {
+            let ni = m as usize;
+            node_edges[fill[ni]] = e as i32;
+            fill[ni] += 1;
+        }
+    }
+    // Every pair of hyperedges sharing a node is a candidate; count shared
+    // nodes by sorting packed (min,max) keys.
+    let mut pair_keys: Vec<u64> = Vec::new();
+    for ni in 0..n_nodes {
+        let lo = node_indptr[ni];
+        let hi = node_indptr[ni + 1];
+        for a in lo..hi {
+            let ea = node_edges[a] as u64;
+            for &eb_raw in &node_edges[(a + 1)..hi] {
+                let eb = eb_raw as u64;
+                let (u, v) = if ea < eb { (ea, eb) } else { (eb, ea) };
+                pair_keys.push((u << 32) | v);
+            }
+        }
+    }
+    pair_keys.sort_unstable();
+    let mut line_deg = vec![0usize; n_edges];
+    let mut line_pairs: Vec<(usize, usize)> = Vec::new();
+    let mut i = 0usize;
+    while i < pair_keys.len() {
+        let key = pair_keys[i];
+        let mut j = i + 1;
+        while j < pair_keys.len() && pair_keys[j] == key {
+            j += 1;
+        }
+        if j - i >= min_shared {
+            let u = (key >> 32) as usize;
+            let v = (key & 0xffff_ffff) as usize;
+            line_deg[u] += 1;
+            line_deg[v] += 1;
+            line_pairs.push((u, v));
+        }
+        i = j;
+    }
+    let mut out_indptr = vec![0i32; n_edges + 1];
+    for k in 0..n_edges {
+        out_indptr[k + 1] = out_indptr[k] + line_deg[k] as i32;
+    }
+    let mut out_indices = vec![0i32; out_indptr[n_edges] as usize];
+    let mut pos: Vec<i32> = out_indptr[..n_edges].to_vec();
+    for (u, v) in line_pairs {
+        out_indices[pos[u] as usize] = v as i32;
+        pos[u] += 1;
+        out_indices[pos[v] as usize] = u as i32;
+        pos[v] += 1;
+    }
+    (out_indptr, out_indices)
+}
+
+/// Unweighted Brandes betweenness matching
+/// `networkx.betweenness_centrality(G, normalized=True, endpoints=False)` on an
+/// undirected graph.
+pub fn brandes_unweighted(indptr: &[i32], indices: &[i32], n: usize) -> Vec<f64> {
+    let mut betw = vec![0.0f64; n];
+    if n < 3 {
+        return betw;
+    }
+    let mut dist = vec![-1i32; n];
+    let mut sigma = vec![0.0f64; n];
+    let mut delta = vec![0.0f64; n];
+    let mut queue: Vec<usize> = Vec::with_capacity(n);
+    for s in 0..n {
+        dist.fill(-1);
+        sigma.fill(0.0);
+        delta.fill(0.0);
+        queue.clear();
+        dist[s] = 0;
+        sigma[s] = 1.0;
+        queue.push(s);
+        let mut head = 0usize;
+        while head < queue.len() {
+            let v = queue[head];
+            head += 1;
+            let dv = dist[v];
+            for &w_raw in &indices[indptr[v] as usize..indptr[v + 1] as usize] {
+                let w = w_raw as usize;
+                if dist[w] < 0 {
+                    dist[w] = dv + 1;
+                    queue.push(w);
+                }
+                if dist[w] == dv + 1 {
+                    sigma[w] += sigma[v];
+                }
+            }
+        }
+        for &w in queue.iter().rev() {
+            let coeff = (1.0 + delta[w]) / sigma[w];
+            let dw = dist[w];
+            for &v_raw in &indices[indptr[w] as usize..indptr[w + 1] as usize] {
+                let v = v_raw as usize;
+                if dist[v] == dw - 1 {
+                    delta[v] += sigma[v] * coeff;
+                }
+            }
+            if w != s {
+                betw[w] += delta[w];
+            }
+        }
+    }
+    let nf = n as f64;
+    let scale = 1.0 / ((nf - 1.0) * (nf - 2.0));
+    for v in &mut betw {
+        *v *= scale;
+    }
+    betw
+}
+
+/// Unweighted closeness matching
+/// `networkx.closeness_centrality(G, wf_improved=True)` on an undirected graph.
+pub fn closeness_unweighted(indptr: &[i32], indices: &[i32], n: usize) -> Vec<f64> {
+    let mut out = vec![0.0f64; n];
+    if n <= 1 {
+        return out;
+    }
+    let mut dist = vec![-1i32; n];
+    let mut queue: Vec<usize> = Vec::with_capacity(n);
+    for s in 0..n {
+        dist.fill(-1);
+        queue.clear();
+        dist[s] = 0;
+        queue.push(s);
+        let mut head = 0usize;
+        let mut total: i64 = 0;
+        while head < queue.len() {
+            let v = queue[head];
+            head += 1;
+            let dv = dist[v];
+            for &w_raw in &indices[indptr[v] as usize..indptr[v + 1] as usize] {
+                let w = w_raw as usize;
+                if dist[w] < 0 {
+                    dist[w] = dv + 1;
+                    total += (dv + 1) as i64;
+                    queue.push(w);
+                }
+            }
+        }
+        if total > 0 {
+            let reachable = (queue.len() - 1) as f64;
+            out[s] = (reachable / total as f64) * (reachable / (n as f64 - 1.0));
+        }
+    }
+    out
+}
+
+/// Pure-Rust s-walk centralities: returns `(betweenness, closeness)` per
+/// hyperedge, over the s-line graph of the hyperedge incidence CSR. Mirrors
+/// the `hypergraphx` `s_betweenness`/`s_closeness` lanes used by
+/// `helpers/graph/hyper_centralities.py::compute_centralities`.
+pub fn hyper_s_walk_scores(
+    indptr: &[i32],
+    members: &[i32],
+    n_nodes: usize,
+    s: usize,
+) -> (Vec<f64>, Vec<f64>) {
+    let n_edges = indptr.len().saturating_sub(1);
+    let (lg_indptr, lg_indices) = build_s_line_graph(indptr, members, n_nodes, s);
+    let betw = brandes_unweighted(&lg_indptr, &lg_indices, n_edges);
+    let close = closeness_unweighted(&lg_indptr, &lg_indices, n_edges);
+    (betw, close)
+}
+
+/// `graph_kernels.hyper_s_walk_centralities(edge_indptr, edge_members, n_nodes,
+/// s=1)` -> `(betweenness np.float64[n_edges], closeness np.float64[n_edges])`.
+#[pyfunction]
+#[pyo3(signature = (edge_indptr, edge_members, n_nodes, s=1))]
+#[allow(clippy::type_complexity)] // two numpy arrays — the API shape
+fn hyper_s_walk_centralities<'py>(
+    py: Python<'py>,
+    edge_indptr: PyReadonlyArray1<'py, i32>,
+    edge_members: PyReadonlyArray1<'py, i32>,
+    n_nodes: usize,
+    s: usize,
+) -> PyResult<(Bound<'py, PyArray1<f64>>, Bound<'py, PyArray1<f64>>)> {
+    let ip: &[i32] = edge_indptr.as_slice()?;
+    let mem: &[i32] = edge_members.as_slice()?;
+    if ip.is_empty() {
+        return Err(PyValueError::new_err(
+            "edge_indptr must carry at least the [0] terminator",
+        ));
+    }
+    if ip[0] != 0 {
+        return Err(PyValueError::new_err("edge_indptr[0] must be 0"));
+    }
+    if ip.windows(2).any(|w| w[0] > w[1]) {
+        return Err(PyValueError::new_err("edge_indptr must be non-decreasing"));
+    }
+    if *ip.last().unwrap() as usize != mem.len() {
+        return Err(PyValueError::new_err(
+            "edge_indptr[-1] must equal len(edge_members)",
+        ));
+    }
+    if mem.iter().any(|&v| v < 0 || v as usize >= n_nodes) {
+        return Err(PyValueError::new_err("edge members out of range"));
+    }
+    let (betw, close) = py.detach(|| hyper_s_walk_scores(ip, mem, n_nodes, s));
+    Ok((
+        ndarray::Array1::from(betw).into_pyarray(py),
+        ndarray::Array1::from(close).into_pyarray(py),
+    ))
+}
+
 #[pymodule]
 fn graph_kernels(m: &Bound<'_, pyo3::types::PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(all_pairs_bfs_stats, m)?)?;
@@ -1829,6 +2513,9 @@ fn graph_kernels(m: &Bound<'_, pyo3::types::PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fa2_repulsion_force, m)?)?;
     m.add_function(wrap_pyfunction!(motif_null_census, m)?)?;
     m.add_function(wrap_pyfunction!(window_shingle_affinity, m)?)?;
+    m.add_function(wrap_pyfunction!(core_periphery_mle, m)?)?;
+    m.add_function(wrap_pyfunction!(hyper_stationary_pi, m)?)?;
+    m.add_function(wrap_pyfunction!(hyper_s_walk_centralities, m)?)?;
     Ok(())
 }
 
@@ -2374,5 +3061,192 @@ mod ppr_vec_tests {
         for j in 0..4 {
             assert!((x[j] - xv[j]).abs() < 1e-14, "node {j}");
         }
+    }
+}
+
+#[cfg(test)]
+mod cp_tests {
+    use super::{core_periphery_sweep, Mt19937};
+
+    #[test]
+    fn mt19937_matches_cpython_seeds() {
+        // Values generated by Python 3.14: [random.Random(seed).getrandbits(32) for _ in range(3)]
+        let cases: [(u64, [u32; 3]); 5] = [
+            (0, [3626764237, 1654615998, 3255389356]),
+            (5, [2675342405, 1097127993, 3185950873]),
+            (42, [2746317213, 478163327, 107420369]),
+            (4_294_967_296, [485306839, 1508871100, 1794561286]),
+            (1_099_511_627_783, [2635837658, 3209733218, 3500038837]),
+        ];
+        for (seed, want) in cases {
+            let mut rng = Mt19937::new(seed);
+            let got = [rng.next_u32(), rng.next_u32(), rng.next_u32()];
+            assert_eq!(got, want, "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn shuffle_and_sample_match_cpython() {
+        // n=4 exercises the sample pool branch (n <= 21); n=30 the set branch.
+        let mut rng = Mt19937::new(42);
+        let mut o: Vec<usize> = (0..4).collect();
+        rng.shuffle(&mut o);
+        assert_eq!(o, vec![2, 1, 3, 0]);
+        let got: Vec<(usize, usize)> = (0..5).map(|_| rng.sample_two(4)).collect();
+        assert_eq!(got, vec![(1, 0), (1, 2), (0, 2), (0, 2), (3, 0)]);
+
+        let mut rng = Mt19937::new(42);
+        let mut o: Vec<usize> = (0..30).collect();
+        rng.shuffle(&mut o);
+        assert_eq!(o[..12], [19, 14, 10, 26, 22, 6, 5, 12, 11, 15, 9, 25]);
+        let got: Vec<(usize, usize)> = (0..5).map(|_| rng.sample_two(30)).collect();
+        assert_eq!(got, vec![(18, 8), (25, 27), (0, 24), (25, 5), (22, 13)]);
+    }
+
+    fn ab_for(n_iter: usize) -> Vec<f64> {
+        // Same stream as np.random.default_rng(42): two uniform(0, 1) draws
+        // per sweep; the first 10 values are generated in Python and pinned.
+        let base = [
+            0.7739560485559633,
+            0.4388784397520523,
+            0.8585979199113825,
+            0.6973680290593639,
+            0.09417734788764953,
+            0.9756223516367559,
+            0.761139701990353,
+            0.7860643052769538,
+            0.12811363267554587,
+            0.45038593789556713,
+        ];
+        (0..n_iter * 2).map(|i| base[i % base.len()]).collect()
+    }
+
+    #[test]
+    fn core_periphery_matches_python_oracle() {
+        // Python oracle (seed=7, n_iter=6; ab from default_rng(7) is
+        // generated in the Python parity test) is the authoritative check.
+        // Here pin shape and normalization on a small chain.
+        // edges: {0,1,2}, {2,3,4}, {0,3}
+        let ip = [0i32, 3, 6, 8];
+        let mem = [0i32, 1, 2, 2, 3, 4, 0, 3];
+        let ab = ab_for(2);
+        let got = core_periphery_sweep(&ip, &mem, 5, 2, 42, &ab, false);
+        assert_eq!(got.len(), 5);
+        let max = got.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        assert!((max - 1.0).abs() < 1e-15, "max {max}");
+        assert!(got.iter().all(|&v| (0.0..=1.0).contains(&v)));
+        let again = core_periphery_sweep(&ip, &mem, 5, 2, 42, &ab, false);
+        assert_eq!(got, again);
+        // greedy_start is a distinct deterministic path
+        let greedy = core_periphery_sweep(&ip, &mem, 5, 2, 42, &ab, true);
+        assert_eq!(greedy.len(), 5);
+        assert!((greedy.iter().copied().fold(f64::NEG_INFINITY, f64::max) - 1.0).abs() < 1e-15);
+    }
+}
+
+#[cfg(test)]
+mod pi_tests {
+    use super::stationary_pi_incidence;
+
+    #[test]
+    fn incidence_form_matches_dense_reference() {
+        // edges: {0,1,2} weights (2,1,3), {2,3} weights (1,1), {0,3} weights (1,2)
+        let edges: Vec<(Vec<usize>, Vec<f64>)> = vec![
+            (vec![0, 1, 2], vec![2.0, 1.0, 3.0]),
+            (vec![2, 3], vec![1.0, 1.0]),
+            (vec![0, 3], vec![1.0, 2.0]),
+        ];
+        let n = 4usize;
+        let mut ip = vec![0i32];
+        let mut mem: Vec<i32> = Vec::new();
+        let mut wt: Vec<f64> = Vec::new();
+        for (nodes, weights) in &edges {
+            for (&node, &w) in nodes.iter().zip(weights) {
+                mem.push(node as i32);
+                wt.push(w);
+            }
+            ip.push(mem.len() as i32);
+        }
+        let got = stationary_pi_incidence(&ip, &mem, &wt, n, 50, 0.0).unwrap();
+
+        // Dense reference: M = W diag(s_e-1) W^T, zero diagonal; T = D^-1 M;
+        // iterate pi <- T^T pi (identical to the Python oracle).
+        let mut m = vec![vec![0.0f64; n]; n];
+        for (nodes, weights) in &edges {
+            let factor = (nodes.len() - 1) as f64;
+            for i in 0..nodes.len() {
+                for j in 0..nodes.len() {
+                    if nodes[i] != nodes[j] {
+                        m[nodes[i]][nodes[j]] += weights[i] * weights[j] * factor;
+                    }
+                }
+            }
+        }
+        let row_sums: Vec<f64> = (0..n).map(|i| m[i].iter().sum()).collect();
+        let mut pi = vec![1.0 / n as f64; n];
+        for _ in 0..50 {
+            let y: Vec<f64> = (0..n).map(|i| pi[i] / row_sums[i]).collect();
+            let mut nxt = vec![0.0f64; n];
+            for i in 0..n {
+                for j in 0..n {
+                    nxt[i] += m[j][i] * y[j];
+                }
+            }
+            pi = nxt;
+        }
+        let diff = got
+            .iter()
+            .zip(&pi)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f64, f64::max);
+        assert!(diff < 1e-12, "max diff {diff}");
+    }
+
+    #[test]
+    fn zero_outgoing_mass_is_an_error() {
+        // A singleton hyperedge has no pair terms -> row sum 0.
+        let ip = [0i32, 1];
+        let mem = [0i32];
+        let wt = [1.0f64];
+        assert_eq!(
+            stationary_pi_incidence(&ip, &mem, &wt, 1, 10, 1e-12).unwrap_err(),
+            "walk undefined: a node has no outgoing mass"
+        );
+    }
+}
+
+#[cfg(test)]
+mod s_walk_tests {
+    use super::{
+        brandes_unweighted, build_s_line_graph, closeness_unweighted, hyper_s_walk_scores,
+    };
+
+    #[test]
+    fn line_graph_and_centralities_on_a_path() {
+        // e0={0,1,2}, e1={1,2,3}, e2={3,4}
+        // s=1 -> line graph path e0-e1-e2
+        let ip = [0i32, 3, 6, 8];
+        let mem = [0i32, 1, 2, 1, 2, 3, 3, 4];
+        let (lg_ip, lg_ix) = build_s_line_graph(&ip, &mem, 5, 1);
+        assert_eq!(lg_ip, vec![0, 1, 3, 4]);
+        assert_eq!(lg_ix, vec![1, 0, 2, 1]);
+        let betw = brandes_unweighted(&lg_ip, &lg_ix, 3);
+        assert!((betw[0]).abs() < 1e-15);
+        assert!((betw[1] - 1.0).abs() < 1e-15);
+        assert!((betw[2]).abs() < 1e-15);
+        let close = closeness_unweighted(&lg_ip, &lg_ix, 3);
+        assert!((close[0] - 2.0 / 3.0).abs() < 1e-15);
+        assert!((close[1] - 1.0).abs() < 1e-15);
+        assert!((close[2] - 2.0 / 3.0).abs() < 1e-15);
+
+        // s=2 -> only e0-e1 (shared {1,2}), e2 isolated
+        let (lg_ip2, lg_ix2) = build_s_line_graph(&ip, &mem, 5, 2);
+        assert_eq!(lg_ip2, vec![0, 1, 2, 2]);
+        assert_eq!(lg_ix2, vec![1, 0]);
+        let (betw2, close2) = hyper_s_walk_scores(&ip, &mem, 5, 2);
+        assert!(betw2.iter().all(|&v| v.abs() < 1e-15));
+        assert!((close2[0] - 0.5).abs() < 1e-15);
+        assert!((close2[1] - 0.5).abs() < 1e-15);
+        assert!((close2[2]).abs() < 1e-15);
     }
 }

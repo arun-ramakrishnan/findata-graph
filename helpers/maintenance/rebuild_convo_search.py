@@ -457,49 +457,100 @@ def _bili_columns(row: dict) -> dict:
     }
 
 
-def _read_file(f: Path) -> tuple[str, list[dict]]:
-    """One parquet file → (blake2b, index rows); non-text parts dropped."""
-    import pyarrow.parquet as pq
+def _read_connection() -> duckdb.DuckDBPyConnection:
+    """Read-only in-memory DuckDB connection for parquet pushdowns.
 
-    rel = str(f.relative_to(REPO))
+    TimeZone is pinned to UTC because the corpus `ts` column is
+    ``timestamp[ms, tz=UTC]`` and the reader stores naive UTC datetimes
+    (the old pyarrow ``.replace(tzinfo=None)`` shape); DuckDB otherwise
+    renders TIMESTAMPTZ in the host zone.
+    """
+    con = duckdb.connect(":memory:", **ds.memory_cap_config())
+    con.execute("SET TimeZone='UTC'")
+    return con
+
+
+def _convo_row(r: dict, rel: str, harness: str) -> dict | None:
+    """One pushed-down parquet row → index row, or None when filtered out."""
+    if str(r.get("part_type") or "").startswith(SKIP_PART_PREFIXES):
+        return None  # protocol markers — kept in the corpus, not indexed
+    text = r.get("text") or ""
+    if len(text.strip()) < MIN_TEXT_LEN:
+        return None
+    ts = r.get("ts")
+    return {
+        "harness": harness,
+        "session_id": r.get("session_id") or "",
+        "part_id": r["part_id"],
+        "file_path": rel,
+        "row_no": int(r["file_row_number"]),
+        "ts": ts.replace(tzinfo=None) if ts is not None else None,
+        "role": r.get("role") or "",
+        "agent": r.get("agent") or "",
+        "model": r.get("model") or "",
+        "part_type": r.get("part_type") or "text",
+        "text": text,
+        "text_len": len(text),
+        "snippet": text[:SNIPPET_CAP],
+        "provenance": r.get("source") or "",
+        **_bili_columns(r),
+        "content_hash": hashlib.sha256(text.encode("utf-8", "replace")).hexdigest(),
+    }
+
+
+def _harness_of(rel: str) -> str:
     # memory/data/harness/<harness>/conversations/<session>.parquet — the
     # corpus carries no harness column; the segment before `conversations`
     # IS the namespace (works for any corpus root layout).
     parts = Path(rel).parts
-    harness = parts[parts.index("conversations") - 1] if "conversations" in parts else "unknown"
-    rows = []
-    for row_no, r in enumerate(pq.read_table(f).to_pylist()):
-        if str(r.get("part_type") or "").startswith(SKIP_PART_PREFIXES):
-            continue  # protocol markers — kept in the corpus, not indexed
-        text = r.get("text") or ""
-        if len(text.strip()) < MIN_TEXT_LEN:
-            continue
-        ts = r.get("ts")
-        rows.append(
-            {
-                "harness": harness,
-                "session_id": r.get("session_id") or "",
-                "part_id": r["part_id"],
-                "file_path": rel,
-                "row_no": row_no,
-                "ts": ts.replace(tzinfo=None) if ts is not None else None,
-                "role": r.get("role") or "",
-                "agent": r.get("agent") or "",
-                "model": r.get("model") or "",
-                "part_type": r.get("part_type") or "text",
-                "text": text,
-                "text_len": len(text),
-                "snippet": text[:SNIPPET_CAP],
-                "provenance": r.get("source") or "",
-                **_bili_columns(r),
-                "content_hash": hashlib.sha256(text.encode("utf-8", "replace")).hexdigest(),
-            }
-        )
-    return _file_hash(f), rows
+    return parts[parts.index("conversations") - 1] if "conversations" in parts else "unknown"
+
+
+def _read_file(f: Path) -> tuple[str, list[dict]]:
+    """One parquet file → (blake2b, index rows); non-text parts dropped."""
+    rel = str(f.relative_to(REPO))
+    return _read_files([f])[rel]
 
 
 def _read_files(files: list[Path]) -> dict[str, tuple[str, list[dict]]]:
-    return {str(f.relative_to(REPO)): _read_file(f) for f in files}
+    """Batch pushdown: one DuckDB scan over all files → (blake2b, rows).
+
+    The parquet predicates (skip protocol parts, non-blank text) and the
+    column projection run in DuckDB; ``file_row_number`` preserves the
+    original 0-based corpus row pointer. Output is keyed/ordered like the
+    old per-file pyarrow loop (every input file appears, even with zero rows).
+    """
+    if not files:
+        return {}
+    rels = [str(f.relative_to(REPO)) for f in files]
+    hashes = {rel: _file_hash(f) for f, rel in zip(files, rels, strict=True)}
+    harnesses = {rel: _harness_of(rel) for rel in rels}
+    rows_by_rel: dict[str, list[dict]] = {rel: [] for rel in rels}
+    by_path = {str(f): rel for f, rel in zip(files, rels, strict=True)}
+    preds = ["NOT starts_with(coalesce(part_type, ''), ?)" for _ in SKIP_PART_PREFIXES]
+    preds.append("length(trim(coalesce(text, ''))) >= ?")
+    query = (
+        "SELECT * FROM read_parquet(?, filename=true, file_row_number=true) "  # noqa: S608  # constant preds + bound params
+        f"WHERE {' AND '.join(preds)}"
+    )
+    con = _read_connection()
+    try:
+        cur = con.execute(
+            query,
+            [[str(f) for f in files], *SKIP_PART_PREFIXES, MIN_TEXT_LEN],
+        )
+        cols = [d[0] for d in cur.description]
+        for values in cur.fetchall():
+            r = dict(zip(cols, values, strict=True))
+            rel = by_path.get(r.get("filename"))
+            if rel is None:
+                continue
+            row = _convo_row(r, rel, harnesses[rel])
+            if row is not None:
+                rows_by_rel[rel].append(row)
+    finally:
+        con.close()
+    return {rel: (hashes[rel], rows_by_rel[rel]) for rel in rels}
 
 
 def _stored_hashes(con: duckdb.DuckDBPyConnection) -> dict[str, str]:

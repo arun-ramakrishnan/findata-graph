@@ -60,6 +60,33 @@ if yaml is not None:
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
+PY_SCAN_RUST_VAR = "PY_SCAN_RUST"
+
+
+def _py_scan_lane() -> str:
+    """``"off"`` / ``"auto"`` / ``"force"`` for the Rust Python-source scanner."""
+    raw = os.environ.get(PY_SCAN_RUST_VAR, "").strip().lower()
+    if raw in ("0", "off", "false", "no", "python"):
+        return "off"
+    if raw in ("", "auto"):
+        return "auto"
+    return "force"
+
+
+def _py_scan_kernel():
+    """`py_scan` module when installed, else None (or loud in force mode)."""
+    mode = _py_scan_lane()
+    if mode == "off":
+        return None
+    try:
+        import py_scan
+    except ImportError:
+        if mode == "force":
+            raise RuntimeError(f"{PY_SCAN_RUST_VAR} is set but py_scan is not installed") from None
+        return None
+    return py_scan
+
+
 # Patterns of files/dirs to skip when walking.
 SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", "node_modules", ".pytest_cache", "bench_data"}
 # bench_data: durable session-archaeology scratch (gitignored banks/scorers);
@@ -359,6 +386,9 @@ def check_python_syntax(scope: set[Path] | None = None) -> list[str]:
     if scope is None:
         scope = _DIRTY_PY_SCOPE
     files = _scoped_py_files(scope) if scope is not None else _walk(REPO_ROOT, ".py")
+    kernel = _py_scan_kernel()
+    if kernel is not None and hasattr(kernel, "python_syntax_errors"):
+        return kernel.python_syntax_errors([str(p) for p in files], str(REPO_ROOT))
     failures = []
     for p in files:
         try:
@@ -1427,6 +1457,7 @@ def check_duckdb_memory_cap(scope: set[Path] | None = None) -> list[str]:
     from helpers.core.duckdb_shared import MEMORY_LIMIT  # noqa: PLC0415
 
     failures: list[str] = []
+    prod: list[Path] = []
     if scope is not None:
         candidates = sorted(
             p
@@ -1447,6 +1478,17 @@ def check_duckdb_memory_cap(scope: set[Path] | None = None) -> list[str]:
         # gitignored scratch never enter the pinned scope.
         if not (rel == "app.py" or rel.startswith("helpers/")):
             continue
+        prod.append(py)
+    kernel = _py_scan_kernel()
+    if kernel is not None and hasattr(kernel, "duckdb_cap_violations"):
+        return kernel.duckdb_cap_violations(
+            [str(p) for p in prod],
+            str(REPO_ROOT),
+            str(MEMORY_LIMIT),
+            sorted(_DUCKDB_CONNECT_ALLOWLIST),
+        )
+    for py in prod:
+        rel = py.relative_to(REPO_ROOT).as_posix()
         try:
             text = py.read_text(encoding="utf-8")
             failures.extend(_duckdb_cap_file_violations(text, rel, limit=MEMORY_LIMIT))
@@ -1513,7 +1555,7 @@ def _flag_json_loads_on_embedding_receivers(src: str) -> list[tuple[int, str]]:
     return flagged
 
 
-def check_embedding_decode_chokepoint(scope: set[Path] | None = None) -> list[str]:
+def check_embedding_decode_chokepoint(scope: set[Path] | None = None) -> list[str]:  # noqa: C901  # scope selection + kernel fallback
     """Decode-class tripwire (unified_search S3): stored embeddings are
     vec_codec f32 BLOBs since embedding_blob_migration; the tolerant reader
     is helpers.core.vec_codec.load_vec. A raw json.loads on an emb/vec-named
@@ -1545,6 +1587,11 @@ def check_embedding_decode_chokepoint(scope: set[Path] | None = None) -> list[st
             if not (rel.startswith("helpers/") or rel == "app.py"):
                 continue
             candidates.append(py)
+    kernel = _py_scan_kernel()
+    if kernel is not None and hasattr(kernel, "embedding_decode_findings"):
+        return kernel.embedding_decode_findings(
+            [str(p) for p in candidates], str(REPO_ROOT), list(allowlist_prefixes)
+        )
     for py in candidates:
         rel = py.relative_to(REPO_ROOT).as_posix()
         if rel.startswith(allowlist_prefixes):
@@ -2013,7 +2060,11 @@ def check_bare_negated_sort_keys(scope: set[Path] | None = None) -> list[str]:  
             and p.relative_to(REPO_ROOT).as_posix().startswith(("helpers/", "app.py"))
         ]
     failures: list[str] = []
-    for py in sorted(candidates, key=str):
+    ordered = sorted(candidates, key=str)
+    kernel = _py_scan_kernel()
+    if kernel is not None and hasattr(kernel, "bare_negated_sort_findings"):
+        return kernel.bare_negated_sort_findings([str(p) for p in ordered], str(REPO_ROOT))
+    for py in ordered:
         try:
             tree = ast.parse(py.read_text(encoding="utf-8", errors="replace"))
         except SyntaxError:  # noqa: S110  # syntax leg owns the report
@@ -2205,8 +2256,18 @@ def check_noqa_in_sql_literal(
     if scope is None:
         scope = _DIRTY_PY_SCOPE
     files = _scoped_py_files(scope) if scope is not None else _walk(REPO_ROOT, ".py")
+    ordered = sorted(files, key=str)
+    kernel = _py_scan_kernel()
+    if kernel is not None and hasattr(kernel, "sql_literal_noqa_findings"):
+        return (
+            kernel.sql_literal_noqa_findings(
+                [str(p) for p in ordered],
+                [p.relative_to(REPO_ROOT).as_posix() for p in ordered],
+            ),
+            [],
+        )
     failures: list[str] = []
-    for py in sorted(files, key=str):
+    for py in ordered:
         failures.extend(_sql_literal_noqa_findings(py))
     return failures, []
 
@@ -2569,7 +2630,7 @@ def _leg_wants(src: str) -> tuple[bool, bool, bool]:
     return residue_candidate, residue_wants, dialect_wants
 
 
-def _sql_literal_legs(scope: set[Path] | None = None) -> tuple[list[str], list[str]]:
+def _sql_literal_legs(scope: set[Path] | None = None) -> tuple[list[str], list[str]]:  # noqa: C901  # shared prefilters + Rust/Python parse lanes
     """One walk, one parse per file, feeding BOTH SQL-literal legs (I9).
 
     The residue (S2) and dialect-trap (S1) legs each read + parsed the same
@@ -2584,6 +2645,31 @@ def _sql_literal_legs(scope: set[Path] | None = None) -> tuple[list[str], list[s
     cached = _SQL_LITERAL_LEG_CACHE.get(key)
     if cached is not None:
         return cached
+    kernel = _py_scan_kernel()
+    fast_literals: dict[str, list] = {}
+    if kernel is not None and hasattr(kernel, "sql_string_literals"):
+        import types
+
+        # Parse ALL candidate files in one Rust call (rayon). The (b)-(d) and
+        # dialect regexes stay in Python on these (value, lineno) pairs, so
+        # findings are line-for-line identical to the ast.Constant path.
+        fast_literals = {
+            str(p): [types.SimpleNamespace(value=value, lineno=lineno) for value, lineno in pairs]
+            for p, pairs in zip(
+                files,
+                kernel.sql_string_literals([str(p) for p in files]),
+                strict=True,
+            )
+        }
+    kernel = _py_scan_kernel()
+    fast_candidates: dict[str, bool] = {}
+    if kernel is not None and hasattr(kernel, "residue_candidates"):
+        fast_candidates = {
+            str(p): bool(flag)
+            for p, flag in zip(
+                files, kernel.residue_candidates([str(p) for p in files]), strict=True
+            )
+        }
     residue: list[str] = []
     dialect: list[str] = []
     for py in files:
@@ -2595,14 +2681,28 @@ def _sql_literal_legs(scope: set[Path] | None = None) -> tuple[list[str], list[s
         if rel == "helpers/validators/static_checks.py":
             continue  # defines every pattern: self-flagging exemption
         # one prefilter call per file: it tokenizes the whole source
-        residue_candidate, residue_wants, dialect_wants = _leg_wants(src)
+        if fast_candidates:
+            residue_candidate = fast_candidates[str(py)]
+            residue_wants = residue_candidate or bool(_HELPERS_IMPORT_RE.search(src))
+            dialect_wants = bool(
+                _DIALECT_TRAP_TRIGGER_SQLISH_RE.search(src)
+                and (
+                    _DIALECT_TRAP_TRIGGER_IS_RE.search(src)
+                    or _DIALECT_TRAP_TRIGGER_MISC_RE.search(src)
+                )
+            )
+        else:
+            residue_candidate, residue_wants, dialect_wants = _leg_wants(src)
         if not (residue_wants or dialect_wants):
             continue
-        try:
-            tree = ast.parse(src)
-        except SyntaxError:  # noqa: S110  # the syntax leg owns the report
-            continue
-        literals = _sql_string_literals(tree)
+        if fast_literals:
+            literals = fast_literals[str(py)]
+        else:
+            try:
+                tree = ast.parse(src)
+            except SyntaxError:  # noqa: S110  # the syntax leg owns the report
+                continue
+            literals = _sql_string_literals(tree)
         if residue_wants:
             # standalone parity: (b)-(d) only run when the RAW prefilter
             # matched -- a helpers-import-only file yields just (a)
@@ -3058,6 +3158,9 @@ def check_loop_invariant_recomputation(
     if scope is None:
         scope = _DIRTY_PY_SCOPE
     files = _scoped_py_files(scope) if scope is not None else _walk(REPO_ROOT, ".py")
+    kernel = _py_scan_kernel()
+    if kernel is not None and hasattr(kernel, "loop_invariant_findings"):
+        return [], kernel.loop_invariant_findings([str(p) for p in files], str(REPO_ROOT))
     advisory: list[str] = []
     for p in files:
         try:

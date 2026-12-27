@@ -44,6 +44,7 @@ weights). Duplicate member sets collapse, as upstream's edge set does.
 from __future__ import annotations
 
 import math
+import os
 import random
 from collections.abc import Iterable, Mapping
 
@@ -51,6 +52,95 @@ import numpy as np
 
 DEFAULT_SEED = 42
 DEFAULT_N_ITER = 1000
+CORE_PERIPHERY_RUST_VAR = "CP_RUST"
+
+
+def _core_periphery_lane() -> str:
+    """``"off"`` / ``"auto"`` / ``"force"`` for the core-periphery Rust kernel.
+
+    Same house convention as ``helpers/graph/scipy_bridge.py::_bridge_lane``:
+    unset/auto = kernel when it imports, off = the Python oracle, anything
+    else = kernel or a loud RuntimeError.
+    """
+    raw = os.environ.get(CORE_PERIPHERY_RUST_VAR, "").strip().lower()
+    if raw in ("0", "off", "false", "no", "python"):
+        return "off"
+    if raw in ("", "auto"):
+        return "auto"
+    return "force"
+
+
+def _core_periphery_rust(  # noqa: C901  # kernel lane guards + CSR build + numpy stream setup
+    node2id: dict[str, int],
+    edges: list[tuple[int, ...]],
+    *,
+    seed: int | None,
+    n_iter: int,
+    greedy_start: bool,
+) -> dict[str, float] | None:
+    """Run ``graph_kernels.core_periphery_mle``, or None to keep the Python oracle.
+
+    The numpy PCG64 stream for the per-sweep ``(a, b)`` uniforms is drawn in
+    Python here so the kernel sees the exact same values as the oracle; the
+    CPython MT19937 stream for ``shuffle``/``sample`` is reproduced in Rust.
+    """
+    mode = _core_periphery_lane()
+    if mode == "off":
+        return None
+    if seed is None:
+        if mode == "force":
+            raise RuntimeError(
+                f"{CORE_PERIPHERY_RUST_VAR} is set but seed is None "
+                "(unpredictable seeding stays on the Python oracle)"
+            )
+        return None
+    try:
+        import graph_kernels
+    except ImportError:
+        if mode == "force":
+            raise RuntimeError(
+                f"{CORE_PERIPHERY_RUST_VAR} is set but graph_kernels is not installed"
+            ) from None
+        return None
+    if not hasattr(graph_kernels, "core_periphery_mle"):
+        if mode == "force":
+            raise RuntimeError(
+                f"{CORE_PERIPHERY_RUST_VAR} is set but graph_kernels lacks "
+                "core_periphery_mle (stale build — run `make rust-install`)"
+            )
+        return None
+    seed_abs = abs(int(seed))
+    if seed_abs >= 1 << 64:
+        if mode == "force":
+            raise RuntimeError(
+                f"{CORE_PERIPHERY_RUST_VAR} supports seeds below 2**64; got {seed!r}"
+            )
+        return None
+    n_nodes = len(node2id)
+    indptr = np.empty(len(edges) + 1, dtype=np.int32)
+    indptr[0] = 0
+    members_list: list[int] = []
+    total = 0
+    for idx, edge in enumerate(edges):
+        members_list.extend(edge)
+        total += len(edge)
+        indptr[idx + 1] = total
+    members = np.asarray(members_list, dtype=np.int32)
+    rng = np.random.default_rng(seed)
+    ab = np.empty((n_iter, 2), dtype=np.float64)
+    for i in range(n_iter):
+        ab[i, 0] = rng.uniform(0, 1)
+        ab[i, 1] = rng.uniform(0, 1)
+    out = graph_kernels.core_periphery_mle(
+        indptr,
+        members,
+        np.ascontiguousarray(ab),
+        n_nodes,
+        seed_abs,
+        bool(greedy_start),
+    )
+    id2node = {idx: name for name, idx in node2id.items()}
+    return {id2node[idx]: float(out[idx]) for idx in range(n_nodes)}
 
 
 def transition_values(n_nodes: int, a: float, b: float) -> np.ndarray:
@@ -93,29 +183,16 @@ def _relabel(incidence: Mapping[str, Iterable[str]]):
     return node2id, edges
 
 
-def core_periphery_mle(  # noqa: C901  # single-pass MLE sweep over the fit grid
-    incidence: Mapping[str, Iterable[str]],
+def _core_periphery_mle_python(
+    node2id: dict[str, int],
+    edges: list[tuple[int, ...]],
     *,
-    seed: int | None = DEFAULT_SEED,
-    n_iter: int = DEFAULT_N_ITER,
-    greedy_start: bool = False,
+    seed: int | None,
+    n_iter: int,
+    greedy_start: bool,
 ) -> dict[str, float]:
-    """Per-node coreness in [0, 1] (normalised by the maximum).
-
-    ``incidence`` maps a hyperedge label to its member names and must
-    already be filtered by the caller's degeneracy guard. Deterministic for
-    a fixed ``seed``; ``seed=None`` seeds both generators unpredictably, as
-    upstream does.
-    """
-    if n_iter < 1:
-        raise ValueError("n_iter must be >= 1")
-    node2id, edges = _relabel(incidence)
+    """The Python oracle implementation of the core-periphery MLE sweep."""
     n_nodes = len(node2id)
-    if not edges:
-        raise ValueError("core-periphery MLE needs at least one hyperedge")
-    if n_nodes < 2:
-        raise ValueError("core-periphery MLE needs at least two nodes")
-
     rng = np.random.default_rng(seed)
     pyrand = random.Random(None if seed is None else int(seed))  # noqa: S311  # deterministic sweep RNG, not cryptographic
 
@@ -173,3 +250,38 @@ def core_periphery_mle(  # noqa: C901  # single-pass MLE sweep over the fit grid
     cs *= 1.0 / float(cs.max())
     id2node = {idx: name for name, idx in node2id.items()}
     return {id2node[idx]: float(cs[idx]) for idx in range(n_nodes)}
+
+
+def core_periphery_mle(  # noqa: C901  # single-pass MLE sweep over the fit grid
+    incidence: Mapping[str, Iterable[str]],
+    *,
+    seed: int | None = DEFAULT_SEED,
+    n_iter: int = DEFAULT_N_ITER,
+    greedy_start: bool = False,
+) -> dict[str, float]:
+    """Per-node coreness in [0, 1] (normalised by the maximum).
+
+    ``incidence`` maps a hyperedge label to its member names and must
+    already be filtered by the caller's degeneracy guard. Deterministic for
+    a fixed ``seed``; ``seed=None`` seeds both generators unpredictably, as
+    upstream does.
+
+    Kernel lane: when ``graph_kernels.core_periphery_mle`` is installed the
+    sweep runs in Rust (``CP_RUST=auto`` default; ``=off`` forces the Python
+    oracle; any other value requires the kernel).
+    """
+    if n_iter < 1:
+        raise ValueError("n_iter must be >= 1")
+    node2id, edges = _relabel(incidence)
+    n_nodes = len(node2id)
+    if not edges:
+        raise ValueError("core-periphery MLE needs at least one hyperedge")
+    if n_nodes < 2:
+        raise ValueError("core-periphery MLE needs at least two nodes")
+
+    fast = _core_periphery_rust(node2id, edges, seed=seed, n_iter=n_iter, greedy_start=greedy_start)
+    if fast is not None:
+        return fast
+    return _core_periphery_mle_python(
+        node2id, edges, seed=seed, n_iter=n_iter, greedy_start=greedy_start
+    )

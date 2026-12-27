@@ -51,7 +51,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
@@ -1120,7 +1120,12 @@ def _company_metric_value(
     if kind == "currency" and row_unit is None:
         return parsed, parsed["value"], parsed["unit_hint"], None
     if value_num is not None:
-        return parsed, float(value_num), row_unit or parsed["unit_hint"], None
+        return (
+            parsed,
+            float(cast("int | float | str", value_num)),
+            row_unit or parsed["unit_hint"],
+            None,
+        )
     value = parsed["value"]
     unit_out = row_unit or parsed["unit_hint"]
     if kind == "currency" and row_unit:
@@ -1186,7 +1191,7 @@ def _sector_relative_stats(
     return sector, peers, stats
 
 
-def section_company_metrics(src: Sources, name: str) -> dict:
+def section_company_metrics(src: Sources, name: str) -> dict:  # noqa: C901  # S4 multi-field parsed metrics + z-scores
     """S4: parsed company_metrics_ruled values + sector-relative z-scores.
 
     Reads ONLY our company_metrics_ruled view. Every labelled row is kept
@@ -1420,7 +1425,7 @@ def _rpt_total_revenue_rupees(
     return distinct[0], None
 
 
-def section_rpt_summary(src: Sources, name: str, ticker: str | None) -> dict:
+def section_rpt_summary(src: Sources, name: str, ticker: str | None) -> dict:  # noqa: C901  # S2 amount-weighted RPT periods
     """Related-party transactions: amount-weighted concentration (S2).
 
     Per period: amount total + HHI over counterparty amounts, top-1 share,
@@ -1548,6 +1553,8 @@ def section_rpt_summary(src: Sources, name: str, ticker: str | None) -> dict:
     revenue, rev_note = _rpt_total_revenue_rupees(src, name, candidates)
     if rev_note:
         out["amount_to_revenue_coverage"] = rev_note
+    elif revenue is None:
+        out["amount_to_revenue_coverage"] = "no exact-period total_revenue"
     elif latest_amt is None:
         out["amount_to_revenue_coverage"] = "latest period amount is null"
     else:
@@ -1742,7 +1749,7 @@ def _credit_latest_key(row: dict) -> tuple:
     return (scale_rank, notch, row["instrument"] or "", row["isin"] or "")
 
 
-def section_credit_ratings(src: Sources, name: str, isins: list[str]) -> dict:
+def section_credit_ratings(src: Sources, name: str, isins: list[str]) -> dict:  # noqa: C901  # S3 dedup + consensus + transitions
     """S3 latest agency ratings, consensus and transition counts.
 
     Dedups on (isin, equity_isin, agency, instrument_type, date_of_rating),
@@ -1836,7 +1843,9 @@ def section_credit_ratings(src: Sources, name: str, isins: list[str]) -> dict:
 
     consensus: dict[str, Any] = {}
     for scale in ("long_term", "short_term"):
-        vals = [a["notch"] for a in agencies if a["scale"] == scale and a["notch"] is not None]
+        vals: list[int] = [
+            int(a["notch"]) for a in agencies if a["scale"] == scale and a["notch"] is not None
+        ]
         if not vals:
             consensus[scale] = {"coverage": f"no parsed {scale} agency ratings"}
             continue

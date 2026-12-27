@@ -67,6 +67,7 @@ Exit codes: 0 success/fresh, 1 fatal error OR --check detected drift.
 
 import ast
 import hashlib
+import inspect
 import os
 import re
 import shutil
@@ -368,21 +369,69 @@ def _unit_hash(src: str) -> str:
     return hashlib.blake2b(src.encode("utf-8", errors="replace"), digest_size=8).hexdigest()
 
 
+PY_SCAN_RUST_VAR = "PY_SCAN_RUST"
+
+
+def _py_scan_lane() -> str:
+    """``"off"`` / ``"auto"`` / ``"force"`` for the Rust Python-source scanner."""
+    raw = os.environ.get(PY_SCAN_RUST_VAR, "").strip().lower()
+    if raw in ("0", "off", "false", "no", "python"):
+        return "off"
+    if raw in ("", "auto"):
+        return "auto"
+    return "force"
+
+
+def _py_scan_kernel():
+    """`py_scan` module when installed, else None (or loud in force mode)."""
+    mode = _py_scan_lane()
+    if mode == "off":
+        return None
+    try:
+        import py_scan
+    except ImportError:
+        if mode == "force":
+            raise RuntimeError(f"{PY_SCAN_RUST_VAR} is set but py_scan is not installed") from None
+        return None
+    if not hasattr(py_scan, "analyze_py_source"):
+        if mode == "force":
+            raise RuntimeError(
+                f"{PY_SCAN_RUST_VAR} is set but py_scan lacks analyze_py_source "
+                "(stale build — run `make rust-install`)"
+            )
+        return None
+    return py_scan
+
+
 def _extract_py_unit(abs_path: Path, rel: str, kind: str) -> dict | None:
     """Read + AST-parse one Python file into its unit dict, or None on read
     error (caller treats unreadable files as absent, mirroring doc_search).
     A SyntaxError degrades to a filename-derived row — findable by path
-    beats dropped."""
+    beats dropped.
+
+    Kernel lane: ``py_scan.analyze_py_source`` parses with
+    ruff_python_parser and returns the module docstring, top-level defs and
+    import candidates (``PY_SCAN_RUST=auto`` default; ``=off`` forces the
+    CPython ``ast`` oracle)."""
     try:
         src = abs_path.read_text(encoding="utf-8", errors="replace")
         mtime = abs_path.stat().st_mtime
     except OSError:
         return None
-    try:
-        tree = ast.parse(src)
-    except SyntaxError:
-        tree = None
-    purpose, details = _split_docstring(ast.get_docstring(tree) if tree else None)
+    kernel = _py_scan_kernel()
+    if kernel is not None:
+        _ok, raw_doc, defs, imports = kernel.analyze_py_source(src)
+        doc = inspect.cleandoc(raw_doc) if raw_doc is not None else None
+        imports_set = set(imports)
+    else:
+        try:
+            tree = ast.parse(src)
+        except SyntaxError:
+            tree = None
+        doc = ast.get_docstring(tree) if tree else None
+        defs = _top_level_names(tree)
+        imports_set = _import_candidates(tree)
+    purpose, details = _split_docstring(doc)
     if not purpose:
         purpose = abs_path.stem.replace("_", " ")
     flags = sorted(set(_ADD_ARGUMENT.findall(src)))
@@ -396,8 +445,8 @@ def _extract_py_unit(abs_path: Path, rel: str, kind: str) -> dict | None:
         "details": details,
         "cli": flags[:_CLI_CAP],
         "subcommands": subs,
-        "defs": _top_level_names(tree),
-        "imports": _import_candidates(tree),
+        "defs": defs,
+        "imports": imports_set,
         "mtime": mtime,
         "hash": _unit_hash(src),
     }

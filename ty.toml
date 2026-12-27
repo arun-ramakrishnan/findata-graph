@@ -50,6 +50,8 @@ include = ["helpers/bench/hyper_community_probe.py"]
 # (kernel-first dispatch keeps a kernel-absent fallback lane).
 [[overrides]]
 include = [
+  "helpers/graph/core_periphery_mle.py",
+  "helpers/graph/hyper_centralities.py",
   "helpers/graph/stats.py",
   "helpers/graph/hyper_trails.py",
   "helpers/graph/scipy_bridge.py",
@@ -58,6 +60,20 @@ include = [
   "helpers/validators/graph_scale_watch.py",
   "helpers/graph/hyper_motifs.py",
   "Mojo/bench/mojo_window_shingles.py",
+]
+
+  [overrides.rules]
+  import-not-found = "warn"
+
+# py_scan: locally-built Rust pyo3 abi3 module (make rust-install) — .so in
+# site-packages with no stubs, same class as graph_kernels. Imported by the
+# script-search AST extractor (and later the static-check scanner) with the
+# Python implementation kept as the fallback oracle.
+[[overrides]]
+include = [
+  "helpers/maintenance/rebuild_script_search.py",
+  "helpers/validators/static_checks.py",
+  "helpers/validators/data_format_checks.py",
 ]
 
   [overrides.rules]

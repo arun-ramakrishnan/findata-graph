@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import os
 import warnings
 from pathlib import Path
 from typing import Any
@@ -60,6 +61,117 @@ METRICS = (
     "eigen_hec",
 )
 
+HYPER_RUST_VAR = "HYPER_RUST"
+
+
+def _hyper_rust_lane() -> str:
+    """``"off"`` / ``"auto"`` / ``"force"`` for the hyper kernel lanes.
+
+    Same house convention as ``helpers/graph/scipy_bridge.py::_bridge_lane``:
+    unset/auto = kernel when it imports, off = the Python oracle, anything
+    else = kernel or a loud RuntimeError.
+    """
+    raw = os.environ.get(HYPER_RUST_VAR, "").strip().lower()
+    if raw in ("0", "off", "false", "no", "python"):
+        return "off"
+    if raw in ("", "auto"):
+        return "auto"
+    return "force"
+
+
+def _load_kernel(name: str):
+    """Import ``graph_kernels`` and require ``name``; house fail/fallback rules."""
+    mode = _hyper_rust_lane()
+    if mode == "off":
+        return None
+    try:
+        import graph_kernels
+    except ImportError:
+        if mode == "force":
+            raise RuntimeError(
+                f"{HYPER_RUST_VAR} is set but graph_kernels is not installed"
+            ) from None
+        return None
+    if not hasattr(graph_kernels, name):
+        if mode == "force":
+            raise RuntimeError(
+                f"{HYPER_RUST_VAR} is set but graph_kernels lacks {name} "
+                "(stale build — run `make rust-install`)"
+            )
+        return None
+    return graph_kernels
+
+
+def _stationary_pi_rust(
+    memberships: dict[str, set[str]],
+    weights: dict[tuple[str, str], float] | None,
+    *,
+    tol: float,
+    max_iter: int,
+) -> dict[str, float] | None:
+    """Incidence-form ``graph_kernels.hyper_stationary_pi``, or None."""
+    import numpy as np
+
+    kernels = _load_kernel("hyper_stationary_pi")
+    if kernels is None:
+        return None
+    nodes = sorted({m for ms in memberships.values() for m in ms})
+    if not nodes:
+        return {}
+    nidx = {n: i for i, n in enumerate(nodes)}
+    indptr = [0]
+    members: list[int] = []
+    wvals: list[float] = []
+    for lbl in memberships:
+        for m in memberships[lbl]:
+            members.append(nidx[m])
+            wvals.append(float((weights or {}).get((lbl, m), 1.0)))
+        indptr.append(len(members))
+    out = kernels.hyper_stationary_pi(
+        np.asarray(indptr, dtype=np.int32),
+        np.asarray(members, dtype=np.int32),
+        np.asarray(wvals, dtype=np.float64),
+        len(nodes),
+        int(max_iter),
+        float(tol),
+    )
+    return {nodes[i]: float(out[i]) for i in range(len(nodes))}
+
+
+def _hyper_s_walk_rust(
+    memberships: dict[str, set[str]], *, s: int
+) -> tuple[dict[tuple[str, ...], float], dict[tuple[str, ...], float]] | None:
+    """Per-hyperedge s-walk betweenness/closeness from ``graph_kernels``, or None."""
+    import numpy as np
+
+    kernels = _load_kernel("hyper_s_walk_centralities")
+    if kernels is None:
+        return None
+    nodes = sorted({m for ms in memberships.values() for m in ms})
+    nidx = {n: i for i, n in enumerate(nodes)}
+    seen: set[frozenset[str]] = set()
+    edge_members: list[tuple[str, ...]] = []
+    for ms in memberships.values():
+        key = frozenset(ms)
+        if key in seen:
+            continue
+        seen.add(key)
+        edge_members.append(tuple(sorted(ms)))
+    indptr = [0]
+    flat: list[int] = []
+    for edge in edge_members:
+        flat.extend(nidx[m] for m in edge)
+        indptr.append(len(flat))
+    betw, close = kernels.hyper_s_walk_centralities(
+        np.asarray(indptr, dtype=np.int32),
+        np.asarray(flat, dtype=np.int32),
+        len(nodes),
+        int(s),
+    )
+    sb = {edge: float(betw[i]) for i, edge in enumerate(edge_members)}
+    sc = {edge: float(close[i]) for i, edge in enumerate(edge_members)}
+    return sb, sc
+
 
 def stationary_pi(
     memberships: dict[str, set[str]],
@@ -82,7 +194,16 @@ def stationary_pi(
     Exact unweighted reduction: unit weights reproduce the HGX matrix
     term-for-term (pinned by test against ``RW_stationary_state``).
     Stationary pi by power iteration from the uniform start.
+
+    Kernel lane: ``graph_kernels.hyper_stationary_pi`` runs the same
+    iteration in incidence form (O(incidences) per step instead of
+    O(nnz(M))), selected by ``HYPER_RUST=auto`` (default); ``=off`` forces
+    the scipy oracle.
     """
+    fast = _stationary_pi_rust(memberships, weights, tol=tol, max_iter=max_iter)
+    if fast is not None:
+        return fast
+
     import numpy as np
     from scipy.sparse import csr_matrix, diags
 
@@ -196,8 +317,12 @@ def compute_centralities(
                 acc.setdefault(m, []).append(score)
         return {m: sum(v) / len(v) for m, v in acc.items()}
 
-    sb_edge = s_betweenness(hg, s=s)
-    sc_edge = s_closeness(hg, s=s)
+    rust_s = _hyper_s_walk_rust(lc_memberships, s=s)
+    if rust_s is not None:
+        sb_edge, sc_edge = rust_s
+    else:
+        sb_edge = s_betweenness(hg, s=s)
+        sc_edge = s_closeness(hg, s=s)
 
     # S15: CEC/ZEC/HEC (Benson, doi:10.1137/18M1203031) are UNIFORM-
     # hypergraph definitions — ZEC/HEC assert it, CEC is only defined for

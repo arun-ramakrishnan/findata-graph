@@ -90,6 +90,13 @@ commit, referenced by nothing). Entry numbers point at
   messages, patch text 165.6 MB → 74.5 MB after noise-exclude — completed.md #407
 
 ## rust/ — Rust toolchain and kernel lanes
+- [`python_rust_duckdb_expansion_2026_12_27.md`](rust/python_rust_duckdb_expansion_2026_12_27.md) —
+  Python→Rust expansion S1–S5: Rust core-periphery MLE (346 s → 7.38 s
+  fit), incidence-form stationary pi (37.82 s → 1.895 s), s-walk
+  centralities (90.71 s → 6.21 s CLI), new `Rust/py_scan` scanner
+  (`static_checks --full` 29.90 s → 5.94 s, script AST 2.43 s → 0.41 s),
+  DuckDB convo parquet read pushdown (8.02 s → 6.45 s); S6 unexecuted —
+  completed.md #626
 - [`rust_compiler_tools_2026_12_22.md`](rust/rust_compiler_tools_2026_12_22.md) —
   rustdoc warning gate + coverage lane + toolchain pin 1.100.1; Miri
   declined (manual recipe kept), TSan parked, LVing declined, ASan

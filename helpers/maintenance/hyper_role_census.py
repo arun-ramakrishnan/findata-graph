@@ -42,7 +42,14 @@ def canon_role(value: str) -> str:
     v = v.replace("ventrue", "venture")
     v = v.replace("substainsial", "substantial")
     # subsidiary spelling variants -> canonical "subsidiary"
-    for _typo in ("subsdiary", "subsiadiary", "subsidairy", "subisidiary", "subisidary", "subsidary"):
+    for _typo in (
+        "subsdiary",
+        "subsiadiary",
+        "subsidairy",
+        "subisidiary",
+        "subisidary",
+        "subsidary",
+    ):
         v = v.replace(_typo, "subsidiary")
     # "fellow subs" is the abbreviated form of "fellow subsidiary"
     if v == "fellow subs":

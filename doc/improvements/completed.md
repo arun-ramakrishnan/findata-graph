@@ -18326,3 +18326,65 @@ Proposal
   LOEO/top-contributor, coverage audit, manifest determinism/hash,
   maturity guard exit 3/0); ruff, md-lint, proposal lifecycle/frontmatter
   clean; report-only, no served/API/company_query change.
+
+## 626. Python→Rust expansion — hypergraph compute kernels, Python-source scanner, DuckDB read pushdown
+
+**Date:** filed + executed 2026-12-27 ·
+**Area:** `Rust/graph_kernels`, `Rust/py_scan`,
+`helpers/graph/core_periphery_mle.py`,
+`helpers/graph/hyper_centralities.py`,
+`helpers/maintenance/rebuild_convo_search.py`,
+`helpers/validators/static_checks.py`,
+`helpers/validators/data_format_checks.py`,
+`helpers/maintenance/rebuild_script_search.py`
+
+Proposal
+`doc/improvements/archive/rust/python_rust_duckdb_expansion_2026_12_27.md`
+(S1–S5 executed; S6 unexecuted — no surviving layout/HySC/PPR-attribution/
+cosine_knn wall after S1–S5). Python oracles stay as `=off` fallbacks via
+`CP_RUST`, `HYPER_RUST`, `PY_SCAN_RUST`.
+
+- **S1 — core-periphery MLE kernel:** `graph_kernels.core_periphery_mle`
+  reproduces CPython `random.Random` (MT19937 seeding, `shuffle`,
+  `sample(range(n), 2)` pool/set branches) and consumes the numpy PCG64
+  `(a, b)` sweep uniforms generated in Python. Dry-run live 18,547-node /
+  3,308-edge fit **346.00 s → 7.38 s** (8.61 s wall); exact equality on
+  small fixtures, ≤3.3e-16 on 40-node random incidence.
+- **S2 — weighted higher-order walk:** `graph_kernels.hyper_stationary_pi`
+  computes the incidence-form power iteration in O(incidences) per step;
+  live largest component **37.82 s → 1.895 s**, max abs diff 3.36e-16,
+  unweighted HGX `RW_stationary_state` parity within 1e-9.
+- **S3 — s-walk centralities:** `graph_kernels.hyper_s_walk_centralities`
+  builds the s-line graph and runs unweighted Brandes betweenness + BFS
+  closeness (networkx normalisations); full live CLI **90.71 s → 6.21 s**
+  with byte-identical stdout.
+- **S4 — Rust Python-source scanner:** new `Rust/py_scan` crate
+  (`ruff_python_parser` 0.0.25, `regex`, rayon, PyO3 abi3) wired into
+  `rebuild_script_search._extract_py_unit` and the AST/token legs of
+  `static_checks.py` + `data_format_checks.py`, with Python retaining
+  message formatters, allowlists, baselines and regex classifiers.
+  `static_checks.py --full` **29.90 s → 5.94 s** (line-identical
+  stdout/stderr), `_extract_py_unit` 750 units **2.43 s → 0.41 s**
+  (0/750 unit-dict diffs, 0/317 residue candidate mismatches).
+- **S5 — DuckDB conversation read pushdown:** one
+  `read_parquet(<all files>, filename=true, file_row_number=true)` query
+  with UTC pin replaces 917 per-file pyarrow `to_pylist()` loops in
+  `rebuild_convo_search._read_files`; **8.02 s → 6.45 s** warm repeat
+  7.86 → 6.52 s, 0 row diffs on 288,541 rows (hashes, `row_no`, naive
+  UTC `ts`, bili columns, `content_hash`). Other S5 candidates measured
+  and left alone (company_query snapshot 1.28 s, harvest --check 10.8 s
+  JSONL parsing, DuckDB `sha256(text)` no faster than Python).
+- **Incidental fixes:** `helpers/research/hyper_peer_probe.py::write_probe_snapshot`
+  now pins `compression="zstd"`; ty type errors in `company_query.py`,
+  `hyper_peer_probe.py`, `quote_event_study.py` fixed (`make types` rc=0);
+  `Rust/deny.toml` allows `Unicode-DFS-2016` for `ruff_unicode_names2`.
+
+**Validation:** 422 targeted pytest cases green under
+`GRAPH_KERNELS_STRICT=1` + `PY_SCAN_RUST=force`;
+`tests/test_data_format_checks.py`, `tests/test_company_query.py`,
+`tests/test_rating_scale.py` (110), `tests/test_hyper_peer_probe.py` +
+`tests/test_quote_event_study.py` (18); `cargo test --workspace`,
+`clippy`, `fmt`, `rust-deny`, ruff, md-lint, `make types` rc=0,
+`make search-fresh` FRESH (rc=0). Pre-existing operator-local coverage
+ledger / route skeleton gaps for `/api/graph/hyper/trail/<path:name>`
+unchanged.

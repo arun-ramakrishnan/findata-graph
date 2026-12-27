@@ -540,3 +540,75 @@ class TestFreshnessAndIncremental:
             )
         finally:
             conn.close()
+
+
+class TestPyScanRustKernel:
+    """S4 (python_rust_duckdb_expansion): py_scan must match the CPython
+    ast oracle for docstrings, top-level defs and statement-list imports."""
+
+    @staticmethod
+    def _require_kernel():
+        gk = pytest.importorskip("py_scan")
+        if not hasattr(gk, "analyze_py_source"):
+            pytest.skip("py_scan lacks analyze_py_source")
+        return gk
+
+    def test_extract_py_unit_kernel_matches_oracle(self, monkeypatch, tmp_path):
+        self._require_kernel()
+        src = _WIDGET_AUDIT + (
+            "\nclass Holder:\n"
+            "    def method(self):\n"
+            "        from nested.pkg import thing\n"
+            "        import os.path\n"
+        )
+        p = tmp_path / "widget_audit.py"
+        p.write_text(src, encoding="utf-8")
+        monkeypatch.setenv("PY_SCAN_RUST", "force")
+        fast = rss._extract_py_unit(p, "helpers/misc/widget_audit.py", "script")
+        monkeypatch.setenv("PY_SCAN_RUST", "off")
+        ref = rss._extract_py_unit(p, "helpers/misc/widget_audit.py", "script")
+        assert fast == ref
+
+    def test_syntax_error_still_indexed_by_path(self, monkeypatch, tmp_path):
+        self._require_kernel()
+        p = tmp_path / "broken.py"
+        p.write_text("def broken(:\n", encoding="utf-8")
+        monkeypatch.setenv("PY_SCAN_RUST", "force")
+        got = rss._extract_py_unit(p, "helpers/broken.py", "script")
+        assert got is not None
+        assert got["purpose"] == "broken"
+        assert got["defs"] == []
+        assert got["imports"] == set()
+
+    def test_force_missing_kernel_is_loud(self, monkeypatch):
+        self._require_kernel()
+        real_import = __import__
+
+        def fake_import(name, *args, **kwargs):
+            if name == "py_scan":
+                raise ImportError("simulated missing extension")
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setenv("PY_SCAN_RUST", "force")
+        monkeypatch.setattr("builtins.__import__", fake_import)
+        with pytest.raises(RuntimeError, match="py_scan is not installed"):
+            rss._py_scan_kernel()
+
+    def test_parse_py_units_preserves_order_and_read_errors(self, tmp_path):
+        gk = self._require_kernel()
+        if not hasattr(gk, "parse_py_units"):
+            pytest.skip("py_scan lacks parse_py_units")
+        a = tmp_path / "a.py"
+        b = tmp_path / "b.py"
+        a.write_text('"""A."""\nimport os\n', encoding="utf-8")
+        b.write_text("def f(:\n", encoding="utf-8")
+        missing = tmp_path / "missing.py"
+        rows = gk.parse_py_units([str(b), str(missing), str(a)])
+        assert len(rows) == 3
+        assert rows[0][0] is False
+        assert rows[1] is None
+        ok, doc, defs, imports = rows[2]
+        assert ok is True
+        assert doc == "A."
+        assert defs == []
+        assert imports == ["os"]

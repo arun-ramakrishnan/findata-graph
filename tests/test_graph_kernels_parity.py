@@ -66,8 +66,11 @@ ALPHAS = (0.5, 0.85, 0.95)
 EXPORTED_LANES = (
     "all_pairs_bfs_stats",
     "brandes_fold_sources",
+    "core_periphery_mle",
     "fa2_repulsion_force",
     "hop_hist_sources",
+    "hyper_s_walk_centralities",
+    "hyper_stationary_pi",
     "limited_bfs_sources",
     "motif_null_census",
     "personalized_pagerank",

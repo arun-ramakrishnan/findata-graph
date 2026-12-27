@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Typed parser for company_metrics value strings (S4).
 
 Observed live formats: plain numerics, Indian/US currency magnitudes

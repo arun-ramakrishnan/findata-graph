@@ -610,12 +610,14 @@ rust-machete:   ## cargo-machete unused-dependency scan of Rust/ (advisory leg; 
 > 	echo "SKIP rust-machete: not installed (cargo install cargo-machete --locked)"; \
 > fi
 
-rust-install:   ## Release-build cosine_knn + graph_kernels, install the abi3 modules into venv site-packages (SKIPs without cargo; embed_cache stays backup-only — never installed; rust_language_tooling S4)
+rust-install:   ## Release-build cosine_knn + graph_kernels + py_scan, install the abi3 modules into venv site-packages (SKIPs without cargo; embed_cache stays backup-only — never installed; rust_language_tooling S4)
 > @if command -v cargo >/dev/null 2>&1 || [ -x "$$HOME/.cargo/bin/cargo" ]; then \
 > 	cd Rust && PATH="$$HOME/.cargo/bin:$$PATH" cargo build --release -p cosine_knn && \
 > 	PATH="$$HOME/.cargo/bin:$$PATH" cargo build --release -p graph_kernels && \
+> 	PATH="$$HOME/.cargo/bin:$$PATH" cargo build --release -p py_scan && \
 > 	python3 -c "import shutil, sysconfig; shutil.copyfile('target/release/libcosine_knn.so', sysconfig.get_paths()['purelib'] + '/cosine_knn.abi3.so'); print('installed cosine_knn.abi3.so')" && \
-> 	python3 -c "import shutil, sysconfig; shutil.copyfile('target/release/libgraph_kernels.so', sysconfig.get_paths()['purelib'] + '/graph_kernels.abi3.so'); print('installed graph_kernels.abi3.so')"; \
+> 	python3 -c "import shutil, sysconfig; shutil.copyfile('target/release/libgraph_kernels.so', sysconfig.get_paths()['purelib'] + '/graph_kernels.abi3.so'); print('installed graph_kernels.abi3.so')" && \
+> 	python3 -c "import shutil, sysconfig; shutil.copyfile('target/release/libpy_scan.so', sysconfig.get_paths()['purelib'] + '/py_scan.abi3.so'); print('installed py_scan.abi3.so')"; \
 > else \
 > 	echo "SKIP rust-install: cargo not installed"; \
 > fi

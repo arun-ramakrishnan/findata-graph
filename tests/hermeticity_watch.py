@@ -88,7 +88,9 @@ def is_live_path(p: object) -> bool:
         resolved = Path(s).resolve()
     except OSError:
         return False
-    if not resolved.is_relative_to(MEMORY_ROOT):
+    # memory is a symlink to /mnt/data/findata-graph/memory on this host;
+    # resolve the root too so both symlinked and literal paths classify.
+    if not resolved.is_relative_to(MEMORY_ROOT.resolve()):
         return False
     return not _test_owned(resolved)
 

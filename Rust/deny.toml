@@ -43,6 +43,9 @@ allow = [
   "BSD-3-Clause",
   "ISC",
   "Unicode-3.0",
+  # ruff_unicode_names2 (via ruff_python_parser → py_scan): OSI-approved
+  # Unicode data license for Unicode name tables; not the same as Unicode-3.0.
+  "Unicode-DFS-2016",
   "Zlib",
   "CDLA-Permissive-2.0",
   # tiny-keccak (via ahash → arrow → duckdb/embed_cache): CC0, FSF-free
@@ -65,6 +68,11 @@ version = "*"
 [[licenses.exceptions]]
 allow = ["AGPL-3.0-or-later"]
 name = "graph_kernels"
+version = "*"
+
+[[licenses.exceptions]]
+allow = ["AGPL-3.0-or-later"]
+name = "py_scan"
 version = "*"
 [sources]
 unknown-registry = "warn"

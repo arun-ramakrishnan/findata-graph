@@ -28,11 +28,39 @@ from __future__ import annotations
 
 import ast
 import functools
+import os
 import sys
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SCAN_ROOTS = [PROJECT_ROOT / "helpers", PROJECT_ROOT / "app.py"]
+
+PY_SCAN_RUST_VAR = "PY_SCAN_RUST"
+
+
+def _py_scan_lane() -> str:
+    """``"off"`` / ``"auto"`` / ``"force"`` for the Rust Python-source scanner."""
+    raw = os.environ.get(PY_SCAN_RUST_VAR, "").strip().lower()
+    if raw in ("0", "off", "false", "no", "python"):
+        return "off"
+    if raw in ("", "auto"):
+        return "auto"
+    return "force"
+
+
+def _py_scan_kernel():
+    """`py_scan` module when installed, else None (or loud in force mode)."""
+    mode = _py_scan_lane()
+    if mode == "off":
+        return None
+    try:
+        import py_scan
+    except ImportError:
+        if mode == "force":
+            raise RuntimeError(f"{PY_SCAN_RUST_VAR} is set but py_scan is not installed") from None
+        return None
+    return py_scan
+
 
 DATA_LANE_MODULES = {
     "helpers/graph/hyper_arrow.py",
@@ -136,7 +164,14 @@ def _docstring_spans(tree: ast.AST) -> set[int]:
 def scan_zstd_violations(scope: set[Path] | None = None) -> dict[str, str]:  # noqa: C901 — one walk, three node kinds (call/const/fstr)
     """{site_key: description} for parquet writes missing zstd."""
     out: dict[str, str] = {}
-    for path in _iter_py(scope):
+    paths = _iter_py(scope)
+    kernel = _py_scan_kernel()
+    if kernel is not None and hasattr(kernel, "scan_zstd_findings"):
+        rels = [_rel(path) for path in paths]
+        for key, desc in kernel.scan_zstd_findings([str(p) for p in paths], rels):
+            out.setdefault(key, desc)
+        return out
+    for path in paths:
         tree = _parsed_python(path)
         if tree is None:
             continue

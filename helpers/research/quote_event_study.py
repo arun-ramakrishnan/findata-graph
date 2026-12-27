@@ -24,7 +24,7 @@ import statistics
 import sys
 from bisect import bisect_right
 from collections import defaultdict
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -45,7 +45,7 @@ SEED = 42
 BOOTSTRAP_RESAMPLES = 2000
 PERMUTATION_RESAMPLES = 10000
 TYPED_KINDS = ("catch_all", "sector_commentary")
-CONFIRM_CUTOFF = datetime(2026, 12, 26, 22, 0, tzinfo=timezone.utc)
+CONFIRM_CUTOFF = datetime(2026, 12, 26, 22, 0, tzinfo=UTC)
 CONFIRM_MANIFEST = (
     _REPO_ROOT / "bench_data" / "alpha_research" / "quote_dated_followup_manifest.json"
 )
@@ -152,7 +152,7 @@ def _summarize(per_h: dict[int, dict[str, Any]], horizons: tuple[int, ...]) -> l
     return rows
 
 
-def study_quotes(
+def study_quotes(  # noqa: C901  # event-level event-study pipeline with peer/cutoff/strata branches
     events: list[dict[str, Any]],
     tickers: dict[str, str],
     prices: dict[str, list[tuple[Any, float, float]]],
@@ -192,7 +192,7 @@ def study_quotes(
                     strata[g][value][h]["no_price"] += 1
             continue
 
-        idx = bisect_right(bar_dates[ticker], ev_date)
+        idx = bisect_right(bar_dates.get(ticker, []), ev_date)
         if idx >= len(bars):
             for h in horizons:
                 per_h[h]["censored"] += 1
@@ -207,7 +207,7 @@ def study_quotes(
             pbars = prices.get(pticker) if pticker else None
             if not pbars:
                 continue
-            pidx = bisect_right(bar_dates[pticker], ev_date)
+            pidx = bisect_right(bar_dates.get(pticker, []), ev_date)
             if pidx >= len(pbars):
                 continue
             for h in horizons:
@@ -383,7 +383,7 @@ def dedupe_events(
     return dedup, meta
 
 
-def collect_outcomes(
+def collect_outcomes(  # noqa: C901  # per-horizon + peer-return outcome accumulation
     events: list[dict[str, Any]],
     tickers: dict[str, str],
     prices: dict[str, list[tuple[Any, float, float]]],
@@ -424,7 +424,7 @@ def collect_outcomes(
             for h in horizons:
                 per_h[h]["no_price"] += 1
             continue
-        idx = bisect_right(bar_dates[ticker], ev_date)
+        idx = bisect_right(bar_dates.get(ticker, []), ev_date)
         if idx >= len(bars):
             for h in horizons:
                 per_h[h]["censored"] += 1
@@ -668,7 +668,7 @@ def top_contributors(pairs: list[tuple[str, float]], *, top: int = 5) -> dict[st
     for entity, value in pairs:
         by_entity[entity].append(value)
     n = len(pairs)
-    stats = [
+    stats: list[dict[str, Any]] = [
         {
             "entity": entity,
             "count": len(vals),
@@ -687,7 +687,7 @@ def top_contributors(pairs: list[tuple[str, float]], *, top: int = 5) -> dict[st
     }
 
 
-def coverage_audit(events: list[dict[str, Any]], con, sources=None) -> list[dict[str, Any]]:
+def coverage_audit(events: list[dict[str, Any]], con, sources=None) -> list[dict[str, Any]]:  # noqa: C901  # multi-store typed-entity coverage audit
     """Explain typed `catch_all`/`sector_commentary` zero-ticker rows."""
     grouped: dict[tuple[str, str], dict[str, Any]] = {}
     for ev in events:
@@ -706,7 +706,7 @@ def coverage_audit(events: list[dict[str, Any]], con, sources=None) -> list[dict
         ph = ",".join("?" for _ in names)
         try:
             for r in con.execute(
-                f"SELECT name, entity_type, ticker, cin, normalized_name FROM entities "
+                f"SELECT name, entity_type, ticker, cin, normalized_name FROM entities "  # noqa: S608  # ?-bound IN builder
                 f"WHERE name IN ({ph})",
                 names,
             ).fetchall():
@@ -716,27 +716,27 @@ def coverage_audit(events: list[dict[str, Any]], con, sources=None) -> list[dict
                     "cin": r["cin"],
                     "normalized_name": r["normalized_name"],
                 }
-        except Exception:  # noqa: BLE001 — audit degrades, never crashes
+        except Exception:  # noqa: BLE001, S110  # audit degrades, never crashes
             pass
         try:
             for r in con.execute(
-                f"SELECT entity_name, identifier_type, identifier_value FROM entity_identifiers "
+                f"SELECT entity_name, identifier_type, identifier_value FROM entity_identifiers "  # noqa: S608  # ?-bound IN builder
                 f"WHERE entity_name IN ({ph})",
                 names,
             ).fetchall():
                 identifiers[r["entity_name"]].append(
                     (str(r["identifier_type"]), str(r["identifier_value"]))
                 )
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110  # audit degrades, never crashes
             pass
         try:
             for r in con.execute(
-                f"SELECT entity_name, status FROM entity_resolution_status "
+                f"SELECT entity_name, status FROM entity_resolution_status "  # noqa: S608  # ?-bound IN builder
                 f"WHERE entity_name IN ({ph})",
                 names,
             ).fetchall():
                 resolution[r["entity_name"]] = str(r["status"])
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110  # audit degrades, never crashes
             pass
 
     listing_isin: dict[str, list[str]] = defaultdict(list)
@@ -757,7 +757,7 @@ def coverage_audit(events: list[dict[str, Any]], con, sources=None) -> list[dict
                     for r in sources.fetch(
                         "sources",
                         "exchange_listings",
-                        f"SELECT isin, exchange, symbol FROM {{t}} WHERE isin IN ({ph})",
+                        f"SELECT isin, exchange, symbol FROM {{t}} WHERE isin IN ({ph})",  # noqa: S608  # ?-bound IN builder
                         isins,
                     ):
                         listing_isin[str(r[0])].append(f"{r[1]}:{r[2]}")
@@ -766,11 +766,11 @@ def coverage_audit(events: list[dict[str, Any]], con, sources=None) -> list[dict
                 for r in sources.fetch(
                     "sources",
                     "exchange_listings",
-                    f"SELECT name, exchange, symbol FROM {{t}} WHERE UPPER(TRIM(name)) IN ({ph})",
+                    f"SELECT name, exchange, symbol FROM {{t}} WHERE UPPER(TRIM(name)) IN ({ph})",  # noqa: S608  # ?-bound IN builder
                     norm_names,
                 ):
                     listing_name[str(r[0]).strip().upper()].append(f"{r[1]}:{r[2]}")
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110  # audit degrades, never crashes
             pass
 
     rows: list[dict[str, Any]] = []
@@ -999,14 +999,14 @@ def _ids_dates_hash(rows: list[tuple[Any, Any, Any]]) -> tuple[str, int, int]:
         [
             int(qid),
             str(entity),
-            (_as_date(vf).isoformat() if _as_date(vf) is not None else None),
+            (d.isoformat() if (d := _as_date(vf)) is not None else None),
         ]
         for qid, entity, vf in sorted(rows, key=lambda r: int(r[0]))
     ]
     digest = hashlib.sha256(
         json.dumps(normalized, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
-    max_id = max((row[0] for row in normalized), default=0)
+    max_id = max((int(row[0]) for row in rows), default=0)
     return digest, len(normalized), max_id
 
 
@@ -1127,7 +1127,7 @@ def count_matured_events(
         bars = prices.get(ticker) if ticker else None
         if not bars or ev_date is None:
             continue
-        idx = bisect_right(bar_dates[ticker], ev_date)
+        idx = bisect_right(bar_dates.get(ticker, []), ev_date)
         if idx + horizon >= len(bars):
             continue
         peers_ok = False

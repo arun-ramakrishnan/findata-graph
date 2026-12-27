@@ -1,0 +1,17 @@
+[package]
+name = "py_scan"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"  # repo root LICENSE; first-party crate
+
+[lib]
+name = "py_scan"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
+rayon = "1.10"
+ruff_python_ast = "0.0.25"
+ruff_python_parser = "0.0.25"
+ruff_text_size = "0.0.25"
+regex = "1.13"

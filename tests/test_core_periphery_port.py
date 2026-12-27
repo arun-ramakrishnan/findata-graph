@@ -191,3 +191,141 @@ def test_lane_payload_is_the_api_scalar_shape():
         "seed": 3,
         "n_iter": 15,
     }
+
+
+class TestRustKernelParity:
+    """S1 (python_rust_duckdb_expansion): graph_kernels.core_periphery_mle
+    must match the Python oracle, including both CPython sample branches
+    (pool for n <= 21, set above), greedy_start, and seed handling."""
+
+    @staticmethod
+    def _inc(n: int, k: int) -> dict[str, list[str]]:
+        rng = random.Random(3)
+        names = [f"N{i}" for i in range(n)]
+        return {f"e{j}": rng.sample(names, rng.randint(2, min(8, n))) for j in range(k)}
+
+    @staticmethod
+    def _require_kernel():
+        gk = pytest.importorskip("graph_kernels")
+        if not hasattr(gk, "core_periphery_mle"):
+            pytest.skip("graph_kernels lacks core_periphery_mle")
+        return gk
+
+    @pytest.mark.parametrize("n,k", [(8, 4), (40, 15)])
+    @pytest.mark.parametrize("greedy", [False, True])
+    @pytest.mark.parametrize("seed", [0, 42])
+    def test_kernel_matches_python_oracle(self, monkeypatch, n, k, greedy, seed):
+        self._require_kernel()
+        inc = self._inc(n, k)
+        monkeypatch.setenv("CP_RUST", "force")
+        fast = core_periphery_mle(inc, seed=seed, n_iter=25, greedy_start=greedy)
+        monkeypatch.setenv("CP_RUST", "off")
+        ref = core_periphery_mle(inc, seed=seed, n_iter=25, greedy_start=greedy)
+        assert set(fast) == set(ref)
+        assert _max_abs_diff(fast, ref) < 1e-12
+
+    def test_force_with_seed_none_is_loud(self, monkeypatch):
+        self._require_kernel()
+        monkeypatch.setenv("CP_RUST", "force")
+        with pytest.raises(RuntimeError, match="seed is None"):
+            core_periphery_mle(_CHAIN, seed=None, n_iter=5)
+
+    def test_force_missing_kernel_is_loud(self, monkeypatch):
+        self._require_kernel()
+        import helpers.graph.core_periphery_mle as mod
+
+        real_import = __import__
+
+        def fake_import(name, *args, **kwargs):
+            if name == "graph_kernels":
+                raise ImportError("simulated missing extension")
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setenv("CP_RUST", "force")
+        monkeypatch.setattr("builtins.__import__", fake_import)
+        with pytest.raises(RuntimeError, match="graph_kernels is not installed"):
+            mod.core_periphery_mle(_CHAIN, seed=42, n_iter=5)
+
+
+class TestStationaryPiRustParity:
+    """S2 (python_rust_duckdb_expansion): graph_kernels.hyper_stationary_pi
+    (incidence form) must match the scipy oracle within float noise."""
+
+    def test_kernel_matches_python_oracle(self, monkeypatch):
+        from helpers.graph.hyper_centralities import stationary_pi
+
+        gk = pytest.importorskip("graph_kernels")
+        if not hasattr(gk, "hyper_stationary_pi"):
+            pytest.skip("graph_kernels lacks hyper_stationary_pi")
+        inc = {
+            "e0": {"A", "B", "C", "D"},
+            "e1": {"C", "D", "E"},
+            "e2": {"A", "E", "F"},
+            "e3": {"B", "F"},
+        }
+        weights = {("e0", "A"): 2.5, ("e1", "E"): 0.5, ("e2", "F"): 3.0}
+        monkeypatch.setenv("HYPER_RUST", "force")
+        fast = stationary_pi(inc, weights=weights, tol=1e-12, max_iter=500)
+        monkeypatch.setenv("HYPER_RUST", "off")
+        ref = stationary_pi(inc, weights=weights, tol=1e-12, max_iter=500)
+        assert set(fast) == set(ref)
+        assert max(abs(fast[k] - ref[k]) for k in ref) < 1e-12
+
+    def test_unweighted_reduction_matches_hgx_in_kernel(self, monkeypatch):
+        from helpers.graph.hyper_centralities import stationary_pi
+
+        gk = pytest.importorskip("graph_kernels")
+        if not hasattr(gk, "hyper_stationary_pi"):
+            pytest.skip("graph_kernels lacks hyper_stationary_pi")
+        import warnings
+
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore")
+            from hypergraphx import Hypergraph
+            from hypergraphx.dynamics.randwalk import RW_stationary_state
+
+        hg = Hypergraph(edge_list=[("A", "B", "C"), ("C", "D")])
+        ref = dict(zip(hg.get_nodes(), RW_stationary_state(hg), strict=True))
+        monkeypatch.setenv("HYPER_RUST", "force")
+        ours = stationary_pi({"e1": {"A", "B", "C"}, "e2": {"C", "D"}})
+        for n, v in ref.items():
+            assert abs(ours[n] - v) < 1e-9
+
+    def test_zero_mass_is_an_error(self, monkeypatch):
+        from helpers.graph.hyper_centralities import stationary_pi
+
+        gk = pytest.importorskip("graph_kernels")
+        if not hasattr(gk, "hyper_stationary_pi"):
+            pytest.skip("graph_kernels lacks hyper_stationary_pi")
+        monkeypatch.setenv("HYPER_RUST", "force")
+        with pytest.raises(ValueError, match="walk undefined"):
+            stationary_pi({"e1": {"A"}})
+
+
+class TestHyperSCentralitiesRustParity:
+    """S3 (python_rust_duckdb_expansion): graph_kernels.hyper_s_walk_centralities
+    must match the hypergraphx/networkx oracle for s=1 and s=2."""
+
+    INC = {
+        "e0": ["A", "B", "C", "D"],
+        "e1": ["C", "D", "E"],
+        "e2": ["E", "F", "G"],
+        "e3": ["A", "F"],
+    }
+
+    @pytest.mark.parametrize("s", [1, 2])
+    def test_kernel_matches_python_oracle(self, monkeypatch, s):
+        from helpers.graph.hyper_centralities import compute_centralities
+
+        gk = pytest.importorskip("graph_kernels")
+        if not hasattr(gk, "hyper_s_walk_centralities"):
+            pytest.skip("graph_kernels lacks hyper_s_walk_centralities")
+        monkeypatch.setenv("HYPER_RUST", "force")
+        fast = compute_centralities(
+            {k: list(v) for k, v in self.INC.items()}, s=s, allow_giant=True
+        )
+        monkeypatch.setenv("HYPER_RUST", "off")
+        ref = compute_centralities({k: list(v) for k, v in self.INC.items()}, s=s, allow_giant=True)
+        for metric in ("ho_pagerank", "s_betweenness", "s_closeness"):
+            assert set(fast[metric]) == set(ref[metric])
+            assert max(abs(fast[metric][k] - ref[metric][k]) for k in ref[metric]) < 1e-12

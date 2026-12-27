@@ -42,6 +42,14 @@ entry number and stale DONE pointers):
 
 ## Archived proposals
 
+- *(archived 2026-12-27)* — `python_rust_duckdb_expansion_2026_12_27`
+  (rust/, filed + executed 2026-12-27, completed.md #626 — S1–S5: Rust
+  `core_periphery_mle` 346 → 7.38 s fit, incidence-form `stationary_pi`
+  37.82 → 1.895 s, `hyper_s_walk_centralities` 90.71 → 6.21 s CLI, new
+  `Rust/py_scan` scanner (`static_checks --full` 29.90 → 5.94 s,
+  `_extract_py_unit` 2.43 → 0.41 s), DuckDB convo parquet read pushdown
+  8.02 → 6.45 s; S6 unexecuted)
+
 - *(archived 2026-12-27, deferred)* — `quote_dated_followup_2026_12_26`
   (data/, filed 2026-12-26, Q1/Q2 executed 2026-12-27, completed.md #625 —
   Q1 dedup 13w N=843 median +0.0066, entity CI `[-0.0034, +0.0158]`,
