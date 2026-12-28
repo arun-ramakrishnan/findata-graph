@@ -18466,3 +18466,45 @@ clean, `make rust-install` installed `zstd_mt.abi3.so`, `make rust-deny` ok,
 `make types` rc=0, ruff format/check clean, `pytest -q` 5 targeted test
 modules: 100 passed, 1 skipped (quack-served by design), `static_checks` and
 `make md-lint` clean.
+
+## 629. Python core follow-up — set-based semantic_peer SQL and residual loop fixes
+
+**Date:** filed + executed 2026-12-28 ·
+**Proposal:** `doc/improvements/archive/rust/python_core_remaining_sql_and_python_fixes_2026_12_28.md`
+
+Operator asked whether more of the Python core should move to Rust and DuckDB
+SQL now, then directed: "ok write a proposal with sql item and also add the
+secondary items in it as slices and fix them all". Survey verdict: no new
+Rust port is justified; one DuckDB SQL N+1 and three residual loop costs were
+fixed.
+
+- **S1 — set-based semantic_peer DuckDB SQL:** new
+  `helpers/graph/query.py::semantic_neighbors_all` runs ONE query over
+  `v_embeddings` (top-k cosine per embedded company, score `1 - d^2/2` on
+  DOUBLE, self excluded, `d < sqrt(2)`). `enrich_relations.build_semantic_peer_edges`
+  uses it once instead of calling `semantic_neighbors` for all 32,031 companies
+  while only 1,221 have embeddings (measured 21.01 ms/call → 672.9 s projected);
+  live run **7.71 s**, 8,919 pairs, dry-run fresh 1,735. `apply_semantic_peer_edges`
+  gained a DuckDB `INSERT OR IGNORE … SELECT unnest(…)` batch path; `"symmetric"`
+  is quoted in both SQL strings (unquoted is a DuckDB parser error). Parity: 25-company
+  live sample 0 mismatches; synthetic `TestSemanticPeer` + `TestSemanticNeighborsAll`.
+- **S2 — positional DuckDB rows:** `extract_relations._load_existing_edges` uses
+  `helpers.core.db_engine.positional_rows` (`fetchall_tuples`), 113,835 rows:
+  **216.7 / 257.7 / 213.8 ms** vs 459.8 / 426.9 / 428.5 ms; full dry-run CLI
+  3.04 s vs 4.29 s. Tests: `TestLoadExistingEdgesPositional`.
+- **S3 — bili_sessions union parse:** new `_wanted_index_paths(only)` makes
+  `_session_analysis` parse the union of files naming any wanted session once per
+  run instead of thrashing `lru_cache(maxsize=4)` over per-session subsets.
+  `--top 20 --json` 9.23/8.46 s (29 `parse_log` calls) → **4.99/5.15 s (10 calls)**;
+  default 7d 12.47/12.54 s (39 calls) → **6.76/6.74 s (10 calls)**; JSON output
+  byte-identical. Tests: `test_wanted_union_parses_each_file_once`.
+- **S4 — subset dense `eigh`:** `hyper_spectral_cluster._eigenvectors` uses
+  `eigh(lap.toarray(), subset_by_index=[1, upper])` instead of the full spectrum;
+  fresh `make hyper-spectral-check` **4.33 s** (was 5.61 s), max ARI 0.0577 @ order
+  106 ≤ 0.15; order-106 eigen step 1.12 → 0.20 s. New tests for subset parity and
+  small-matrix edges.
+
+**Validation:** targeted pytest 386 passed + `tests/test_semantic_neighbors.py` 29
+passed; ruff format/check clean; `make types` rc=0 (17 pre-existing warnings);
+`static_checks` all pass; `make md-lint` clean. `make search-fresh` APPLY parked
+by operator directive (2026-12-28) and not run.

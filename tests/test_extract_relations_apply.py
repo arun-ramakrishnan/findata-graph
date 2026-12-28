@@ -443,3 +443,43 @@ def test_generator_survives_forced_batch_fallback(tmp_path):
         assert rows == [("A", "B"), ("B", "C")]
     finally:
         con.close()
+
+
+class TestLoadExistingEdgesPositional:
+    """S2 of python_core_remaining_sql_and_python_fixes_2026_12_28."""
+
+    def test_uses_fetchall_tuples_when_available(self):
+        class _Cursor:
+            def fetchall(self):
+                raise AssertionError("positional fetchall_tuples must be preferred")
+
+            def fetchall_tuples(self):
+                return [("A", "B", "jv_with"), ("B", "C", "competes_with")]
+
+        class _Conn:
+            def execute(self, sql):
+                return _Cursor()
+
+        assert ER._load_existing_edges(_Conn()) == {
+            ("A", "B", "jv_with"),
+            ("B", "C", "competes_with"),
+        }
+
+    def test_round_trips_through_funnel_cursor(self, tmp_path):
+        db = tmp_path / "edges.duckdb"
+        setup = duckdb.connect(str(db))
+        setup.execute(
+            "CREATE TABLE graph_edges (source VARCHAR, target VARCHAR, edge_type VARCHAR)"
+        )
+        setup.execute(
+            "INSERT INTO graph_edges VALUES ('A','B','jv_with'), ('B','C','competes_with')"
+        )
+        setup.close()
+        con = connect_funnel(db)
+        try:
+            assert ER._load_existing_edges(con) == {
+                ("A", "B", "jv_with"),
+                ("B", "C", "competes_with"),
+            }
+        finally:
+            con.close()

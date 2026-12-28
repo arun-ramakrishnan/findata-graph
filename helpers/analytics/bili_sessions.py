@@ -576,6 +576,26 @@ def reset_caches() -> None:
     _SID_INDEX = {}
 
 
+def _wanted_index_paths(only: frozenset[str] | None) -> tuple[Path, ...] | None:
+    """Union of every log file naming any session in ``only``, as one parse key.
+
+    The CLI table passes the whole kept-session set as ``only``. Each
+    session's own ``containing`` subset differs, so caching per-session tuples
+    under ``lru_cache(maxsize=4)`` evicted and re-parsed the same 10 MB log
+    files (measured 2026-12-28: 39 ``parse_log`` calls over 10 unique files
+    for the default 7d table, 29 over 10 for ``--top 20``). Parsing the union
+    once gives every row in the run the same cache key; a bucket built from
+    the union is identical because ``sid_log_index(only)`` returns every file
+    naming the session and ``parse_logs(..., session_filter=only)`` keeps only
+    wanted sessions' lines.
+    """
+    if not only:
+        return None
+    idx = sid_log_index(only)
+    paths = sorted({p for ps in idx.values() for p in ps})
+    return tuple(paths) if paths else None
+
+
 def _session_analysis(
     log_path: Path | list[Path] | tuple[Path, ...] | None,
     sid: str,
@@ -598,7 +618,8 @@ def _session_analysis(
     if isinstance(log_path, (list, tuple)):
         if not log_path:
             return None
-        index = _index_paths(tuple(dict.fromkeys(log_path)), only)
+        paths = _wanted_index_paths(only) or tuple(dict.fromkeys(log_path))
+        index = _index_paths(paths, only)
     else:
         index = _family_index(log_path, only)
     return index.get(sid.split("|", 1)[0]) or index.get(sid)

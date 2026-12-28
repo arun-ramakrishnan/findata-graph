@@ -28,6 +28,7 @@ from helpers.graph.query import (  # noqa: E402
     clear_graph_cache,
     connect,
     semantic_neighbors,
+    semantic_neighbors_all,
 )
 from tests.schema import ENTITY_TAGS  # noqa: E402
 
@@ -298,6 +299,36 @@ class TestSemanticNeighbors:
 
     def test_empty_string_company_safe(self, gcon):
         assert semantic_neighbors(gcon, "", k=5) == []
+
+
+class TestSemanticNeighborsAll:
+    """Set-based companion used by enrich_relations (2026-12-28)."""
+
+    def test_matches_per_company_path_for_every_company(self, gcon):
+        all_map = semantic_neighbors_all(gcon, k=3)
+        assert set(all_map) == set(COMPANIES)
+        for company in COMPANIES:
+            assert all_map[company] == semantic_neighbors(gcon, company, k=3)
+
+    def test_k_zero_returns_empty(self, gcon):
+        assert semantic_neighbors_all(gcon, k=0) == {}
+        assert semantic_neighbors_all(gcon, k=-5) == {}
+
+    def test_empty_embeddings_returns_empty(self, tmp_path):
+        db_path = tmp_path / "no_emb.db"
+        conn = _build_synthetic_db(db_path, with_embeddings=False)
+        conn.close()
+        clear_graph_cache()
+        con = connect(db_path=db_path)
+        try:
+            assert semantic_neighbors_all(con, k=5) == {}
+        finally:
+            con.close()
+            clear_graph_cache()
+
+    def test_unknown_company_absent(self, gcon):
+        all_map = semantic_neighbors_all(gcon, k=3)
+        assert "Does Not Exist" not in all_map
 
 
 # --------------------------------------------------------------------------- #

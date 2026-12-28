@@ -107,3 +107,24 @@ def test_mixed_orders_carry_no_taxonomy_signal(grid):
     for order in (1, 5, 10, 15):
         ari_sector, _ = _ari(grid, order, m=8, k=4)
         assert ari_sector < 0.1, f"order {order}: {ari_sector:+.4f}"
+
+
+def test_eigenvectors_are_lowest_nontrivial_subset(grid):
+    """S4: subset eigh returns the same lowest m+1 eigenpairs as full eigh."""
+    from scipy.linalg import eigh as dense_eigh
+
+    lap = grid["laps"][THEME_ORDER]
+    w, _ = dense_eigh(lap.toarray())
+    got = hsc._eigenvectors(lap, 8)
+    assert got.shape == (lap.shape[0], 8)
+    assert np.allclose(got.T @ got, np.eye(8), atol=1e-10)
+    rayleigh = np.diag(got.T @ lap.toarray() @ got)
+    assert np.allclose(rayleigh, w[1:9], atol=1e-8)
+
+
+def test_eigenvectors_small_matrix_edge_cases():
+    from scipy import sparse
+
+    assert hsc._eigenvectors(sparse.csr_array(np.zeros((1, 1))), 8).shape == (1, 0)
+    assert hsc._eigenvectors(sparse.csr_array(np.eye(3)), 0).shape == (3, 0)
+    assert hsc._eigenvectors(sparse.csr_array(np.eye(3)), 8).shape == (3, 2)

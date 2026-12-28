@@ -5587,6 +5587,68 @@ def _semantic_neighbors_cosine(
     return out
 
 
+def semantic_neighbors_all(
+    con: duckdb.DuckDBPyConnection,
+    k: int = 10,
+) -> dict[str, list[tuple[str, str, float]]]:
+    """Top-k cosine neighbours for EVERY embedded company in one SQL pass.
+
+    Set-based companion to :func:`semantic_neighbors`: same candidate set
+    (``v_embeddings``, self excluded), same ``d < sqrt(2)`` cut for unit
+    vectors and the same ``1 - d*d/2`` score conversion as
+    :func:`_semantic_neighbors_cosine`. Returns
+    ``{company_name: [(other_name, sector_classification, score), ...]}``
+    ordered by distance ascending (ties: ``other_id`` ascending), top-k per
+    company. Companies without an embedding get no entry.
+
+    Why: ``enrich_relations.build_semantic_peer_edges`` used to call
+    ``semantic_neighbors`` once per company in ``entities`` (32,031) while
+    ``v_embeddings`` holds 1,221 rows; every company without an embedding
+    still paid three wire round-trips (COUNT(*), dim, lookup). Measured
+    2026-12-28: 21.01 ms/call → 672.9 s projected; this one query returns
+    all top-k pairs for the embedded set in ~6 s.
+    """
+    k = max(0, int(k))
+    if k == 0:
+        return {}
+    try:
+        _row = con.execute("SELECT COUNT(*) FROM v_embeddings").fetchone()
+        n = _row[0] if _row is not None else 0
+    except Exception:
+        return {}
+    if n == 0:
+        return {}
+    rows = con.execute(
+        """
+        WITH pairs AS (
+            SELECT a.company_name AS company,
+                   b.id AS other_id,
+                   array_distance(a.embedding, b.embedding) AS d
+            FROM v_embeddings a
+            JOIN v_embeddings b ON a.company_name != b.company_name
+        ), ranked AS (
+            SELECT company, other_id, d,
+                   row_number() OVER (
+                       PARTITION BY company ORDER BY d ASC, other_id ASC
+                   ) AS rn
+            FROM pairs
+            WHERE d < 1.4142135623730951
+        )
+        SELECT r.company, v.name, v.sector_classification,
+               1 - CAST(r.d AS DOUBLE) * CAST(r.d AS DOUBLE) / 2
+        FROM ranked r
+        JOIN v_node v ON v.id = r.other_id AND v.kind = 'company'
+        WHERE r.rn <= ?
+        ORDER BY r.company, r.rn
+        """,  # noqa: S608  # no user input; fixed identifiers and one ?-bound int
+        [k],
+    ).fetchall()
+    out: dict[str, list[tuple[str, str, float]]] = {}
+    for company, other, sector, score in rows:
+        out.setdefault(company, []).append((other, sector, score))
+    return out
+
+
 # --------------------------------------------------------------------------- #
 # Note-embedding wrappers (sql_capability_unlocks A2 — v_note_embeddings)
 #

@@ -103,7 +103,7 @@ if str(_REPO_ROOT) not in sys.path:
 from helpers.core import jsonio  # noqa: E402  (orjson parse cutover; dumps cutover S1)
 from helpers.core.parallelism import default_workers  # noqa: E402  one core free on the desktop
 from helpers.core.db import connect, utc_now  # noqa: E402
-from helpers.core.db_engine import is_duckdb_conn  # noqa: E402
+from helpers.core.db_engine import is_duckdb_conn, positional_rows  # noqa: E402
 from helpers.core.entity_identity import name_key as _name_key  # noqa: E402
 from helpers.core.frontmatter import (  # noqa: E402  # after the sys.path bootstrap above
     strip_frontmatter as _strip_yaml_front_matter,
@@ -2864,7 +2864,7 @@ def _load_existing_edges(conn) -> set[tuple[str, str, str]]:
     """
     return {
         (r[0], r[1], r[2])
-        for r in conn.execute("SELECT source, target, edge_type FROM graph_edges").fetchall()
+        for r in positional_rows(conn.execute("SELECT source, target, edge_type FROM graph_edges"))
     }
 
 

@@ -157,6 +157,37 @@ class TestIndexMatchesPerSessionParse:
         bs._family_index(live)
         assert calls == [None], "one unfiltered parse for the whole family"
 
+    def test_wanted_union_parses_each_file_once(self, tmp_path: Path, monkeypatch):
+        """`only` set: every session's file subset shares one union parse."""
+        live = tmp_path / "bili.log"
+        live.write_text(_line("ses_aaa") + "\n" + _line("ses_bbb") + "\n", encoding="utf-8")
+        old1 = tmp_path / "bili.log.old.1"
+        old1.write_text(_line("ses_aaa") + "\n" + _line("ses_ccc") + "\n", encoding="utf-8")
+        old2 = tmp_path / "bili.log.old.2"
+        old2.write_text(_line("ses_bbb") + "\n" + _line("ses_ccc") + "\n", encoding="utf-8")
+        idx = {
+            "ses_aaa": [old1, live],
+            "ses_bbb": [old2, live],
+            "ses_ccc": [old1, old2],
+        }
+        monkeypatch.setattr(bs, "sid_log_index", lambda want=None: idx)
+        calls = []
+        real = bs.parse_logs
+
+        def spy(paths, session_filter=None):
+            calls.append(tuple(paths))
+            return real(paths, session_filter=session_filter)
+
+        monkeypatch.setattr(bs, "parse_logs", spy)
+        bs._index_paths.cache_clear()
+        only = frozenset(idx)
+        for sid in sorted(only):
+            a = bs._session_analysis(idx[sid], sid, only)
+            assert a is not None
+            assert len(a.nudges) == 2  # from its two containing files
+        assert len(calls) == 1, "the union must parse once, not per session subset"
+        assert set(calls[0]) == {live, old1, old2}
+
 
 class TestSessionAnalysisLookup:
     def test_subsession_resolves_to_parent(self, tmp_path: Path):

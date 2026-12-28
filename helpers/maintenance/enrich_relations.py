@@ -927,22 +927,15 @@ def _active_qids(conn: sqlite3.Connection) -> dict[str, str]:
     return {str(source): str(target) for source, target in rows if source and target}
 
 
-def _semantic_pair_for_company(
+def _semantic_pairs_from_neighbors(
     company: str,
-    gq: object,
-    dcon: object,
-    k: int,
+    neighbors: list[tuple[str, str, float]],
     threshold: float,
     today: str,
 ) -> list[tuple[tuple[str, str], dict]]:
-    """Fetch top-k neighbours for one company and return canonical pairs."""
-    try:
-        neigh = gq.semantic_neighbors(dcon, company, k=k)  # ty: ignore[missing-attribute]
-    except Exception as e:
-        log.warning("semantic_neighbors failed for %s: %s", company, e)
-        return []
+    """Canonical pairs + props from one company's ordered neighbour list."""
     out: list[tuple[tuple[str, str], dict]] = []
-    for rank, (other, _sector, score) in enumerate(neigh, start=1):
+    for rank, (other, _sector, score) in enumerate(neighbors, start=1):
         if score < threshold:
             continue
         a, b = _pair(company, other)
@@ -1004,18 +997,58 @@ def build_semantic_peer_edges(  # noqa
     except Exception as e:
         log.error("failed to connect DuckDB for VSS: %s", e)
         return []
-    companies = [
+    company_names = {
         r[0]
-        for r in conn.execute(
-            "SELECT name FROM entities WHERE entity_type='company' ORDER BY name"
-        ).fetchall()
-    ]
+        for r in conn.execute("SELECT name FROM entities WHERE entity_type='company'").fetchall()
+    }
     pair_to_props: dict[tuple[str, str], dict] = {}
-    for company in companies:
-        for pair, props in _semantic_pair_for_company(company, gq, dcon, k, threshold, today):
-            prev = pair_to_props.get(pair)
-            if prev is None or props["cosine"] > prev["cosine"]:
-                pair_to_props[pair] = props
+    # Set-based SQL pass: ONE query over the embedded companies instead of
+    # semantic_neighbors per company. The old loop ran for all 32,031
+    # companies though only 1,221 have embeddings (measured 2026-12-28:
+    # 21.01 ms/call → 672.9 s projected); the SQL pass returns all top-k
+    # pairs in ~6 s. Fallback keeps the per-company path restricted to the
+    # embedded set.
+    try:
+        neighbors_by_company = gq.semantic_neighbors_all(dcon, k=k)  # type: ignore[attr-defined]
+    except Exception as e:
+        log.warning("set-based semantic_neighbors_all failed (%s) — falling back per company", e)
+        neighbors_by_company = None
+    if neighbors_by_company is not None:
+        n_companies = len(neighbors_by_company)
+        for company in sorted(neighbors_by_company):
+            if company not in company_names:
+                continue
+            for pair, props in _semantic_pairs_from_neighbors(
+                company, neighbors_by_company[company], threshold, today
+            ):
+                prev = pair_to_props.get(pair)
+                if prev is None or props["cosine"] > prev["cosine"]:
+                    pair_to_props[pair] = props
+    else:
+        try:
+            embedded = [
+                r[0]
+                for r in dcon.execute(  # type: ignore[attr-defined]
+                    "SELECT DISTINCT company_name FROM v_embeddings "
+                    "WHERE company_name IS NOT NULL ORDER BY company_name"
+                ).fetchall()
+            ]
+        except Exception as e:
+            log.warning("failed to list embedded companies: %s", e)
+            embedded = []
+        n_companies = len(embedded)
+        for company in embedded:
+            if company not in company_names:
+                continue
+            try:
+                neighbors = gq.semantic_neighbors(dcon, company, k=k)  # type: ignore[missing-attribute]
+            except Exception as e:
+                log.warning("semantic_neighbors failed for %s: %s", company, e)
+                continue
+            for pair, props in _semantic_pairs_from_neighbors(company, neighbors, threshold, today):
+                prev = pair_to_props.get(pair)
+                if prev is None or props["cosine"] > prev["cosine"]:
+                    pair_to_props[pair] = props
     edges: list[tuple[str, str, float, str, dict]] = []
     qids = _active_qids(conn)
     suppressed = 0
@@ -1037,7 +1070,7 @@ def build_semantic_peer_edges(  # noqa
         suppressed,
         k,
         threshold,
-        len(companies),
+        n_companies,
     )
     return edges
 
@@ -1067,11 +1100,31 @@ def apply_semantic_peer_edges(
             "DELETE FROM graph_edges WHERE edge_type='semantic_peer' "
             "AND source_ref LIKE 'embeddings:%'"
         )
+        if is_duckdb_conn(conn) and edges:
+            srcs, tgts, weights, props_json, refs = [], [], [], [], []
+            for source, target, weight, source_ref, props in edges:
+                srcs.append(source)
+                tgts.append(target)
+                weights.append(float(weight))
+                props_json.append(json.dumps(props, sort_keys=True))
+                refs.append(source_ref)
+            try:
+                cur = conn.execute(
+                    "INSERT OR IGNORE INTO graph_edges "
+                    '(source, target, edge_type, weight, properties, source_ref, "symmetric") '
+                    "SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), 'semantic_peer', "
+                    "unnest(?::DOUBLE[]), unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), 1",
+                    (srcs, tgts, weights, props_json, refs),
+                )
+                return cur.rowcount
+            except Exception as e:
+                log.warning("set-based semantic_peer insert failed (%s) — retrying per row", e)
+    with conn:
         inserted = 0
         for source, target, weight, source_ref, props in edges:
             cur = conn.execute(
                 "INSERT OR IGNORE INTO graph_edges "
-                "(source, target, edge_type, weight, properties, source_ref, symmetric) "
+                '(source, target, edge_type, weight, properties, source_ref, "symmetric") '
                 "VALUES (?, ?, 'semantic_peer', ?, ?, ?, 1)",
                 (source, target, weight, json.dumps(props, sort_keys=True), source_ref),
             )

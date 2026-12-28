@@ -42,6 +42,10 @@ entry number and stale DONE pointers):
 
 ## Archived proposals
 
+- *(archived 2026-12-28)* — `python_core_remaining_sql_and_python_fixes_2026_12_28`
+  (rust/, filed + executed 2026-12-28, completed.md #629 — set-based DuckDB
+  SQL for semantic_peer kNN/inserts, positional DuckDB rows, bili_sessions
+  log-union parse, subset dense `eigh`)
 - *(archived 2026-12-28)* — `multithreaded_rust_zstd_backups_2026_12_28`
   (rust/, filed + executed 2026-12-28, completed.md #628 — Rust abi3
   `zstd_mt` multithreaded backup compression behind `ZSTD_MT_RUST=auto|off`,

@@ -90,6 +90,15 @@ commit, referenced by nothing). Entry numbers point at
   messages, patch text 165.6 MB → 74.5 MB after noise-exclude — completed.md #407
 
 ## rust/ — Rust toolchain and kernel lanes
+- [`python_core_remaining_sql_and_python_fixes_2026_12_28.md`](rust/python_core_remaining_sql_and_python_fixes_2026_12_28.md) —
+  Python core follow-up: set-based DuckDB SQL `semantic_neighbors_all` for
+  `enrich_relations` semantic_peer kNN + batch insert (projected ~673 s →
+  7.71 s live, 8,919 pairs); positional DuckDB rows in
+  `extract_relations._load_existing_edges` (459.8/426.9/428.5 →
+  216.7/257.7/213.8 ms); `bili_sessions` wanted-session log-union parse
+  (top-20 9.23/8.46 → 4.99/5.15 s, 7d 12.47/12.54 → 6.76/6.74 s);
+  `hyper_spectral_cluster._eigenvectors` subset dense `eigh` (fresh
+  hyper-spectral-check 5.61 → 4.33 s, max ARI 0.0577) — completed.md #629
 - [`multithreaded_rust_zstd_backups_2026_12_28.md`](rust/multithreaded_rust_zstd_backups_2026_12_28.md) —
   Rust abi3 `zstd_mt` multithreaded backup compression behind
   `ZSTD_MT_RUST=auto|off` (`db_maint.py` auto mean 219.63 s vs off 245.28 s,

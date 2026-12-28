@@ -57,9 +57,22 @@ def _sector_labels(incidence):
 
 
 def _eigenvectors(lap, m):
-    w, V = eigh(lap.toarray())
-    idx = list(range(1, min(m + 1, V.shape[1])))
-    return V[:, idx]
+    """Eigenvectors for eigenvalues 1..m of the Laplacian.
+
+    Uses LAPACK's partial-spectrum driver (``eigh(..., subset_by_index=...)``)
+    instead of computing the full dense spectrum and slicing columns: the
+    lowest ``m+1`` eigenpairs are the same, the trivial mode 0 is skipped,
+    and the dense work drops from O(n^3) full to just the requested subset.
+    On a disconnected Laplacian the degenerate zero eigenspace has an
+    arbitrary basis in both the full and the subset drivers (the ARI guard is
+    a no-signal instrument, so this does not change its interpretation).
+    """
+    n = lap.shape[0]
+    upper = min(m, n - 1)
+    if n <= 1 or upper < 1:
+        return np.empty((n, 0))
+    _w, V = eigh(lap.toarray(), subset_by_index=[1, upper])
+    return V
 
 
 def _cluster(vecs, k, seed=42, use_emeans=False):

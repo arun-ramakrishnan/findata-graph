@@ -29,7 +29,9 @@ from helpers.maintenance.enrich_relations import (  # noqa: E402
     GfOutcome,
     append_gf_report_section,
     apply_edges,
+    apply_semantic_peer_edges,
     build_candidate_edges,
+    build_semantic_peer_edges,
     clique_industry_pairs,
     fetch_all,
     filter_known_entities,
@@ -1948,4 +1950,146 @@ def test_gf_metrics_delete_and_insert_roll_back_together(tmp_path):
         ).fetchall()
         assert rows == [("A", "price", 100.0, "googlefinance:a:price")]
     finally:
+        con.close()
+
+
+class TestSemanticPeer:
+    """S1 of python_core_remaining_sql_and_python_fixes_2026_12_28.
+
+    Set-based DuckDB SQL for semantic_peer neighbours + edge writes.
+    """
+
+    _EMBEDDED = {
+        "Alpha Ltd": [0.6, 0.8, 0.0],
+        "Beta Ltd": [0.8, 0.6, 0.0],
+        "Gamma Ltd": [-1.0, 0.0, 0.0],
+    }
+    _STUBS = ["Delta Ltd", "Epsilon Ltd", "Zeta Ltd"]
+
+    @staticmethod
+    def _research_conn(path: str | Path = ":memory:"):
+        con = duckdb.connect(str(path))
+        con.execute("CREATE TABLE entities (name VARCHAR, entity_type VARCHAR)")
+        con.execute(
+            "CREATE TABLE company_embeddings (company_name VARCHAR, embedding BLOB, model VARCHAR)"
+        )
+        con.execute(
+            "CREATE TABLE concept_mappings (source_concept VARCHAR, "
+            "target_concept VARCHAR, source_scheme VARCHAR, target_scheme VARCHAR, "
+            "status VARCHAR)"
+        )
+        con.execute(
+            "CREATE TABLE graph_edges (id BIGINT, source VARCHAR NOT NULL, "
+            "target VARCHAR NOT NULL, edge_type VARCHAR NOT NULL, "
+            "weight DOUBLE NOT NULL DEFAULT 1.0, "
+            "properties VARIANT NOT NULL DEFAULT '{}', valid_from DATE, "
+            "valid_to DATE, source_ref VARCHAR NOT NULL, "
+            '"symmetric" BIGINT NOT NULL DEFAULT 0, '
+            "UNIQUE(source, target, edge_type))"
+        )
+        for name, vec in TestSemanticPeer._EMBEDDED.items():
+            con.execute("INSERT INTO entities VALUES (?, 'company')", [name])
+            con.execute(
+                "INSERT INTO company_embeddings VALUES (?, ?, 'test-model')",
+                [name, b"x"],
+            )
+        for name in TestSemanticPeer._STUBS:
+            con.execute("INSERT INTO entities VALUES (?, 'company')", [name])
+        return con
+
+    @staticmethod
+    def _graph_conn():
+        g = duckdb.connect()
+        g.execute("CREATE TABLE v_embeddings (company_name VARCHAR, id BIGINT, embedding FLOAT[3])")
+        g.execute(
+            "CREATE TABLE v_node (id BIGINT, name VARCHAR, kind VARCHAR, "
+            "sector_classification VARCHAR)"
+        )
+        for i, (name, vec) in enumerate(TestSemanticPeer._EMBEDDED.items()):
+            g.execute("INSERT INTO v_embeddings VALUES (?, ?, ?)", [name, i + 1, vec])
+            g.execute("INSERT INTO v_node VALUES (?, ?, 'company', ?)", [i + 1, name, f"S{i}"])
+            g.execute("INSERT INTO v_node VALUES (?, ?, 'sector', NULL)", [100 + i, f"S{i}"])
+        return g
+
+    def test_build_uses_set_based_sql_and_ignores_stub_companies(self, monkeypatch):
+        import helpers.graph.query as gq
+
+        research = self._research_conn()
+        graph = self._graph_conn()
+        monkeypatch.setattr(gq, "connect_read_only", lambda path: graph)
+
+        def _per_company_must_not_run(*args, **kwargs):
+            raise AssertionError("per-company semantic_neighbors loop must not run")
+
+        monkeypatch.setattr(gq, "semantic_neighbors", _per_company_must_not_run)
+
+        edges = build_semantic_peer_edges(research, k=2, threshold=0.0)
+        research.close()
+
+        pairs = {(a, b) for a, b, _w, _ref, _props in edges}
+        assert pairs, "embedded companies must produce semantic_peer candidates"
+        assert all(a in self._EMBEDDED and b in self._EMBEDDED for a, b in pairs)
+        assert not any(n in pairs for n in self._STUBS)
+        # props carry rank/cosine/fetched_at as before
+        for _a, _b, weight, _ref, props in edges:
+            assert {"cosine", "rank", "fetched_at"} <= set(props)
+            assert weight == props["cosine"]
+
+    def test_build_fallback_restricts_to_embedded_companies(self, monkeypatch):
+        import helpers.graph.query as gq
+
+        research = self._research_conn()
+        graph = self._graph_conn()
+        monkeypatch.setattr(gq, "connect_read_only", lambda path: graph)
+        monkeypatch.setattr(
+            gq,
+            "semantic_neighbors_all",
+            lambda con, k=10: (_ for _ in ()).throw(RuntimeError("boom")),
+        )
+        seen = []
+        real = gq.semantic_neighbors
+
+        def spy(con, company, k=10):
+            seen.append(company)
+            return real(con, company, k=k)
+
+        monkeypatch.setattr(gq, "semantic_neighbors", spy)
+        edges = build_semantic_peer_edges(research, k=2, threshold=0.0)
+        research.close()
+        assert sorted(seen) == sorted(self._EMBEDDED)
+        assert edges
+
+    def test_apply_semantic_peer_edges_duckdb_batch_and_idempotent(self, tmp_path):
+        setup = self._research_conn(tmp_path / "research.duckdb")
+        setup.close()
+        con = connect_funnel(tmp_path / "research.duckdb")
+        edges = [
+            (
+                "Alpha Ltd",
+                "Beta Ltd",
+                0.9,
+                "embeddings:test-model:2026-12-28",
+                {"cosine": 0.9, "rank": 1, "fetched_at": "2026-12-28"},
+            ),
+            (
+                "Beta Ltd",
+                "Gamma Ltd",
+                0.8,
+                "embeddings:test-model:2026-12-28",
+                {"cosine": 0.8, "rank": 2, "fetched_at": "2026-12-28"},
+            ),
+        ]
+        assert apply_semantic_peer_edges(con, edges, dry_run=True) == 2
+        assert con.execute("SELECT COUNT(*) FROM graph_edges").fetchone()[0] == 0
+        assert apply_semantic_peer_edges(con, edges, dry_run=False) == 2
+        rows = con.execute(
+            'SELECT source, target, edge_type, weight, "symmetric" FROM graph_edges ORDER BY 1, 2'
+        ).fetchall()
+        assert rows == [
+            ("Alpha Ltd", "Beta Ltd", "semantic_peer", 0.9, 1),
+            ("Beta Ltd", "Gamma Ltd", "semantic_peer", 0.8, 1),
+        ]
+        # second apply replaces the embeddings:* batch, no duplicate rows
+        assert apply_semantic_peer_edges(con, edges, dry_run=False) == 2
+        assert con.execute("SELECT COUNT(*) FROM graph_edges").fetchone()[0] == 2
         con.close()
