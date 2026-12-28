@@ -2590,12 +2590,15 @@ def spend_rows(con: duckdb.DuckDBPyConnection, spec: str) -> list[dict]:
     review the leg MUST still label partial coverage rather than present a
     partial total as total spend, so `cost_coverage` is kept: an unmaterialized
     cost reads `not-materialized`, not `$0.00`. `cost_basis` says how a number
-    was derived."""
+    was derived. `cache_read` is NULL when a source has no cache split (dsh
+    records none); `cache_read_coverage` names how many requests carried a
+    recorded cache value, and the renderer prints `-` for an unrecorded sum."""
     start, end = parse_range(spec, con)
     rows = con.execute(
         """
         SELECT day, source, count(*) AS reqs,
                sum(input) AS input, sum(cache_read) AS cache_read,
+               count(cache_read) AS cache_reqs,
                sum(output) AS output, sum(reasoning) AS reasoning,
                count(cost_usd) AS costed_reqs,
                round(sum(cost_usd), 4) AS cost_usd,
@@ -2611,6 +2614,7 @@ def spend_rows(con: duckdb.DuckDBPyConnection, spec: str) -> list[dict]:
         "reqs",
         "input",
         "cache_read",
+        "cache_reqs",
         "output",
         "reasoning",
         "costed_reqs",
@@ -2619,6 +2623,7 @@ def spend_rows(con: duckdb.DuckDBPyConnection, spec: str) -> list[dict]:
     ]
     out = []
     for r in (dict(zip(cols, r)) for r in rows):
+        r["cache_read_coverage"] = f"{r['cache_reqs']}/{r['reqs']}"
         r["cost_coverage"] = (
             f"{r['costed_reqs']}/{r['reqs']}" if r["costed_reqs"] else _UNMATERIALIZED_COST
         )
@@ -2980,16 +2985,20 @@ def overhead_tax_rows(con: duckdb.DuckDBPyConnection, spec: str) -> list[dict]:
     would silently halve the corpus.
 
     Token basis is input+cache_read: a re-read of cached context is still
-    context the provider served, and input-only understates it ~2x here."""
+    context the provider served, and input-only understates it ~2x here.
+    Rows whose cache_read is unrecorded (dsh has no cache split) count as 0
+    cached rather than dropping their fresh input; `cache_read_coverage`
+    (`count(cache_read)/reqs`) marks a bucket whose context is a lower bound."""
     where, params = _day_where(spec, con)
     rows = con.execute(
         f"""
         SELECT coalesce(query_source, '(no query_source)') AS bucket,
                string_agg(DISTINCT source, ',' ORDER BY source) AS sources,
                count(*) AS reqs,
-               sum(input + cache_read) AS context_tokens,
+               sum(coalesce(input, 0) + coalesce(cache_read, 0)) AS context_tokens,
                sum(input) AS fresh_input,
                sum(cache_read) AS cached,
+               count(cache_read) AS cache_reqs,
                sum(output) AS output,
                count(cost_usd) AS costed_reqs,
                round(sum(cost_usd), 4) AS cost_usd
@@ -3004,6 +3013,7 @@ def overhead_tax_rows(con: duckdb.DuckDBPyConnection, spec: str) -> list[dict]:
         "context_tokens",
         "fresh_input",
         "cached",
+        "cache_reqs",
         "output",
         "costed_reqs",
         "cost_usd",
@@ -3012,6 +3022,7 @@ def overhead_tax_rows(con: duckdb.DuckDBPyConnection, spec: str) -> list[dict]:
     for r in (dict(zip(cols, r)) for r in rows):
         # Same honesty rule as S2: a bucket with no materialized cost reports
         # NULL plus coverage `not-materialized`, not a $0.00 reading "free".
+        r["cache_read_coverage"] = f"{r['cache_reqs']}/{r['reqs']}"
         r["cost_coverage"] = (
             f"{r['costed_reqs']}/{r['reqs']}" if r["costed_reqs"] else _UNMATERIALIZED_COST
         )
@@ -3068,6 +3079,15 @@ def _fmt(value, spec: str = ".1f") -> str:
     return str(value)
 
 
+def _fmt_int(value) -> str:
+    """Render a nullable count/sum; unrecorded reads `-`, never `None`."""
+    if value is None:
+        return "-"
+    if isinstance(value, int):
+        return f"{value:,}"
+    return str(value)
+
+
 def report(  # noqa: C901  # moved verbatim; split needs a parity harness (c901 deferred class)
     con: duckdb.DuckDBPyConnection, spec: str, as_json: bool, only: str | None = None
 ) -> None:
@@ -3114,7 +3134,7 @@ def report(  # noqa: C901  # moved verbatim; split needs a parity harness (c901 
                 f"  p95 {_fmt(r['p95_s'])}s  max {_fmt(r['max_s'])}s"
                 f"  ttft p50 {_fmt(r['ttft_p50_s'], '.2f')}s"
                 f"  out {_fmt(r['out_tok_s'])} tok/s  errs {r['errs']}"
-                f"  retries {r['retries']}  cancelled {r['cancelled']}"
+                f"  retries {_fmt_int(r['retries'])}  cancelled {r['cancelled']}"
             )
     if "tool_economics" in legs:
         print("\n== tool economics ==")
@@ -3206,33 +3226,39 @@ def report(  # noqa: C901  # moved verbatim; split needs a parity harness (c901 
         for r in legs["reasoning_ratio"]:
             print(
                 f"  {str(r['model']):<34} {r['reqs']:>5} reqs  reasoning"
-                f" {r['reasoning']}  output {r['output']}  = {r['reason_pct']}%"
+                f" {_fmt_int(r['reasoning'])}  output {_fmt_int(r['output'])}"
+                f"  = {_fmt(r['reason_pct'])}%"
             )
             if r.get("step_reqs"):  # S2: rollout step content (chars, not tokens)
                 print(
                     f"  {'':<34} steps {r['step_reqs']:>5}"
                     f"  ({r['steps_with_reasoning']} w/ reasoning,"
-                    f" avg {r['avg_reason_chars']} reasoning /"
-                    f" {r['avg_text_chars']} text chars)"
+                    f" avg {_fmt_int(r['avg_reason_chars'])} reasoning /"
+                    f" {_fmt_int(r['avg_text_chars'])} text chars)"
                 )
     if "overhead_tax" in legs:
-        print("\n== token tax by query_source (context = input + cache_read) ==")
+        print(
+            "\n== token tax by query_source"
+            " (context = input + cache_read; null cache_read counted 0, coverage shown) =="
+        )
         for r in legs["overhead_tax"]:
             print(
                 f"  {r['bucket']:<18} {r['sources']:<17} {r['reqs']:>5} reqs"
                 f"  context {r['context_tokens']:>13,}"
-                f"  (fresh {r['fresh_input']:,} / cached {r['cached']:,})"
-                f"  output {r['output']:>9,}"
-                f"  cost {r['cost_usd']} [{r['cost_coverage']}]"
+                f"  (fresh {_fmt_int(r['fresh_input'])} / cached {_fmt_int(r['cached'])})"
+                f"  output {_fmt_int(r['output'])}"
+                f"  cost {_fmt(r['cost_usd'], '.4f')}"
+                f" [{r['cost_coverage']}, cache {r['cache_read_coverage']}]"
             )
     if "spend" in legs:
         print("\n== spend by day and source (in-store cost; unmaterialized sources labelled) ==")
         for r in legs["spend"]:
             print(
                 f"  {r['day']}  {r['source']:<9} {r['reqs']:>5} reqs"
-                f"  in {r['input']:>11,}  cached {r['cache_read']:>11,}"
-                f"  out {r['output']:>9,}  cost {r['cost_usd']}"
-                f"  [{r['cost_coverage']} reqs, basis {r['cost_basis']}]"
+                f"  in {_fmt_int(r['input'])}  cached {_fmt_int(r['cache_read'])}"
+                f"  out {_fmt_int(r['output'])}  cost {_fmt(r['cost_usd'], '.4f')}"
+                f"  [{r['cost_coverage']} reqs, cache {r['cache_read_coverage']},"
+                f" basis {r['cost_basis']}]"
             )
         if not legs["spend"]:
             print("  (no requests in range)")
@@ -3244,9 +3270,9 @@ def report(  # noqa: C901  # moved verbatim; split needs a parity harness (c901 
                 f" {r['reqs']:>5} reqs  cost {_fmt(r['cost_usd'], '.4f'):>9}"
                 f"  avg {_fmt(r['avg_cost'], '.4f')}"
                 f"  p50 {_fmt(r['p50_s'])}s"
-                f"  in {r['fresh_in']:,} / cached {r['cached']:,}"
-                f" / out {r['output']:,}"
-                f"  [{r['cost_coverage']}, {r['cost_basis']}]"
+                f"  in {_fmt_int(r['fresh_in'])} / cached {_fmt_int(r['cached'])}"
+                f" / out {_fmt_int(r['output'])}"
+                f"  [{r['cost_coverage']}, {_fmt(r['cost_basis'])}]"
             )
         if not legs["plan_routing"]:
             print("  (no zcode rows with a provider in range)")
@@ -3255,7 +3281,8 @@ def report(  # noqa: C901  # moved verbatim; split needs a parity harness (c901 
         for r in legs["context_lifecycle"]:
             print(
                 f"  {r['source']:<8} {str(r['session_id'])[:20]}…  {r['reqs']:>4} reqs"
-                f"  peak ctx {r['peak_ctx_mtok']} Mtok  compactions {r['compactions']}"
+                f"  peak ctx {_fmt(r['peak_ctx_mtok'])} Mtok"
+                f"  compactions {_fmt_int(r['compactions'])}"
                 f"  {r['first_day']}..{r['last_day']}"
             )
         comp = _step_compaction_rows(con, spec)  # S2: day grain, own block
@@ -3272,13 +3299,20 @@ def report(  # noqa: C901  # moved verbatim; split needs a parity harness (c901 
             "\n== session economics (request-derived cost is complete; session cost is partial) =="
         )
         for r in legs["session_economics"]:
+            churn = (
+                f"+{r['adds']}/-{r['dels']} over {r['files']} files"
+                if r["adds"] is not None and r["dels"] is not None and r["files"] is not None
+                else "churn -"
+            )
             print(
                 f"  {r['source']:<8} {str(r['session_id'])[:20]}…  {r['day']}"
-                f"  req-cost {r['req_cost_usd']}  session-cost {r['session_cost_usd']}"
+                f"  req-cost {_fmt(r['req_cost_usd'], '.4f')}"
+                f"  session-cost {_fmt(r['session_cost_usd'], '.4f')}"
                 f"  [{r['session_cost_coverage']}]"
-                f"  in {r['input']} / out {r['output']} / cached {r['cache_read']}"
-                f"  +{r['adds']}/-{r['dels']} over {r['files']} files"
-                f"  compactions {r['compactions']}"
+                f"  in {_fmt_int(r['input'])} / out {_fmt_int(r['output'])}"
+                f" / cached {_fmt_int(r['cache_read'])}"
+                f"  {churn}"
+                f"  compactions {_fmt_int(r['compactions'])}"
             )
         if not legs["session_economics"]:
             print("  (no sessions in range)")
