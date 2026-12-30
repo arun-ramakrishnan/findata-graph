@@ -15,7 +15,7 @@ Legs (default six, `--legs all` adds the stateless structure tools):
 
     docs    doc/ knowledge index (doc_query backend, hybrid)
     notes   findata vault (note_search, per-note hybrid)
-    scripts helpers/tests/make/Mojo/TS intent index (script_query backend)
+    scripts helpers/tests/make/TS intent index (script_query backend)
     memory  harness-memory pools zcode/prime/opencode (memory_query core)
     convo   harvested past-session corpus pointers (convo_query backend)
     gates   gate-run reports (the search_tui reports lane)

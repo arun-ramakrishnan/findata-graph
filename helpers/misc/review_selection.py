@@ -45,15 +45,12 @@ from helpers.misc import ocr_pin  # noqa: E402  # after the repo-root bootstrap 
 # point is to catch rule.json dropping one. Deriving them from the rule made
 # the mutation self-masking — remove "tests/" from the rule and the check
 # lost the family instead of firing. These are the product-critical roots
-# whose exclusion shipped defects (inert CSR lane; Mojo reviewed by hand).
+# whose exclusion shipped defects (inert CSR lane).
 # S9 (range review): frontend/tests/ joins — OCR 1.12.11's built-in
 # default_path class silently dropped frontend/tests/guards.test.ts (a live
 # security test) from BOTH legs; the rule include now admits it and this
 # family keeps the admission honest.
 PRODUCT_FAMILIES = (
-    "Mojo/src/",
-    "Mojo/src/gpu/",
-    "Mojo/tests/",
     "tests/",
     "tests/fixtures/",
     "frontend/tests/",
@@ -130,12 +127,12 @@ def _families() -> tuple[list[str], list[str]]:
     """(include prefixes, exclude globs) from rule.json.
 
     Prefixes extend to the first WILDCARD segment, not the first segment:
-    `Mojo/src/**/*.mojo` -> `Mojo/src/`, so a `Mojo/` collapse cannot let
-    `Mojo/tests/` traffic satisfy a `Mojo/src/` gap (or vice versa). The
+    `tests/**/*.py` -> `tests/`, so a `tests/` collapse cannot let
+    `tests/fixtures/` traffic satisfy a `tests/` gap (or vice versa). The
     PRODUCT_FAMILIES union stays hardcoded: dropping one from rule.json must
     make the check fire, not silently shrink it (the self-masking lesson).
-    Excludes are kept so rule-excluded paths (Mojo/vendor/**) don't count as
-    diff traffic an include family failed to show.
+    Excludes are kept so rule-excluded paths (e.g. generated bundles) don't
+    count as diff traffic an include family failed to show.
     """
     cfg = jsonio.loads(RULE_JSON.read_text())
     includes = set(PRODUCT_FAMILIES)
@@ -210,8 +207,8 @@ def _family_traffic(
     exclude_globs: list[str],
 ) -> tuple[list[str], list[str]]:
     """(touched, selected) diff traffic for one include family. Rule-excluded
-    paths (Mojo/vendor/**) are DECLARED invisible — they are not diff
-    traffic the include family failed to show."""
+    paths are DECLARED invisible — they are not diff traffic the include
+    family failed to show."""
     candidates = [p for p in reviewable + excluded if _in_family(p, root)]
     touched = [p for p in candidates if not _rule_excluded(p, exclude_globs)]
     selected = [p for p in reviewable if _in_family(p, root)]

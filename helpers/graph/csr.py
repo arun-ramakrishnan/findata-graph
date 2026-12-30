@@ -304,13 +304,13 @@ def bfs_path(
     dst: int,
     max_hops: int | None = None,
 ) -> list[int] | None:
-    """Reference level-BFS over the CSR (parity oracle for the Mojo lane).
+    """Reference level-BFS over the CSR.
 
     Returns the node-id path ``[src, ..., dst]`` or None when unreachable
     (or farther than ``max_hops``). The per-level parent rule
     (MIN-claimant) lives in :func:`_claim_parents`; the path therefore
     depends only on the parent tree, making the engine lanes (Python
-    top-down, Mojo bottom-up) exactly parity-equal. Deterministic run to
+    top-down, Rust bottom-up) exactly parity-equal. Deterministic run to
     run: neighbor scans are ascending-sorted.
     """
     n = len(offsets) - 1

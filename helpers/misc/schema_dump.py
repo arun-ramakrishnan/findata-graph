@@ -126,7 +126,7 @@ def _is_shadow(name: str, virtual_modules: dict[str, str]) -> bool:
     S7/M5 (range review): suffix allowlist keyed on the virtual table
     module -- NOT the old `<virtual>_anything` prefix match, which
     swallowed real house companion tables (script_search_meta/info/
-    mojo_doc/ts_doc, doc_search_meta/info, memory_search_meta/info,
+    ts_doc, doc_search_meta/info, memory_search_meta/info,
     note_search_meta) from the tracked DDL surface; the drift test
     re-rendered the same generator and could not notice."""
     for virtual, module in virtual_modules.items():

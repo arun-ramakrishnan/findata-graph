@@ -205,7 +205,7 @@ export const DocSearchResponseSchema = v.object({
 export const ScriptSearchHitSchema = v.object({
     path: v.string(),
     title: v.string(),
-    kind: v.picklist(["script", "test", "make", "mojo", "ts"]),
+    kind: v.picklist(["script", "test", "make", "ts"]),
     area: v.nullable(v.string()),
     purpose: v.nullable(v.string()),
     snippet: v.string(),

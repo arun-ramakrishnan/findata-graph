@@ -54,7 +54,6 @@ doc/                  design/, procedures/, improvements/{pending,completed,arch
 tests/                pytest suite (qa gate = not-live subset)
 frontend/             TypeScript UI sources
 rust/                 Rust crates: findata_graph_kernels, quack-query, embed_cache, etc.
-mojo/                 Mojo graph-kernel experiments/bridges (opt-in, parity-gated)
 models/               local model artifacts (GGUF/embeddings/onager dist; gitignored/symlinked)
 ```
 
@@ -124,7 +123,6 @@ checked before parent catch-alls during classification
 | `helpers/misc/database_integrity_check.py`, `helpers/maintenance/db_maint.py`, `maint.py`, `snapshot_db.py`, `rebuild_schema.py` | integrity, maintenance, snapshots/restore (SQLite+DuckDB parquet), schema rebuild |
 | `helpers/core/duckdb_shared.py`, `helpers/misc/quack_server_child.py`, `quack_health.py` | DuckDB 2.0 quack wire routing: one resident server per store, shared discovery/health |
 | `helpers/graph/findata_graph_kernels` / `rust/` | Rust kernels for hot graph/compute paths (PyO3 extension; parity-gated adoption) |
-| `mojo/` + `helpers/graph/mojo_*` bridges | Mojo experiments/kernels; opt-in, parity-gated, never a silent default swap |
 | `helpers/misc/llama_servers.sh`, `vendor/llamacpp/` | local llama.cpp model servers (embeddings/OCR lanes; provenance-pinned) |
 | `helpers/analytics/bili_*` | billion-context session analytics/tier-watch tooling |
 | `doc/procedures/diagrams.md` + `doc/design/diagrams/*` | Archify IR/HTML diagrams; validate with Archify 2.17 CLI (`$TMPDIR/archify_ref/archify/bin/archify.mjs`) |
@@ -156,8 +154,8 @@ a pure findata graph server). Survivors form a layered DAG: `core/db.py`,
 `architecture.md` (this file) · `schema.md` (DB + cache schemas, integrity
 checks) · `findata.md` (vault, YAML, tags, sync rules) · `graph_design.md`
 (engine + algorithm catalog) · `procedures/markdown_parse.md` ·
-`templates/` (start-from skeletons for new Python helpers, Mojo sources,
-and proposals — gated by `tests/test_templates.py`) ·
+`templates/` (start-from skeletons for new Python helpers and
+proposals — gated by `tests/test_templates.py`) ·
 `improvements/` (`pending.md`, `completed.md` numbered log, `archive/`
 closed proposals — was `proposals/`).
 
@@ -197,7 +195,7 @@ distinct from the FinData entity graph served by DuckDB/Onager
 (`graph_design.md`).
 
 ---
-*Rewritten 2026-08-15; refreshed 2026-11-23 for DuckDB/quack/Rust/Mojo/llama/snapshot-parity/diagram updates. Earlier note: §4 data model now points at
+*Rewritten 2026-08-15; refreshed 2026-11-23 for DuckDB/quack/Rust/llama/snapshot-parity/diagram updates. Earlier note: §4 data model now points at
 schema.md (scale/counters refreshed to live: 1,209 entities / 4,110 edges /
 14 metrics); tooling table updated for the Onager era (duckpgq + NetworkX
 retired); FK note corrected (db.py enables the pragma); §9 doc statuses

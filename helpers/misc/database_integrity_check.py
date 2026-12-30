@@ -361,7 +361,7 @@ class DatabaseIntegrityChecker:
         # writable handle is an exclusive PROCESS lock for the whole run.
         # The qa gate runs the store-reading legs concurrently, so the
         # writable default took schema-check, group-growth-check,
-        # family-label-coverage, mojo-parity and snapshot_check down with
+        # family-label-coverage and snapshot_check down with
         # "Could not set lock on file ... research.duckdb" in every run
         # since the research store moved to DuckDB (qa runs 4622-4755;
         # fixed 2026-11-24, test_coverage_gap_sweep_nov24 gate_fixes).
@@ -1854,8 +1854,8 @@ class DatabaseIntegrityChecker:
         )
 
         # Sector-size distribution (companies per sector_classification).
-        # S6: name tie-break — the parity pair reads different engines now
-        # (mojo=sqlite anchor, python=duckdb canonical) and DuckDB's
+        # S6: name tie-break — the legacy parity pair read different engines
+        # (sqlite anchor vs duckdb canonical) and DuckDB's
         # parallel GROUP BY flips equal-count order between runs; without
         # the tie-break graph_summary.smallest/largest flip-flop the
         # golden parity.

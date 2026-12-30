@@ -275,7 +275,6 @@ GATES: dict[str, Gate] = {
                     "--exit-zero-on-warning",
                     "helpers",
                     "app.py",
-                    "Mojo/",
                 ),
             ),
             Step("deptry", (_DEPTRY, ".")),
@@ -347,31 +346,15 @@ GATES: dict[str, Gate] = {
                     "--check",
                 ),
             ),
-            # mojo-parity READDED to qa 2026-11-13 (operator go after the
-            # Mojo re-evaluation). The parity leg is the mirroring
-            # contract for the second (Mojo) implementation of the
-            # integrity check; it was RETIRED 2026-10-26 during the Mojo
-            # freeze, then re-converged 92/92 when the lane was
-            # re-evaluated (three drift causes fixed in integrity_check.mojo:
-            # Forbes duplicate-ticker suppression, company_metrics grain
-            # keys, e_comention edition-projection expectation). The make
-            # target sets PATH itself; the frozen-binary note is obsolete.
-            Step("mojo-parity", (_MAKE, "-f", "Makefile.mojo", "mojo-parity")),
-            # rust-test + mojo-test PROMOTED from advisory 2026-11-24
-            # (test_coverage_gap_sweep_nov24 S1): both extension crates
-            # and the Mojo integrity check sit under production paths, and
-            # while these legs were advisory a failing unit test in either
-            # could not fail the blocking gate. Placed AFTER mojo-parity on
-            # purpose: the parity leg is the front phase's long pole
-            # (~72 s, qa run 4619); these two (~9 s / ~8 s, 3-run warm
-            # quiet-box medians) run inside its shadow instead of delaying
-            # its start. SKIP semantics: rust-test SKIPs rc-0 without cargo
-            # unless RUST_TEST_STRICT=1, which main() sets for qa (the
+            # rust-test PROMOTED from advisory 2026-11-24
+            # (test_coverage_gap_sweep_nov24 S1): the extension crates sit
+            # under production paths, and while this leg was advisory a
+            # failing unit test could not fail the blocking gate.
+            # SKIP semantics: rust-test SKIPs rc-0 without cargo unless
+            # RUST_TEST_STRICT=1, which main() sets for qa (the
             # SCRIPT_KNN_STRICT pattern) — in this gate a missing cargo
-            # FAILS. mojo-test has no skip path: a missing mojo, a failing
-            # test, or an empty test roster all exit non-zero.
+            # FAILS.
             Step("rust-test", (_MAKE, "rust-test")),
-            Step("mojo-test", (_MAKE, "-f", "Makefile.mojo", "mojo-test")),
             # snapshot_fresh_gate: generation-only freshness first — drift
             # fails here in ~0.3 s with the exact remediation instead of
             # MISMATCH archaeology 7 s into snapshot_check.
@@ -559,9 +542,9 @@ GATES: dict[str, Gate] = {
             # Rust legs (rust_language_tooling S2, 2026-10-26): clippy =
             # the lint surface; SKIPs cleanly without cargo. cargo test
             # (rust-test) started advisory-first like this leg and was
-            # PROMOTED to qa 2026-11-24 (test_coverage_gap_sweep_nov24 S1)
-            # together with mojo-test, so a failing Rust/Mojo unit test
-            # can fail the blocking gate. Do not re-add either here.
+            # PROMOTED to qa 2026-11-24 (test_coverage_gap_sweep_nov24 S1),
+            # so a failing Rust unit test can fail the blocking gate. Do
+            # not re-add rust-test here.
             Step("rust-clippy", (_MAKE, "rust-clippy")),
             # cargo-deny superset (advisories+bans+licenses+sources over
             # Rust/deny.toml, 2026-11-01): extends cargo-audit on the
@@ -575,8 +558,6 @@ GATES: dict[str, Gate] = {
             # SKIP cleanly without their binary; advisory only.
             Step("rust-geiger", (_MAKE, "rust-geiger")),
             Step("rust-machete", (_MAKE, "rust-machete")),
-            # mojo-test: restored here 2026-11-21 when the Mojo freeze was
-            # revoked, then PROMOTED to qa 2026-11-24 (see the qa gate).
             Step("fuzz", (_MAKE, "fuzz")),
             Step("license-check", (_MAKE, "license-check")),
         ),

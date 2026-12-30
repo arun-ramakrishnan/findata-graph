@@ -49,7 +49,6 @@ following remain under their own rights or are not relicensed by the project:
 | finnhub-python | MIT (verify release) | Market-data client |
 | nse-xbrl | MIT (verify release) | NSE filing client |
 | openpyxl | MIT | XLSX parsing |
-| regex | MIT | Mojo/Python regex bridge |
 | orjson | MIT OR Apache-2.0 (dual) | Repo-wide JSON engine behind helpers/core/jsonio.py (db_scaling_tuning §6.3) |
 | msgspec | BSD-3-Clause | Binary msgpack transport behind helpers/core/msgpackio.py (S1 shim); Edge/Unresolved structs in helpers/graph/extract_relations.py |
 | Matplotlib | PSF-based license | Plotting/OCR support |
@@ -70,7 +69,6 @@ the selected wheel.
 |---|---|---|
 | `dev` | pytest, pytest-cov, pytest-xdist, Hypothesis, Ruff, deptry | Preserve each package's MIT/BSD/Apache notices; tooling is not part of the runtime grant |
 | `tui` | Textual, Rich, tree-sitter, tree-sitter-sql | Preserve upstream MIT/BSD notices; runtime extra remains separately governed |
-| `mojo` | Mojo and MAX toolchains | Record the exact compiler/runtime license and exceptions per release; do not infer from the Python project license |
 | `review` | bandit, semgrep, shellcheck-py, sqlfluff | Advisory review-scanner tooling (proposal `review_scan_leg`); each is Apache-2.0 (bandit), LGPL-2.1 (semgrep core, Apache-2.0 for the ruleset), MIT (shellcheck-py wraps GPL-3.0 shellcheck, invoked as a separate process), MIT (sqlfluff). Not part of the runtime grant; invoked as subprocesses from the review leg, never imported by runtime code |
 | `lens` | faiss-cpu, scikit-learn | MIT (Facebook AI Research faiss; CPU-only wheel bundles the MIT-licensed core, no GPU/CUDA components); scikit-learn is BSD-3-Clause — the hypergraphx[ml] surface (KMeans fallback + adjusted_rand_score for `hyper_spectral_cluster`, HySC, HypergraphMT; #549, declared 2026-11-20 after an `uv sync` pruned the undeclared install). Runtime extra, gated by the `lens` optional-dependency group — imported only by the semantic-cluster lens and the hypergraph community/spectral lanes, never in the main runtime path |
 

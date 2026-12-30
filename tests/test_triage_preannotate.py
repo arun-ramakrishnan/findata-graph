@@ -87,7 +87,12 @@ class TestLoadAnnotations:
 
 class TestFreshFlag:
     def test_recent_edition_sets_flag(self):
-        assert tp.fresh_flag({"edition": "2026-09-30"})
+        # Relative to today, not a hardcoded date: fresh means within
+        # tp._FRESH_DAYS of today, so a fixed "recent" date rots.
+        import datetime
+
+        recent = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+        assert tp.fresh_flag({"edition": recent})
 
     def test_old_edition_clear(self):
         assert not tp.fresh_flag({"edition": "2020-01-01"})

@@ -100,7 +100,7 @@ _BFS_GRAPHS: list[tuple[int, list[tuple[int, int]]]] = [
 
 
 def _render_bfs_path(mod: ModuleType) -> str:
-    """Every (src, dst, hop-cap) in a fixed graph set -- the Mojo oracle shape."""
+    """Every (src, dst, hop-cap) in a fixed graph set -- the reference oracle shape."""
     rows = []
     for n, edges in _BFS_GRAPHS:
         offsets, neighbors = _csr(n, edges)

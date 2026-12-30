@@ -470,26 +470,17 @@ def test_qa_gate_includes_markdown_lint():
     assert "md-lint" not in [s.label for s in rgr.GATES["advisory"].steps]  # qa owns it now
 
 
-def test_qa_gate_includes_rust_and_mojo_tests():
-    # 2026-11-24 (test_coverage_gap_sweep_nov24 S1): `cargo test` and the
-    # Mojo suites were advisory legs, so a failing Rust/Mojo unit test could
-    # never fail the blocking gate. Both are PROMOTED to qa (the md-lint
-    # precedent) and must stay there — and must leave advisory, or the same
-    # leg would run twice per advisory run.
+def test_qa_gate_includes_rust_test():
+    # 2026-11-24 (test_coverage_gap_sweep_nov24 S1): `cargo test` was an
+    # advisory leg, so a failing Rust unit test could never fail the blocking
+    # gate. It is PROMOTED to qa (the md-lint precedent) and must stay there
+    # — and must leave advisory, or the same leg would run twice per
+    # advisory run.
     qa = {s.label: s for s in rgr.GATES["qa"].steps}
     assert "rust-test" in qa["rust-test"].args  # ("make", "rust-test"); make is which()-resolved
-    assert qa["mojo-test"].args == (rgr._MAKE, "-f", "Makefile.mojo", "mojo-test")
-    for label in ("rust-test", "mojo-test"):
-        assert not qa[label].nonblocking  # blocking, like the "lint" row
-        assert not qa[label].exclusive  # cheap legs (~9 s / ~8 s) co-run in the front phase
-        assert label not in [s.label for s in rgr.GATES["advisory"].steps]  # qa owns them now
-    # Placement: AFTER mojo-parity, the front phase's long pole (71–92 s
-    # green, qa runs 4619/4621/4622). Steps are submitted FIFO, so a step
-    # listed earlier never waits on a later one: mojo-parity still starts in
-    # the same wave as before and the two new legs fill its shadow instead
-    # of delaying it.
-    labels = [s.label for s in rgr.GATES["qa"].steps]
-    assert labels.index("mojo-parity") < labels.index("rust-test") < labels.index("mojo-test")
+    assert not qa["rust-test"].nonblocking  # blocking, like the "lint" row
+    assert not qa["rust-test"].exclusive  # cheap leg (~9 s) co-runs in the front phase
+    assert "rust-test" not in [s.label for s in rgr.GATES["advisory"].steps]  # qa owns it now
 
 
 def test_qa_harness_pins_rust_test_strict(tmp_path, monkeypatch):
@@ -634,12 +625,12 @@ def test_exclusive_step_runs_after_pool_drains(tmp_path):
 
 
 class TestPromotedLegsCannotPassWithoutRunning:
-    """2026-11-24 (test_coverage_gap_sweep_nov24 S1): rust-test and mojo-test
-    are BLOCKING qa legs now, so every way they could go green WITHOUT
-    running a test is a hole. These execute the real make recipes with the
-    toolchain hidden (PATH=/usr/bin:/bin + HOME=<tmp>: cargo lives in
-    ~/.cargo/bin). Each branch exits before any compiler starts, so a call
-    costs ~50 ms and touches nothing in the tree."""
+    """2026-11-24 (test_coverage_gap_sweep_nov24 S1): rust-test is a
+    BLOCKING qa leg now, so every way it could go green WITHOUT running a
+    test is a hole. These execute the real make recipe with the toolchain
+    hidden (PATH=/usr/bin:/bin + HOME=<tmp>: cargo lives in ~/.cargo/bin).
+    Each branch exits before any compiler starts, so a call costs ~50 ms and
+    touches nothing in the tree."""
 
     @pytest.fixture(autouse=True)
     def _make_present_and_cargo_hidden(self):
@@ -676,11 +667,3 @@ class TestPromotedLegsCannotPassWithoutRunning:
         assert not out.startswith("rc=0\n"), out
         assert "FAIL rust-test: cargo not installed" in out
         assert "SKIP rust-test" not in out  # a skip is not what qa asked for
-
-    def test_mojo_test_fails_on_an_empty_roster(self, tmp_path):
-        # MOJO_TESTS is a cwd-relative wildcard: expanded to nothing it used
-        # to print "✓ Mojo tests passed (0 files)" and exit 0. The guard
-        # fires before the mojo binary is looked up, so hiding it is moot.
-        out = self._make(tmp_path, ["-f", "Makefile.mojo", "mojo-test", "MOJO_TESTS="])
-        assert not out.startswith("rc=0\n"), out
-        assert "FAIL mojo-test: no Mojo/tests/*.mojo found" in out

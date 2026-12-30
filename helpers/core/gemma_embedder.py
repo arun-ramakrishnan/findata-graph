@@ -76,7 +76,7 @@ MODEL_URL = f"https://huggingface.co/unsloth/embeddinggemma-2-GGUF/resolve/main/
 # Served dims are 768 (d_model 512 + 512->768 projection head); the
 # working dim is 512 — truncate + RE-NORMALISE per the Matryoshka rule
 # (assessment §5.1: lossless everywhere measured; 512d stays below the
-# 50 MB Mojo GPU-routing bar). Truncation is post-forward (~6 us/vec),
+# 50 MB GPU-routing bar). Truncation is post-forward (~6 us/vec),
 # never a speed lever.
 SERVER_DIMS = 768
 DIM = 512

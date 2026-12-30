@@ -85,9 +85,6 @@ dependencies = [
     # TMX issuer-directory xlsx parsing (helpers/maintenance/exchange_sync.py
     # ingest_tmx). Imported lazily in-lane; declared so types/deptry resolve.
     "openpyxl",
-    # Mojo regex bridge (Mojo/bench/mojo_regex_*.py + Mojo/src via Python
-    # `regex` interop) — active Mojo code uses `import regex`, so runtime.
-    "regex",
     # Second dyadic graph engine (helpers/graph/igraph_bridge.py, restored
     # D17 2026-09-26): GPL-2.0-or-later is integration-clean under the
     # AGPL-3.0-or-later repo license — the D14/D16 pilot-venv split is
@@ -171,12 +168,6 @@ lens = [
     "scikit-learn",
 ]
 
-mojo = [
-    # Mojo Lang support — compiler toolchain only.
-    "mojo",
-    "max",
-]
-
 # Review-tooling scanners — CLI-only, never imported from the codebase.
 # `uv sync --extra review`; uv.lock holds the resolved pins (unpinned
 # specs by house convention — bumps ride the regular lock refresh).
@@ -224,8 +215,8 @@ ignore = ["E501"]
 # tests/**: S101 asserts are the contract; S311 — seeded random.Random(7) is a
 # determinism fixture (same rule as hyper_scale_bench.py below, seed=7), never a
 # crypto context; S603 — tests deliberately shell out to repo-local binaries
-# (Mojo lanes) and to a clean-interpreter python for backend-order proofs, all
-# with argv built from known paths, never untrusted input.
+# and to a clean-interpreter python for backend-order proofs, all with argv
+# built from known paths, never untrusted input.
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["E402", "S101", "S311", "S603"]
 "doc/templates/test_module.py" = ["S101"]  # test SEED — asserts are the contract (same rationale as tests/**)
@@ -306,20 +297,16 @@ ignore = ["E501"]
 [tool.deptry]
 # Treat the local package as first-party so it isn't flagged as an undeclared dep.
 # Reads [project].dependencies + [project.optional-dependencies] directly.
-known_first_party = ["helpers", "app", "core", "mojo_regex_battery"]
+known_first_party = ["helpers", "app", "core"]
 # doc/templates seeds import their toolchain (pytest, helpers) to TEACH it —
 # they are not shipped code; exclude them from dependency analysis.
-# Mojo/bench is the same class: bench/scale tooling (max_real_matmul,
-# flat_knn) that legitimately imports the dev-group `max` toolchain and
-# numpy directly — measured, not shipped (corpus_embeddings_scaling S2c).
-extend_exclude = ["doc/templates", "Mojo/bench"]
-# The `dev`, `mojo` and `review` optional-dependencies groups hold command-line
-# tooling (pytest, hypothesis, ruff, ty, deptry; the mojo + max compiler
-# toolchain; the semgrep/bandit/shellcheck review scanners) that is never
-# imported from the codebase, so deptry cannot observe it as "used".
-# Marking the groups as dev suppresses the spurious DEP002
-# (declared-but-unused) for their packages.
-optional_dependencies_dev_groups = ["dev", "mojo", "review"]
+extend_exclude = ["doc/templates"]
+# The `dev` and `review` optional-dependencies groups hold command-line
+# tooling (pytest, hypothesis, ruff, ty, deptry; the semgrep/bandit/
+# shellcheck review scanners) that is never imported from the codebase, so
+# deptry cannot observe it as "used". Marking the groups as dev suppresses
+# the spurious DEP002 (declared-but-unused) for their packages.
+optional_dependencies_dev_groups = ["dev", "review"]
 # gunicorn (prod WSGI server, invoked by nixpacks.toml `cmd = "gunicorn app:app"`)
 # and werkzeug (WSGI/serving, pulled in transitively by Flask) are runtime deps that
 # are not imported in the codebase. They are genuinely used, so silence DEP002 for
@@ -327,10 +314,6 @@ optional_dependencies_dev_groups = ["dev", "mojo", "review"]
 # findata-knowledge-graph is the `all` meta-extra's self-reference to the project
 # itself; with [tool.uv] package = false it is never installed, so it can never be
 # imported either.
-# regex: imported only by Mojo/bench tooling (mojo_regex_battery.py,
-# mojo_regex_corpus.py), which extend_exclude removes from scanning — it
-# stays a direct dependency for the same reason it was promoted 2026-08-30
-# (bench code is code, it just isn't shipped).
 # tree-sitter + tree-sitter-sql: DbScreen SQL highlighting — the TextArea
 # loads the grammar at runtime (TextArea language="sql"), so no repo file
 # imports them directly; declared in the tui extra, not the dev group.
@@ -338,7 +321,7 @@ optional_dependencies_dev_groups = ["dev", "mojo", "review"]
 # bare cosine_knn.abi3.so copied into site-packages with NO distribution
 # metadata, so deptry can only classify it as transitive. Imported solely by
 # Rust/bench/cosine_gate.py (gate timing harness, SCRIPT_KNN_STRICT pins it).
-per_rule_ignores.DEP002 = ["gunicorn", "Werkzeug", "finnhub-python", "regex", "tree-sitter", "tree-sitter-sql"]
+per_rule_ignores.DEP002 = ["gunicorn", "Werkzeug", "finnhub-python", "tree-sitter", "tree-sitter-sql"]
 # sklearn: installed transitively; imported only by helpers/bench/hyper_community_probe.py:38
 # (Wall-4 ARI quality probe — bench tooling, same class as cosine_knn).
 # cosine_knn: locally-built Rust pyo3 extension (make rust-install) with no
@@ -347,5 +330,7 @@ per_rule_ignores.DEP002 = ["gunicorn", "Werkzeug", "finnhub-python", "regex", "t
 # graph_kernels: same class — locally-built Rust pyo3 abi3 module
 # (make rust-install), no distribution metadata; imported by
 # helpers/graph/stats.py + helpers/graph/hyper_trails.py (#497).
-per_rule_ignores.DEP001 = ["cosine_knn", "graph_kernels", "py_scan", "sklearn"]
-per_rule_ignores.DEP003 = ["cosine_knn", "graph_kernels", "py_scan", "sklearn"]
+# zstd_mt: same class — locally-built Rust pyo3 abi3 module (Rust/zstd_mt),
+# no distribution metadata; imported by helpers/core/zstd_io.py.
+per_rule_ignores.DEP001 = ["cosine_knn", "graph_kernels", "py_scan", "sklearn", "zstd_mt"]
+per_rule_ignores.DEP003 = ["cosine_knn", "graph_kernels", "py_scan", "sklearn", "zstd_mt"]

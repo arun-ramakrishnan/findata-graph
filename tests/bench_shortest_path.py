@@ -31,8 +31,8 @@ nodes / 178,766 rows): the old single unreachable case ran
 edge_label="NoSuchLabel", which fails the lane gate and measured
 0.7-1.6s under contention (load ~4) against a 250ms budget — 4 of the
 prior 8 recorded runs were FAIL(contended). The lane exhaustion shape
-measures 147-149ms (no DB in the hot loop after the freshness check)
-and the Mojo binary 61-65ms; a subprocess kernel cannot beat the
+measures 147-149ms (no DB in the hot loop after the freshness check);
+a subprocess kernel cannot beat the
 in-process lane's 0.04ms reachable shape, so the lever was routing the
 probe through the CSR substrate at all. The SQL guard keeps its own 2s
 budget (contended floor 0.7-1.6s) while still failing instantly on the

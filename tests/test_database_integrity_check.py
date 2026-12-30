@@ -1711,7 +1711,7 @@ class TestConnectionIsReadOnly:
     On a DuckDB store a writable handle is an exclusive PROCESS lock for
     the whole run. The qa gate runs the store-reading legs concurrently,
     and that lock took schema-check, group-growth-check,
-    family-label-coverage, mojo-parity and snapshot_check down in every
+    family-label-coverage and snapshot_check down in every
     run after the research store moved to DuckDB (qa runs 4622-4755).
     """
 

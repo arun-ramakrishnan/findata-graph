@@ -3,7 +3,7 @@
 
 doc/local/perf/graph_scaling.md (§T1 watch) names "the advisory tripwire on
 e_all_und rows" as the watcher that fires Phase B (offline CSR substrate +
-mmap query path + Mojo BFS lane). Until 2026-10-18 it was doctrine without
+mmap query path). Until 2026-10-18 it was doctrine without
 code: nothing read the count, so T1 could arrive silently. This advisory leg
 is that watcher.
 
@@ -559,7 +559,7 @@ def _dyadic_line(rows: int, directed: int) -> int:
         print(
             f"{line}\n"
             "graph-scale-watch: FIRE — T1 reached; Phase B activates "
-            "(offline CSR substrate + mmap query path + Mojo BFS lane; "
+            "(offline CSR substrate + mmap query path; "
             "doc/local/perf/graph_scaling.md §T1 watch). Record the growth driver."
         )
         return 1  # fall through: a dyadic fire must not mask the other axes

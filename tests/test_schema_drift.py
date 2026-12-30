@@ -60,7 +60,7 @@ class TestSchemaDrift:
     def test_fts5_companion_tables_are_tracked(self):
         """S7/M5 (range review): the shadow matcher is an engine-keyed
         suffix allowlist — real house companion tables (<virtual>_meta/
-        _info/_mojo_doc/_ts_doc) must appear in the rendered DDL, not be
+        _info/_ts_doc) must appear in the rendered DDL, not be
         swallowed by the old `<virtual>_anything` prefix match. The drift
         gate above re-renders the same generator, so only THIS assertion
         can catch a matcher regression."""
@@ -68,7 +68,6 @@ class TestSchemaDrift:
             "script_search": (
                 "script_search_meta",
                 "script_search_info",
-                "script_search_mojo_doc",
                 "script_search_ts_doc",
             ),
             "doc_search": ("doc_search_meta", "doc_search_info"),

@@ -11,7 +11,7 @@ only way in.
 |---|---|---|
 | anything, once (federated grouped) | `helpers/misc/master_query.py` | all seven |
 | design/decision/history in `doc/` | `helpers/misc/doc_query.py` | `doc_search.db` |
-| scripts/tests/make/Mojo | `helpers/misc/script_query.py` | `script_search.db` |
+| scripts/tests/make/TS | `helpers/misc/script_query.py` | `script_search.db` |
 | past agent sessions | `helpers/misc/convo_query.py` | `convo_search.duckdb` + `_fts.db` |
 | git history (landed WHY + diffs, `main` only) | `helpers/misc/git_query.py` | `git_search.db` |
 | vault notes (`findata/**`) | `helpers/misc/note_query.py` | `research.db` (`note_search`) |
@@ -32,7 +32,7 @@ Q=".venv/bin/python3 helpers/misc"
 $Q/master_query.py "embed cache"       # ALL legs, grouped; --flat rank-RRF; --age-guard N skips stale legs
 $Q/doc_query.py "why did we not adopt langgraph" --limit 5   # doc/ incl doc/local
 $Q/note_query.py "promoter holding" --limit 5                # findata/** vault
-$Q/script_query.py "<task>" --kind script|test|make|mojo     # before grepping
+$Q/script_query.py "<task>" --kind script|test|make|ts       # before grepping
 $Q/convo_query.py "hypergraph scaling ceiling" --limit 5     # --expand POINTER; --harness name; --kinds user,assistant,reasoning
 $Q/git_query.py "bili namespace routing" --since 30d
 $Q/memory_query.py "stg refresh scope" --kind zcode|prime|opencode
@@ -127,8 +127,7 @@ without re-deriving it.
 
 ## Rules
 
-- Query CLIs = INTENT; STRUCTURE = `ripwire`, `rg` fallback; Mojo →
-  **Mojo docs MCP, never web fetchers**.
+- Query CLIs = INTENT; STRUCTURE = `ripwire`, `rg` fallback.
 - **Thesis first** (above): search, then claim, then cite the hit.
 - **All `memory/research.db` writes go through
   `helpers.core.db.connect()`** — never a raw `sqlite3.connect()`.

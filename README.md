@@ -113,7 +113,6 @@ HTML in [`doc/design/diagrams/`](doc/design/diagrams/)).
 | `doc/` | architecture, schema, vault spec, graph design, procedures, improvement log |
 | `tests/` | 158 pytest modules (3,094 tests) + conftest, fixtures, perf-benchmark + gate runners |
 | `frontend/` | TypeScript sources; built bundle is committed to `static/` so serving stays Node-free |
-| `Mojo/` | SIMD kernel pilot (`src/bench` kernels + TestSuite tests; `make mojo-build`/`mojo-bench`/`mojo-test` — machinery in `Makefile.mojo`, pyproject `mojo` extra). Deliberately NOT wired into `make perf` |
 | `memory/`, `db-backup/` | runtime DB + local zstd backup/snapshot scratch — **gitignored**, see Quickstart |
 | `snapshots/` | **git-tracked** Parquet snapshot of both DBs + schema DDL (`make snapshot-restore` rebuilds `memory/` from it) |
 

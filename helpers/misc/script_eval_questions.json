@@ -64,18 +64,6 @@
    ]
   },
   {
-   "q": "simd versus parallel cosine scan at 100 thousand vectors in mojo",
-   "expected": [
-    "Mojo/src/bench/bench_scale.mojo"
-   ]
-  },
-  {
-   "q": "regression tests for the patched yaml lexer under the vendored mojo parser",
-   "expected": [
-    "Mojo/tests/test_yaml_frontmatter.mojo"
-   ]
-  },
-  {
    "q": "browser view with entity cards, list toggle and pagination",
    "expected": [
     "frontend/src/views/companies.ts"

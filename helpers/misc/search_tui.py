@@ -8,7 +8,7 @@ already keeps fresh, plus the two sanctioned structural tools:
 lane  source   backend
 ===== ======== =====================================================
 1     docs     helpers/misc/doc_query.py (FTS5 + embeddings, --json)
-2     scripts  helpers/misc/script_query.py (--json; make/test/mojo too)
+2     scripts  helpers/misc/script_query.py (--json; make/test/ts too)
 3     notes    note_search FTS5 + f32 cosine (RRF hybrid; bm25 toggle)
 4     memory   harness-memory pools via memory_query core (zcode/prime/
               opencode records; RRF hybrid; bm25 toggle)

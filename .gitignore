@@ -21,8 +21,6 @@ models
 # Local scratch: gzip snapshots + raw *_backup.* copies (NOT for git; the
 # tracked, restore-able snapshot lives in snapshots/parquet/)
 db-backup
-# Mojo compiled binaries (machine-local build artifacts; `make mojo-build`)
-Mojo/bin/
 backup/
 output/
 venv/

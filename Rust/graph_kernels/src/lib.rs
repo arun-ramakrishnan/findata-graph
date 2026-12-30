@@ -265,7 +265,7 @@ fn all_pairs_bfs_stats<'py>(
 /// Returns (reachable per source, flat row-major histograms of width
 /// limit/2 + 1). Sources are independent → rayon over them; one
 /// batched call replaces per-source subprocess or scipy passes (the
-/// Wall-2 Mojo lesson). Visits are marked by a zeroed stamp array
+/// Wall-2 lesson). Visits are marked by a zeroed stamp array
 /// (S6): the old `dist` vec was write-only in this loop (depth lives
 /// in `level`), and a thread-local epoch-stamp variant measured 5%
 /// SLOWER than per-source alloc + zero fill at every scale tested
@@ -1321,8 +1321,7 @@ pub fn motif_null_counts(offs: &[i32], post: &[i32], reps: &[i32], max_k: usize)
 /// EXACT reduced rationals, flattened row-major
 /// `u64[4 * n_pairs]`.
 ///
-/// Contract mirrors `Mojo/bench/mojo_window_shingles.py` (the golden
-/// oracle) exactly: tokens are (already lowercased and) split into
+/// Contract: tokens are (already lowercased and) split into
 /// contiguous windows of `width` (final window clamped); a window's
 /// token multiset is deduped; window Jaccard is `shared / union` over
 /// unique tokens (empty union = 0/1); aligned pairs are the first

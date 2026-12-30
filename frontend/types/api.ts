@@ -298,12 +298,12 @@ export interface DocSearchResponse {
 // --------------------------------------------------------------------------- //
 // GET /api/scripts/search (unified_search S1)                                 //
 // --------------------------------------------------------------------------- //
-/** One hit from the script_search sidecar (script/test/make/mojo/ts). */
+/** One hit from the script_search sidecar (script/test/make/ts). */
 export interface ScriptSearchHit {
     /** Repo-rooted path (helpers/…, tests/…, app.py) or the bare make target name. */
     path: string;
     title: string;
-    kind: "script" | "test" | "make" | "mojo" | "ts";
+    kind: "script" | "test" | "make" | "ts";
     area: string | null;
     purpose: string | null;
     /** FTS5 snippet with literal `<mark>…</mark>` around matches. */

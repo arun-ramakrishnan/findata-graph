@@ -1,35 +1,32 @@
 """Template conformance gates — the files in doc/templates/ are the
-house style for new Python helpers, Mojo sources, and proposals, and
+house style for new Python helpers, TypeScript modules, and proposals, and
 they rot exactly like code does when tooling or conventions move.
 
 1. ``test_python_template_ruff_clean`` — the template passes BOTH ruff
    selections (the ``make lint`` default and the ``make lint-audit``
    S/UP/C901 audit), named explicitly. A template that ships with a
    noqa-able violation teaches the violation.
-2. ``test_mojo_template_format_clean`` — byte-identical ``mojo format``
-   copy-check (same copy-diff trick as test_lint_gates.py: the toolchain
-   has no ``--check``).
-3. ``test_proposal_template_has_contract_fields`` — the skeleton keeps
+2. ``test_proposal_template_has_contract_fields`` — the skeleton keeps
    the fields the archival checklist and reviewers expect (Date/Status/
    Area header, measured-evidence and acceptance sections).
-4. ``test_test_module_template_contracts`` — the test seed passes both
+3. ``test_test_module_template_contracts`` — the test seed passes both
    ruff selections (S101 exempted in pyproject, same as tests/**) and
    keeps the test-only rules: marker routing, xdist read-only DB
    discipline, conftest reuse, burst+best-of-3 timing, pinned
    hypothesis seed.
-5. ``test_ts_template_has_contract_lines`` — the TypeScript seed carries
+4. ``test_ts_template_has_contract_lines`` — the TypeScript seed carries
    both toolchain contract pointers and the response-contract rule
    (types/api.ts optional fields must be present — emit null).
-6. ``test_note_schemas_and_templates_paired`` — the PAIRINGS registry is
+5. ``test_note_schemas_and_templates_paired`` — the PAIRINGS registry is
    exactly the on-disk pairing: every note schema carries a resolvable
    ``x-template``, unpaired either way fails (corpus_uniformity §2.1).
-7. ``test_yaml_template_keys_subset_of_schema`` — a note seed only
+6. ``test_yaml_template_keys_subset_of_schema`` — a note seed only
    demonstrates keys its schema allows (a rogue key in a seed is a bug
    in the seed).
-8. ``test_every_template_declares_a_contract`` — every seed in
+7. ``test_every_template_declares_a_contract`` — every seed in
    doc/templates/ (except this README) declares ``# schema:`` (must
    resolve and be paired) or ``# contract:`` (toolchain).
-9. ``test_readme_index_lists_every_seed`` — the README Index table
+8. ``test_readme_index_lists_every_seed`` — the README Index table
    matches the directory listing; a seed can never exist unlisted.
 """
 
@@ -37,14 +34,12 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES = REPO_ROOT / "doc" / "templates"
 RUFF = REPO_ROOT / ".venv" / "bin" / "ruff"
-MOJO = REPO_ROOT / ".venv" / "bin" / "mojo"
 SCHEMA_DIR = REPO_ROOT / "doc" / "okf"
 
 # Note-seed <-> schema pairing registry (corpus_uniformity §2.1). Single
@@ -89,27 +84,6 @@ def test_python_template_ruff_clean():
         assert r.returncode == 0, (
             f"template violates ruff {extra or '(defaults)'}:\n{r.stdout}\n{r.stderr}"
         )
-
-
-def test_mojo_template_format_clean(tmp_path):
-    """`mojo format` on a COPY of the template is byte-identical."""
-    assert MOJO.is_file(), "mojo toolchain missing at .venv/bin/mojo"
-    template = TEMPLATES / "mojo_module.mojo"
-    assert template.is_file()
-    copy = tmp_path / template.name
-    shutil.copy2(template, copy)
-    r = subprocess.run(  # noqa: S603  # repo-local venv binary, no shell
-        [str(MOJO), "format", str(copy)],
-        capture_output=True,
-        text=True,
-        cwd=REPO_ROOT,
-        check=False,
-    )
-    assert r.returncode == 0, f"mojo format failed:\n{r.stdout}\n{r.stderr}"
-    assert copy.read_bytes() == template.read_bytes(), (
-        "doc/templates/mojo_module.mojo is not `mojo format`-canonical — "
-        "run: mojo format doc/templates/mojo_module.mojo"
-    )
 
 
 def test_proposal_template_has_contract_fields():

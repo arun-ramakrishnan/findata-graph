@@ -7,8 +7,7 @@ Hermetic: tmp mini-tree INCLUDING frontend/src + frontend/types, injected
 fake embedder, and a FAKE extractor (rss._run_ts_extract monkeypatched —
 the real node startup costs ~150 ms/file and must never run under
 pytest). The roots-derivation contract (<helpers parent>/frontend/...)
-is what keeps the LIVE frontend out of these fixtures. Mirrors
-test_rebuild_script_search_mojo.py one-for-one.
+is what keeps the LIVE frontend out of these fixtures.
 """
 
 import json

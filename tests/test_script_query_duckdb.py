@@ -3,8 +3,8 @@
 
 Exercises the engine-agnostic rebuild/query split introduced for the fold:
 - ``rebuild_script_duckdb`` builds the `.duckdb` store (table + meta/info
-  stamps + native FTS index over composed ``searchtext`` + the mojo/ts
-  content-addressed doc cache tables);
+  stamps + native FTS index over composed ``searchtext`` + the ts
+  content-addressed doc cache table);
 - ``connect_script_db`` routes `.duckdb` → DuckDB, everything else → SQLite;
 - ``search_scripts`` dispatches to the native ``match_bm25`` +
   Python-highlight path and returns the same dict contract as the FTS5
@@ -13,8 +13,8 @@ Exercises the engine-agnostic rebuild/query split introduced for the fold:
 
 Hermetic: tmp helpers/tests/Makefile corpus + tmp `.duckdb` sidecar,
 fake embedder (same shape as tests/test_rebuild_script_search.py fixtures).
-Mojo/TS roots derive from the helpers root's parent — the tmp tree has
-none, so nothing is swept from the live repo.
+TS roots derive from the helpers root's parent — the tmp tree has none,
+so nothing is swept from the live repo.
 """
 
 from __future__ import annotations
@@ -40,8 +40,8 @@ _MAKEFILE = "qa: ## Gate: full QA battery (ruff, md-lint, types, pytest)\n\t@ech
 
 @pytest.fixture
 def corpus(tmp_path):
-    """Tmp repo-shaped corpus: helpers/, tests/, Makefile (no Mojo/frontend
-    trees — the tmp base has none, so nothing live is swept)."""
+    """Tmp repo-shaped corpus: helpers/, tests/, Makefile (no frontend
+    tree — the tmp base has none, so nothing live is swept)."""
     helpers = tmp_path / "helpers"
     helpers.mkdir()
     (helpers / "pack.py").write_text(_HELPERS_PY, encoding="utf-8")
@@ -120,8 +120,7 @@ def test_rebuild_duckdb_builds_store_and_index(seeded):
             for r in conn.execute("SELECT schema_name FROM information_schema.schemata").fetchall()
         }
         assert "fts_main_script_search" in schemas
-        # the mojo/ts content-addressed cache tables exist (empty here)
-        assert conn.execute("SELECT COUNT(*) FROM script_search_mojo_doc").fetchone()[0] == 0
+        # the ts content-addressed cache table exists (empty here)
         assert conn.execute("SELECT COUNT(*) FROM script_search_ts_doc").fetchone()[0] == 0
     finally:
         conn.close()

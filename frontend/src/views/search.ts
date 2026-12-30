@@ -7,8 +7,7 @@
 // differently-built indexes are not comparable). Every leg is settled
 // independently, so one failing corpus renders an inline error line and
 // never blanks the page. Script snippets render as fenced code through
-// the sugar-high pipeline (language inferred from the path; mojo has no
-// grammar so it borrows python and says so — "mojo≈python").
+// the sugar-high pipeline (language inferred from the path).
 
 import type { DocSearchResponse, ScriptSearchResponse, SearchResponse } from "../../types/api";
 import {
@@ -22,9 +21,9 @@ import { getEl, escapeHtml } from "../core/dom";
 import { highlightCode, highlightSnippet } from "../core/markdown";
 
 /** Scripts kind filter state (null = all kinds). */
-type ScriptKind = "script" | "test" | "make" | "mojo" | "ts";
+type ScriptKind = "script" | "test" | "make" | "ts";
 
-const SCRIPT_KINDS: ScriptKind[] = ["script", "test", "make", "mojo", "ts"];
+const SCRIPT_KINDS: ScriptKind[] = ["script", "test", "make", "ts"];
 
 /** Per-corpus result cap — grouped overview, not a full results page. */
 const PER_CORPUS_LIMIT = 8;
@@ -44,7 +43,6 @@ const DOCTYPE_LABELS: Record<string, string> = {
 
 /** Fence language for a script-search hit path. */
 function fenceLangForPath(path: string): { lang: string; label: string | null } {
-    if (path.endsWith(".mojo")) return { lang: "python", label: "mojo≈python" };
     if (path.endsWith(".py")) return { lang: "python", label: null };
     if (path.endsWith(".ts")) return { lang: "typescript", label: null };
     if (path.endsWith(".js")) return { lang: "javascript", label: null };

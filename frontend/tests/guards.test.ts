@@ -80,8 +80,8 @@ describe("union acceptance (accept-any, the `_first` regression)", () => {
         expect(isGraphRefreshResponse({ ...REFRESH_BASE, status: "error" })).toBeNull();
         expect(isGraphRefreshResponse({ ...REFRESH_BASE, status: "wat" })).toContain("status");
     });
-    test("five-member literal union accepts each member (kind)", () => {
-        for (const kind of ["script", "test", "make", "mojo", "ts"]) {
+    test("four-member literal union accepts each member (kind)", () => {
+        for (const kind of ["script", "test", "make", "ts"]) {
             expect(isScriptSearchHit({ ...HIT_BASE, kind })).toBeNull();
         }
         expect(isScriptSearchHit({ ...HIT_BASE, kind: "nope" })).toContain("kind");

@@ -4,7 +4,7 @@
 Pins the three silent-failure traps: the two-sided prefix contract
 (query prefix here, doc basis at the index site), the per-surface
 selector (granite stays the default everywhere), and the
-identifier router boundary (the repo-banked 54-question set decides).
+identifier router boundary (the repo-banked 52-question set decides).
 Hermetic throughout — the sidecar is stubbed at _post_embedding except
 the explicitly live class, which skips when the server is down.
 """
@@ -152,7 +152,7 @@ class TestSelector:
 
 class TestRouterBoundary:
     """The bank decides the router boundary: 8/8 identifier questions
-    lexical, 0/46 intent questions misrouted (checked 2026-10-07)."""
+    lexical, 0/44 intent questions misrouted (checked 2026-10-07)."""
 
     @pytest.fixture
     def bank(self):
@@ -160,7 +160,7 @@ class TestRouterBoundary:
             return json.load(f)
 
     def test_bank_shape(self, bank):
-        assert len(bank["intent"]) == 46
+        assert len(bank["intent"]) == 44
         assert len(bank["ident"]) == 8
 
     def test_identifiers_route_lexical(self, bank):

@@ -3,28 +3,23 @@
 Rebuild the `script_search` FTS5 index over the repo's own code surface.
 
 The repo has ~57 scripts under helpers/, ~127 test modules under tests/,
-the root app.py, 44 Makefile targets — and the Mojo footprint (15
-Mojo/src + Mojo/tests modules) plus the TS footprint (~13 first-party
-frontend/src + frontend/types modules; corpus_uniformity S6) — and grows
-weekly. ripwire answers STRUCTURE questions (symbols, callers);
-it does not answer INTENT questions: which script audits relation diffs,
-which test file covers the yfinance driver, what `make qa` actually
-runs, which Mojo module owns the integrity parity checks, which view
-wires the stats endpoint. That knowledge lives in module docstrings,
-argparse declarations, the Makefile, (for Mojo) `mojo doc`'s API JSON,
-and (for TS) the frontend/scripts/extract_ts_docs.mjs structural
-extract — unindexed. This script gives it the content-addressable
-treatment doc/ already has (proposal:
-doc/improvements/archive/tooling/script_metadata_search.md; Mojo corpus:
-doc/improvements/archive/tooling/mojo_doc_script_search.md):
+the root app.py, 44 Makefile targets — and the TS footprint (~13
+first-party frontend/src + frontend/types modules; corpus_uniformity
+S6) — and grows weekly. ripwire answers STRUCTURE questions (symbols,
+callers); it does not answer INTENT questions: which script audits
+relation diffs, which test file covers the yfinance driver, what `make
+qa` actually runs, which view wires the stats endpoint. That knowledge
+lives in module docstrings, argparse declarations, the Makefile, and (for
+TS) the frontend/scripts/extract_ts_docs.mjs structural extract —
+unindexed. This script gives it the content-addressable treatment doc/
+already has (proposal:
+doc/improvements/archive/tooling/script_metadata_search.md):
 
-- one FTS5 row per script / test module / make target / Mojo source
-  module / TS module, composed from the module docstring (purpose =
-  first paragraph), regex-extracted argparse flags, AST-import-derived
-  `tested_by` links, Makefile wiring, for Mojo rows the `mojo doc` decl
-  (signatures, summaries, aliases) + the source's leading '#' header
-  block, and for TS rows the extractor JSON (exported signatures + JSDoc)
-  + the leading block comment;
+- one FTS5 row per script / test module / make target / TS module,
+  composed from the module docstring (purpose = first paragraph),
+  regex-extracted argparse flags, AST-import-derived `tested_by` links,
+  Makefile wiring, and for TS rows the extractor JSON (exported
+  signatures + JSDoc) + the leading block comment;
 - per-row JSON embedding (local bge-small when available, deterministic
   pseudo fallback) for hybrid RRF ranking, reusing the shared
   (sha256(text), model) sidecar cache — machinery imported from
@@ -52,8 +47,8 @@ unchanged text) and only WRITES rows whose tuple actually changed
 (row-keyed diff on `title`). `--check` recomposes units but does NOT embed
 (the verdict is a unit-level content-hash compare that never reads the
 embedding column — mirror of rebuild_note_search / rebuild_doc_search);
-the mojo/ts decl caches are still consulted (source-derived, cheap when
-warm) and only the applying rebuild warms the embedding cache. `--check`
+the ts decl cache is still consulted (source-derived, cheap when warm)
+and only the applying rebuild warms the embedding cache. `--check`
 reports the unit-level
 (file set + content-hash) drift — mtime is only a carry hint, never part
 of the verdict: git worktrees skew mtimes on identical content while
@@ -74,7 +69,6 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 # Repo root: helpers/maintenance/rebuild_script_search.py -> parents[2]. Must
@@ -105,19 +99,11 @@ MAKEFILE = _REPO_ROOT / "Makefile"
 SCRIPT_DB = _REPO_ROOT / "memory" / "script_search.duckdb"
 SCRIPT_DUCKDB_DB = SCRIPT_DB
 _SCRIPT_SQLITE_DB = _REPO_ROOT / "memory" / "script_search.db"
-# Mojo footprint (mojo_doc_script_search proposal): every src/test module is
-# one 'mojo' row, composed from `mojo doc` JSON (cached content-addressed in
-# the sidecar — ~3.5 s/file compiler cost must not ride every rebuild) plus
-# the source's leading '#' header block (mojo doc doesn't surface it, and
-# that's where the prose lives).
-MOJO_SRC_ROOT = _REPO_ROOT / "Mojo" / "src"
-MOJO_TESTS_ROOT = _REPO_ROOT / "Mojo" / "tests"
-MOJO_BIN = _REPO_ROOT / ".venv" / "bin" / "mojo"
 # TS footprint (corpus_uniformity S6): every first-party frontend module
 # (frontend/src/** + frontend/types/**) is one 'ts' row, composed from the
 # frontend/scripts/extract_ts_docs.mjs JSON extract (content-addressed here
-# like mojo doc — node startup must not ride every rebuild) plus the
-# leading block comment. typescript@7 ships NO JS compiler API (native
+# — node startup must not ride every rebuild) plus the leading block
+# comment. typescript@7 ships NO JS compiler API (native
 # compiler, version metadata only), so the extractor is a structural
 # scanner — see its header. node is nvm-managed (NOT under .venv), hence
 # the PATH lookup instead of a repo-local binary.
@@ -171,22 +157,9 @@ SCRIPT_SEARCH_INFO_DDL = (
     "CREATE TABLE IF NOT EXISTS script_search_info ( key TEXT PRIMARY KEY, value TEXT NOT NULL)"
 )
 
-# Raw `mojo doc` JSON per Mojo unit, content-addressed (unit_path,
-# content_hash = blake2b of the SOURCE text). The ~3.5 s/file compiler
-# invocation only runs when the source hash changes; unchanged rebuilds read
-# the stored JSON. Lives in the same gitignored sidecar (rides the last-good
-# backup); delete the DB and one rebuild regenerates everything.
-MOJO_DOC_DDL = (
-    "CREATE TABLE IF NOT EXISTS script_search_mojo_doc ("
-    " unit_path TEXT PRIMARY KEY,"
-    " content_hash TEXT NOT NULL,"
-    " doc_json TEXT NOT NULL"
-    ")"
-)
-
-# Same content-addressed contract for the TS extractor JSON (per frontend
+# Content-addressed contract for the TS extractor JSON (per frontend
 # module, hash = blake2b of the SOURCE text; ~150 ms/file node startup is
-# cached away exactly like mojo doc's ~3.5 s/file compiler cost).
+# cached away here).
 TS_DOC_DDL = (
     "CREATE TABLE IF NOT EXISTS script_search_ts_doc ("
     " unit_path TEXT PRIMARY KEY,"
@@ -214,8 +187,8 @@ def connect_script_db(db_path: Path | str | None = None):
     """Open (creating if needed) the script_search sidecar.
 
     Engine dispatch (duckdb_sidecar_fold S3): a ``.duckdb`` suffix opens a
-    DuckDB-native store (native FTS + inline embeddings + the mojo/ts doc
-    caches, house memory cap); anything else opens the legacy FTS5 sidecar
+    DuckDB-native store (native FTS + inline embeddings + the ts doc
+    cache, house memory cap); anything else opens the legacy FTS5 sidecar
     via the house sqlite helper (standard pragmas: Row factory, WAL,
     busy_timeout)."""
     path = Path(db_path) if db_path is not None else SCRIPT_DB
@@ -572,11 +545,10 @@ def _compose_rows(
     py_units: list[dict], make_unit: dict | None, embed_fn, gemma: bool = False
 ) -> list[tuple]:
     """Compose every FTS row from the extracted units (pure function of the
-    units — deterministic, so row-level diffs are meaningful). Mojo units
-    (kind='mojo') ride the same _row/embed path."""
+    units — deterministic, so row-level diffs are meaningful). TS units
+    (kind='ts') ride the same _row/embed path."""
     scripts = [u for u in py_units if u["kind"] == "script"]
     tests = [u for u in py_units if u["kind"] == "test"]
-    mojo_units = [u for u in py_units if u["kind"] == "mojo"]
     ts_units = [u for u in py_units if u["kind"] == "ts"]
     dotted_to_rel = {u["dotted"]: u["rel"] for u in scripts}
 
@@ -647,19 +619,6 @@ def _compose_rows(
                     u,
                     imports=sorted(d for d in u["imports"] if d in dotted_to_rel),
                 ),
-                embed_fn=embed_fn,
-                gemma=gemma,
-            )
-        )
-    for u in mojo_units:
-        rows.append(
-            _row(
-                title=u["rel"],
-                kind="mojo",
-                rel_path=u["rel"],
-                area=u["area"],
-                purpose=u["purpose"],
-                content=_mojo_content(u),
                 embed_fn=embed_fn,
                 gemma=gemma,
             )
@@ -760,115 +719,8 @@ def _extract_make_unit(makefile: Path | None) -> dict | None:
     }
 
 
-# --- Mojo footprint (mojo_doc_script_search proposal) -----------------------
-
-
-def _iter_mojo_units(src_root: Path | None = None, tests_root: Path | None = None):
-    """Yield (rel, abs_path, area) for every Mojo source/test module.
-
-    rel is "<Mojo-parent-name>/src/<pkg>/<name>.mojo" (or /tests/), built
-    from the roots' own parents so monkeypatched tmp trees behave like the
-    live tree. area mirrors the py convention: the package dir (bench/common)
-    for sources, 'test' for tests."""
-    src_root = Path(src_root or MOJO_SRC_ROOT)
-    tests_root = Path(tests_root or MOJO_TESTS_ROOT)
-    prefix = src_root.parent.name  # 'Mojo' live and in tmp trees alike
-    if src_root.is_dir():
-        for p in sorted(src_root.glob("*/*.mojo")):
-            yield f"{prefix}/src/{p.relative_to(src_root).as_posix()}", p, p.parent.name
-    if tests_root.is_dir():
-        for p in sorted(tests_root.glob("*.mojo")):
-            yield f"{prefix}/tests/{p.name}", p, "test"
-
-
-def _mojo_import_flags(src_root: Path) -> list[str]:
-    """-I flags for `mojo doc`: every src package dir + vendored lib srcs
-    (mirrors Makefile.mojo's MOJO_IMPORT_FLAGS)."""
-    flags: list[str] = []
-    for d in sorted(src_root.glob("*")):
-        if d.is_dir():
-            flags += ["-I", str(d)]
-    vendor = src_root.parent / "vendor"
-    for d in sorted(vendor.glob("*/src")) if vendor.is_dir() else []:
-        flags += ["-I", str(d)]
-    return flags
-
-
-def _run_mojo_doc(path: Path, src_root: Path, mojo_bin: Path | None) -> str | None:
-    """Raw `mojo doc` JSON text for one source, or None on any failure.
-
-    Writes to a temp file (-o) rather than stdout: the toolchain prints
-    compiler warnings to stdout too. ~3.5 s/file — callers must cache."""
-    binary = Path(mojo_bin or MOJO_BIN)
-    if not binary.is_file():
-        return None
-    with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as fh:
-        out = Path(fh.name)
-    try:
-        r = subprocess.run(  # noqa: S603  # repo-local venv binary, constant args
-            [
-                str(binary),
-                "doc",
-                *_mojo_import_flags(src_root),
-                "-o",
-                str(out),
-                str(path),
-            ],
-            capture_output=True,
-            text=True,
-            timeout=90,
-            cwd=str(_REPO_ROOT),
-            check=False,
-        )
-        if r.returncode != 0 or not out.is_file():
-            return None
-        return out.read_text(encoding="utf-8", errors="replace")
-    except OSError, subprocess.TimeoutExpired:
-        return None
-    finally:
-        out.unlink(missing_ok=True)
-
-
-def _unwrap_mojo_decl(doc_json: str | None) -> dict | None:
-    """Parse a mojo doc document (stored or freshly generated) to its
-    `decl` tree; None on malformed input. Every stored form is the FULL
-    document ("decl" + "version") — unwrapping here is the single gate
-    that keeps both cache paths composing identical rows."""
-    if doc_json is None:
-        return None
-    try:
-        doc = jsonio.loads(doc_json)
-    except jsonio.JSONDecodeError:
-        return None
-    return doc.get("decl") if isinstance(doc, dict) else None
-
-
-def _mojo_stored_doc(
-    conn: sqlite3.Connection | None, rel: str, chash: str
-) -> tuple[str | None, bool]:
-    """(doc_json, is_exact) for a unit from the sidecar cache: the exact
-    content-hash copy when present, else the LAST stored copy (the regen
-    fallback). (None, False) when never generated or the store errors."""
-    if conn is None:
-        return None, False
-    try:
-        row = conn.execute(
-            "SELECT doc_json FROM script_search_mojo_doc WHERE unit_path = ? AND content_hash = ?",
-            (rel, chash),
-        ).fetchone()
-        if row is not None:
-            return row[0], True
-        old = conn.execute(
-            "SELECT doc_json FROM script_search_mojo_doc WHERE unit_path = ?",
-            (rel,),
-        ).fetchone()
-        return (old[0], False) if old else (None, False)
-    except sqlite3.Error, duckdb.Error:
-        return None, False
-
-
 def _doc_cache_write(conn, table: str, rel: str, chash: str, doc_json: str) -> None:
-    """Content-addressed mojo/ts decl cache write, engine-agnostic.
+    """Content-addressed ts decl cache write, engine-agnostic.
 
     Plain statement + explicit commit — deliberately NOT `with conn:`. On a
     RAW duckdb connection (the `.duckdb` sidecar lane — ``connect_script_db``
@@ -878,13 +730,8 @@ def _doc_cache_write(conn, table: str, rel: str, chash: str, doc_json: str) -> N
     with ``Connection Error: Connection already closed!``. The
     ``_DuckDBConn`` proxy (helpers/core/db_engine.py:238) restores sqlite3
     semantics only for funnel conns, so the two engine-native behaviors
-    differ and the raw lane must not use the context manager. Observed
-    failure when a new Mojo unit took this INSERT path (2026-11-24, right
-    after S7 added Mojo test files): the closed conn made every later
-    embed-cache lookup silently miss, all ~919 rows re-embedded uncached,
-    every cache store failed, and the rebuild ended ``ERROR: Connection
-    already closed!``. sqlite3 keeps the same statement+commit shape, so
-    one helper serves both lanes.
+    differ and the raw lane must not use the context manager. sqlite3 keeps
+    the same statement+commit shape, so one helper serves both lanes.
     """
     conn.execute(
         f"INSERT OR REPLACE INTO {table} "  # noqa: S608  # fixed internal table name
@@ -892,131 +739,6 @@ def _doc_cache_write(conn, table: str, rel: str, chash: str, doc_json: str) -> N
         (rel, chash, doc_json),
     )
     conn.commit()
-
-
-def _mojo_decl_cached(
-    conn: sqlite3.Connection | None,
-    rel: str,
-    chash: str,
-    path: Path,
-    src_root: Path,
-    mojo_bin: Path | None,
-) -> dict | None:
-    """Parsed `mojo doc` decl for a unit, via the content-addressed sidecar
-    cache (regenerate only when the source hash changed; a failed regen
-    falls back to the LAST stored JSON for that unit). --check mode also
-    populates the cache: it's source-derived like the embed cache (the
-    --check pre-warm lesson), not a content stamp."""
-    stored, exact = _mojo_stored_doc(conn, rel, chash)
-    if exact:
-        return _unwrap_mojo_decl(stored)
-    generated = _run_mojo_doc(path, src_root, mojo_bin)
-    if generated is not None:
-        decl = _unwrap_mojo_decl(generated)
-        if decl is not None:
-            if conn is not None:
-                try:
-                    _doc_cache_write(conn, "script_search_mojo_doc", rel, chash, generated)
-                except sqlite3.Error, duckdb.Error:
-                    pass
-            return decl
-    return _unwrap_mojo_decl(stored)
-
-
-def _flatten_mojo_decl(decl: dict) -> tuple[str, list[str]]:
-    """(details block, top-level def names) from a `mojo doc` decl.
-
-    One line per API item: fn name(signature) — summary; args are already in
-    the signature, so only docstring summaries are appended. Aliases carry
-    their comptime value (constants ARE surface for graph-algos-style code);
-    structs carry field name: type lines."""
-    lines: list[str] = []
-    defs: list[str] = []
-    for fn in decl.get("functions", []):
-        defs.append(fn["name"])
-        ov = fn["overloads"][0] if fn.get("overloads") else {}
-        line = f"fn {ov.get('signature') or fn['name']}"
-        summary = (ov.get("summary") or ov.get("description") or "").strip()
-        if summary:
-            line += f" — {' '.join(summary.split())}"
-        lines.append(line)
-    for alias in decl.get("aliases", []):
-        defs.append(alias["name"])
-        value = (alias.get("value") or "").strip()
-        shown = f" = {value}" if value and len(value) <= 120 else ""
-        lines.append(f"alias {alias['name']}{shown}")
-    for st in decl.get("structs", []):
-        defs.append(st["name"])
-        lines.append(f"struct {st['name']}")
-        for field in st.get("fields", []):
-            lines.append(f"  {field['name']}: {field.get('type', '')}")
-    for tr in decl.get("traits", []):
-        defs.append(tr["name"])
-        lines.append(f"trait {tr['name']}")
-    return "\n".join(lines[:60]), defs
-
-
-def _mojo_header_purpose(src: str) -> str:
-    """First paragraph of the leading '#' comment block (mojo doc does not
-    surface '#' comments, and that's where our module prose lives)."""
-    lines: list[str] = []
-    for line in src.split("\n"):
-        if line.startswith("#"):
-            lines.append(line.lstrip("#").strip())
-        elif line.strip():
-            break  # first non-comment, non-blank code line ends the header
-    para: list[str] = []
-    for line in lines:
-        if not line:
-            break
-        para.append(line)
-    return " ".join(" ".join(para).split())
-
-
-def _extract_mojo_unit(
-    rel: str, path: Path, area: str, decl: dict | None, mtime: float, chash: str
-) -> dict:
-    """One mojo unit dict, same shape contract as the py units."""
-    try:
-        src = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        src = ""
-    purpose, details, defs = "", "", []
-    if decl is not None:
-        details, defs = _flatten_mojo_decl(decl)
-        # mojo doc splits the module docstring: first paragraph -> 'summary',
-        # remainder -> 'description' (both must join, or the purpose loses
-        # its opening sentence — the whole intent line for most modules).
-        purpose = ((decl.get("summary") or "") + " " + (decl.get("description") or "")).strip()
-    if not purpose:
-        purpose = _mojo_header_purpose(src)
-    if not purpose:
-        purpose = path.stem.replace("_", " ")
-    return {
-        "rel": rel,
-        "kind": "mojo",
-        "area": area,
-        "purpose": " ".join(purpose.split())[:240],
-        "details": details,
-        "defs": defs,
-        "mtime": mtime,
-        "hash": chash,
-    }
-
-
-def _mojo_content(u: dict) -> str:
-    """Labeled content block for a mojo row (no cross-file wiring yet: the
-    Makefile.mojo rules are wildcard-based, so no per-module make targets
-    exist; mojo tests can't be AST-import-matched)."""
-    parts = [f"purpose: {u['purpose']}"]
-    if u["details"]:
-        parts.append(f"api:\n{u['details'][:_DETAILS_CAP]}")
-    if u["defs"]:
-        shown = ", ".join(u["defs"][:_DEFS_CAP])
-        if len(u["defs"]) > _DEFS_CAP:
-            shown += f" (+{len(u['defs']) - _DEFS_CAP} more)"
-        parts.append(f"defs: {shown}")
-    return "\n".join(parts)
 
 
 # --- TS footprint (corpus_uniformity S6) -------------------------------------
@@ -1047,7 +769,7 @@ def _iter_ts_units(src_root: Path | None = None, types_root: Path | None = None)
 def _run_ts_extract(path: Path, node_bin: str | None = None) -> str | None:
     """Raw extractor JSON text for one TS module, or None on any failure
     (node absent, extractor missing, timeout, nonzero exit) — the same
-    silent-skip contract as _run_mojo_doc; callers must cache."""
+    silent-skip contract as the other extractor lanes; callers must cache."""
     binary = node_bin if node_bin is not None else NODE_BIN
     if not binary or not TS_EXTRACTOR.is_file():
         return None
@@ -1070,7 +792,7 @@ def _run_ts_extract(path: Path, node_bin: str | None = None) -> str | None:
 def _unwrap_ts_decl(doc_json: str | None) -> dict | None:
     """Parse an extractor document (stored or freshly generated) to its
     decl dict; None on malformed input. Single gate that keeps both cache
-    paths composing identical rows (the mojo unwrap-lesson)."""
+    paths composing identical rows."""
     if doc_json is None:
         return None
     try:
@@ -1111,8 +833,8 @@ def _ts_decl_cached(
     node_bin: str | None,
 ) -> dict | None:
     """Parsed extractor decl for a TS unit, content-addressed exactly like
-    _mojo_decl_cached (regen only on hash change; failed regen falls back
-    to the LAST stored JSON; --check also populates the cache)."""
+    regen only on hash change; failed regen falls back to the LAST stored
+    JSON; --check also populates the cache."""
     stored, exact = _ts_stored_doc(conn, rel, chash)
     if exact:
         return _unwrap_ts_decl(stored)
@@ -1131,7 +853,7 @@ def _ts_decl_cached(
 
 def _flatten_ts_decl(decl: dict) -> tuple[str, list[str]]:
     """(details block, export names) from an extractor decl: one line per
-    exported symbol — signature — JSDoc (mirrors _flatten_mojo_decl)."""
+    exported symbol — signature — JSDoc."""
     lines: list[str] = []
     defs: list[str] = []
     for ex in decl.get("exports", []):
@@ -1146,7 +868,7 @@ def _flatten_ts_decl(decl: dict) -> tuple[str, list[str]]:
 
 def _ts_header_purpose(src: str) -> str:
     """First paragraph of the leading block/line comment (where our module
-    prose lives — the JS-syntax sibling of _mojo_header_purpose)."""
+    prose lives)."""
     text = src.lstrip("\ufeff").lstrip()
     lines: list[str] = []
     if text.startswith("/*"):
@@ -1174,7 +896,7 @@ def _ts_header_purpose(src: str) -> str:
 def _extract_ts_unit(
     rel: str, path: Path, area: str, decl: dict | None, mtime: float, chash: str
 ) -> dict:
-    """One ts unit dict, same shape contract as the py/mojo units."""
+    """One ts unit dict, same shape contract as the py units."""
     try:
         src = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -1236,27 +958,6 @@ def _migrate_schema(conn: sqlite3.Connection) -> bool:
     return True
 
 
-def _collect_mojo_units(
-    units: list, units_meta: dict, conn, meta_only: bool, base: Path, mojo_src, mojo_tests, mojo_bin
-) -> None:
-    """Walk the Mojo corpus, appending units + meta hashes (2026-11-21
-    lint-audit split out of _collect_units for the C901 budget)."""
-    src_root = Path(mojo_src) if mojo_src else base / "Mojo" / "src"
-    mojo_tests_root = Path(mojo_tests) if mojo_tests else base / "Mojo" / "tests"
-    for rel, path, area in _iter_mojo_units(src_root, mojo_tests_root):
-        try:
-            mtime = path.stat().st_mtime
-            src_bytes = path.read_bytes()
-        except OSError:
-            continue
-        chash = hashlib.blake2b(src_bytes, digest_size=8).hexdigest()
-        decl = None
-        if not meta_only:
-            decl = _mojo_decl_cached(conn, rel, chash, path, src_root, mojo_bin)
-        units.append(_extract_mojo_unit(rel, path, area, decl, mtime, chash))
-        units_meta[rel] = (mtime, chash)
-
-
 def _collect_ts_units(
     units: list, units_meta: dict, conn, meta_only: bool, base: Path, ts_src, ts_types, node_bin
 ) -> None:
@@ -1284,35 +985,29 @@ def _collect_units(
     app_py,
     makefile,
     conn=None,
-    mojo_src=None,
-    mojo_tests=None,
-    mojo_bin=None,
     ts_src=None,
     ts_types=None,
     node_bin=None,
     meta_only: bool = False,
 ):
-    """Extract every unit: py files + the Makefile + Mojo sources/tests +
-    frontend TS modules. Returns (py_units, make_unit, units_meta) where
-    units_meta keys the --check/incremental fingerprint. Mojo and TS units
-    are APPENDED to py_units (they flow through the same
-    compose/embed/write paths; kind='mojo' / kind='ts').
+    """Extract every unit: py files + the Makefile + frontend TS modules.
+    Returns (py_units, make_unit, units_meta) where units_meta keys the
+    --check/incremental fingerprint. TS units are APPENDED to py_units
+    (they flow through the same compose/embed/write paths; kind='ts').
 
-    Mojo and TS roots DERIVE from the helpers root's parent
-    (<base>/Mojo/src|tests, <base>/frontend/src|types) when not passed
-    explicitly — the VAULT_ROOT lesson applied to each corpus: tmp-tree
-    tests that retarget helpers_root must not silently sweep the LIVE
-    Mojo tree (and its ~3.5 s/file `mojo doc`) or the live frontend into
-    their fixtures.
+    TS roots DERIVE from the helpers root's parent
+    (<base>/frontend/src|types) when not passed explicitly — the VAULT_ROOT
+    lesson applied to the corpus: tmp-tree tests that retarget helpers_root
+    must not silently sweep the LIVE frontend into their fixtures.
 
     ``meta_only`` (search_check_corpus_walk_s3 S1): --check needs only the
     (rel, mtime, hash) triples ``_source_staleness`` compares, plus
     ``by_kind`` from the iterator — never purpose/details/defs/imports or
-    a Mojo `mojo doc` / tsc decl. Setting it skips the AST parse and the
-    decl cache entirely (measured 2,909 ms -> 178.5 ms warm) and yields
-    minimal unit dicts with exactly the fields the stale check reads;
-    callers that need unit bodies must NOT set it. Both modes hash through
-    :func:`_unit_hash` so a fresh store cannot read as stale."""
+    a tsc decl. Setting it skips the AST parse and the decl cache entirely
+    (measured 2,909 ms -> 178.5 ms warm) and yields minimal unit dicts with
+    exactly the fields the stale check reads; callers that need unit bodies
+    must NOT set it. Both modes hash through :func:`_unit_hash` so a fresh
+    store cannot read as stale."""
     py_units = []
     for rel, path, kind in _iter_py_units(helpers_root, tests_root, app_py):
         if meta_only:
@@ -1331,7 +1026,6 @@ def _collect_units(
     if make_unit is not None:
         units_meta[make_unit["rel"]] = (make_unit["mtime"], make_unit["hash"])
     base = Path(helpers_root or HELPERS_ROOT).parent
-    _collect_mojo_units(py_units, units_meta, conn, meta_only, base, mojo_src, mojo_tests, mojo_bin)
     _collect_ts_units(py_units, units_meta, conn, meta_only, base, ts_src, ts_types, node_bin)
     return py_units, make_unit, units_meta
 
@@ -1537,7 +1231,6 @@ def rebuild(  # noqa: C901  # rebuild: stage ladder
         conn.execute(SCRIPT_SEARCH_DDL)
         conn.execute(SCRIPT_SEARCH_META_DDL)
         conn.execute(SCRIPT_SEARCH_INFO_DDL)
-        conn.execute(MOJO_DOC_DDL)
         conn.execute(TS_DOC_DDL)
         # Resolve the embedder once; internally-resolved embedders get the
         # shared (sha256, model) sidecar cache (Attached as <sidecar>_vec.db —
@@ -1676,10 +1369,9 @@ def script_index_ready(conn) -> bool:
 
 def _scan_disk_units(bases: list[Path]) -> set[str]:
     """Unit paths visible on disk under the candidate roots ('helpers/x.py',
-    'tests/y.py', 'app.py', 'Makefile', 'Mojo/src/<pkg>/<n>.mojo',
-    'Mojo/tests/<n>.mojo', 'frontend/src/<dir>/<n>.ts',
+    'tests/y.py', 'app.py', 'Makefile', 'frontend/src/<dir>/<n>.ts',
     'frontend/types/<n>.ts') — the stale probe's corpus walk (rel-path
-    convention matches _iter_py_units/_iter_mojo_units/_iter_ts_units)."""
+    convention matches _iter_py_units/_iter_ts_units)."""
     on_disk: set[str] = set()
     for base in bases:
         for name in ("helpers", "tests"):
@@ -1693,24 +1385,8 @@ def _scan_disk_units(bases: list[Path]) -> set[str]:
             on_disk.add("app.py")
         if (base / "Makefile").is_file():
             on_disk.add("Makefile")
-        on_disk.update(_scan_mojo_units(base))
         on_disk.update(_scan_ts_units(base))
     return on_disk
-
-
-def _scan_mojo_units(base: Path) -> set[str]:
-    """Mojo source/test unit paths under one candidate base (rel-path
-    convention matches _iter_mojo_units)."""
-    units: set[str] = set()
-    mojo_src = base / "Mojo" / "src"
-    if mojo_src.is_dir():
-        for p in mojo_src.rglob("*.mojo"):
-            units.add(f"Mojo/src/{p.relative_to(mojo_src).as_posix()}")
-    mojo_tests = base / "Mojo" / "tests"
-    if mojo_tests.is_dir():
-        for p in mojo_tests.glob("*.mojo"):
-            units.add(f"Mojo/tests/{p.name}")
-    return units
 
 
 def _scan_ts_units(base: Path) -> set[str]:
@@ -2239,8 +1915,8 @@ def _summary_line(stats: dict) -> str:
 # area become plain SQL columns (better filters than the legacy UNINDEXED
 # FTS5 columns). The doc/memory S1/S2 lessons apply unchanged: native
 # duckdb cache handle (embed-store fold S0), replacement rebuild, no
-# snippet()/highlight() (rds._highlight_window replacement). The mojo/ts
-# content-addressed doc caches live in the same duckdb store (same tables).
+# snippet()/highlight() (rds._highlight_window replacement). The ts
+# content-addressed doc cache lives in the same duckdb store.
 SCRIPT_DUCKDB_DDL = """
 CREATE TABLE IF NOT EXISTS script_search (
   id BIGINT PRIMARY KEY,
@@ -2263,13 +1939,6 @@ CREATE TABLE IF NOT EXISTS script_search_meta (
 """
 SCRIPT_DUCKDB_INFO_DDL = """
 CREATE TABLE IF NOT EXISTS script_search_info ( key TEXT PRIMARY KEY, value TEXT NOT NULL)
-"""
-SCRIPT_DUCKDB_MOJO_DOC_DDL = """
-CREATE TABLE IF NOT EXISTS script_search_mojo_doc (
-  unit_path TEXT PRIMARY KEY,
-  content_hash TEXT NOT NULL,
-  doc_json TEXT NOT NULL
-)
 """
 SCRIPT_DUCKDB_TS_DOC_DDL = """
 CREATE TABLE IF NOT EXISTS script_search_ts_doc (
@@ -2302,8 +1971,8 @@ def rebuild_script_duckdb(
     """Build/rebuild the DuckDB-native script_search store (S3).
 
     Reuses the engine-agnostic extraction pipeline (``_collect_units`` —
-    with the mojo/ts content-addressed doc caches living in the SAME
-    duckdb store — and ``_compose_rows``) plus the pooled embed cache via
+    with the ts content-addressed doc cache living in the SAME duckdb
+    store — and ``_compose_rows``) plus the pooled embed cache via
     the native duckdb handle (``rds.CachedEmbed`` — the duckdb host conn
     IS the cache conn, embed-store fold S0). ``incremental`` (the CLI
     default via rebuild_common — duckdb_rebuild_incremental_carry S3)
@@ -2314,8 +1983,8 @@ def rebuild_script_duckdb(
     mismatch, or ``incremental=False`` (--full) forces the replacement
     rebuild. ``write=False`` (--check): freshness verdict only — no DDL,
     no writes, no embedder resolution (content hashes are the identity of
-    record; the mojo/ts caches still serve the collection the same way
-    the legacy --check pre-warms them).
+    record; the ts cache still serves the collection the same way the
+    legacy --check pre-warms it).
     """
     db_path = Path(db_path) if db_path is not None else SCRIPT_DUCKDB_DB
     stats: dict = {}
@@ -2332,7 +2001,6 @@ def rebuild_script_duckdb(
         conn.execute(SCRIPT_DUCKDB_DDL)
         conn.execute(SCRIPT_DUCKDB_META_DDL)
         conn.execute(SCRIPT_DUCKDB_INFO_DDL)
-        conn.execute(SCRIPT_DUCKDB_MOJO_DOC_DDL)
         conn.execute(SCRIPT_DUCKDB_TS_DOC_DDL)
 
         embed_fn, embed_dims, model_label, gemma_active = _resolve_script_embedder_duckdb(

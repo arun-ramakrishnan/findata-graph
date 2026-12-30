@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""54-question bank gate for the script_search gemma adoption
+"""52-question bank gate for the script_search gemma adoption
 (script_search_gemma_adoption S4).
 
 Runs the repo bank (helpers/misc/script_eval_questions.json) through the

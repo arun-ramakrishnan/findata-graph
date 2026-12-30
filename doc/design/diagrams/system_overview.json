@@ -144,7 +144,7 @@
       "id": "algos",
       "type": "backend",
       "label": "Graph algorithms",
-      "sublabel": "Python + Mojo bridge",
+      "sublabel": "Python + Rust kernels",
       "row": 2,
       "col": 3,
       "sources": [

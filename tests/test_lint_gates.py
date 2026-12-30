@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Lint/format gates — python footprint via ruff, Mojo footprint via `mojo format`,
-Rust footprint via `cargo fmt --check`.
+"""Lint/format gates — python footprint via ruff, Rust footprint via
+`cargo fmt --check`.
 
-Makes the two style gates pytest-visible so they run under the ``make qa``
+Makes the style gates pytest-visible so they run under the ``make qa``
 pytest leg, and adds the one property the raw ``make lint`` invocation cannot
 express: NOTHING in the tracked tree escapes the linter.
 
@@ -15,21 +15,12 @@ express: NOTHING in the tracked tree escapes the linter.
    tracked file that had fallen into an excluded directory would fail here.
    That exclusion-blind-spot class is exactly how the doc/local hardlink
    surprise happened for the search indexes (#184/#185) — this pins the
-   lint equivalent shut. The Mojo harness Python (Mojo/bench/*.py) is part
-   of this set, so the Mojo footprint's Python is linted like any other.
-3. ``test_mojo_format_footprint_clean`` — byte-identical `mojo format`
-   copy-check over Mojo/src/** + Mojo/tests/**. This toolchain's
-   ``mojo format`` has no ``--check`` flag, so the gate formats a COPY in
-   tmp_path and diffs — the tree is never mutated by the test. One-time
-   normalization landed 2026-08-30 (``make mojo-format``); the gate keeps it
-   canonical. Vendored Mojo (Mojo/vendor/) is third-party code and is
-   deliberately NOT gated.
+   lint equivalent shut.
 
 Perf/wall-clock budgets deliberately do NOT live here: the 2026-08-14
 history in test_performance.py stands — wall-clock belongs to the make
-runners (``make perf`` for Python, ``make mojo-bench`` for Mojo legs,
-which gate measured time per leg since 2026-08-30). Only complexity-class
-scaling assertions belong in pytest.
+runners (``make perf`` for Python). Only complexity-class scaling
+assertions belong in pytest.
 """
 
 from __future__ import annotations
@@ -43,17 +34,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RUFF = REPO_ROOT / ".venv" / "bin" / "ruff"
-MOJO = REPO_ROOT / ".venv" / "bin" / "mojo"
 GIT = shutil.which("git")
-VENDOR = REPO_ROOT / "Mojo" / "vendor"
-
-
-def _mojo_sources() -> list[Path]:
-    """Mojo/src/*/*.mojo (both packages) + Mojo/tests/*.mojo, sorted."""
-    return sorted(
-        set((REPO_ROOT / "Mojo").glob("src/*/*.mojo"))
-        | set((REPO_ROOT / "Mojo").glob("tests/*.mojo"))
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -118,57 +99,15 @@ def test_ruff_sees_every_tracked_python_file():
 
 
 # ---------------------------------------------------------------------------
-# 3 — mojo format over the Mojo footprint
-# ---------------------------------------------------------------------------
-def test_mojo_format_footprint_clean(tmp_path):
-    """`mojo format` on a COPY is byte-identical to every Mojo source.
-
-    The toolchain has no `--check`, so: copy each source into tmp_path,
-    format the copies in one invocation, compare bytes. Failure output
-    names the divergent files and the fix command.
-    """
-    assert MOJO.is_file(), "mojo toolchain missing at .venv/bin/mojo"
-
-    sources = _mojo_sources()
-    assert sources, "no Mojo sources found — glob broken?"
-
-    copies: list[Path] = []
-    for src in sources:
-        rel = src.relative_to(REPO_ROOT)
-        dst = tmp_path / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, dst)
-        copies.append(dst)
-
-    r = subprocess.run(  # noqa: S603
-        [str(MOJO), "format", *map(str, copies)],
-        capture_output=True,
-        text=True,
-        cwd=REPO_ROOT,
-        check=False,
-    )
-    assert r.returncode == 0, f"mojo format failed:\n{r.stdout}\n{r.stderr}"
-
-    diverged = [
-        src.relative_to(REPO_ROOT).as_posix()
-        for src, copy in zip(sources, copies)
-        if src.read_bytes() != copy.read_bytes()
-    ]
-    assert not diverged, (
-        "mojo format would change these files (run: make mojo-format):\n  " + "\n  ".join(diverged)
-    )
-
-
-# ---------------------------------------------------------------------------
-# 4 — cargo fmt over the Rust footprint
+# 3 — cargo fmt over the Rust footprint
 # ---------------------------------------------------------------------------
 def test_rust_format_footprint_clean():
     """`cargo fmt --check --all` over the Rust/ workspace.
 
-    rustfmt HAS a native --check (unlike `mojo format`), so this is a
-    direct read-only probe: fix is `make rust-format`. SKIPs cleanly without
-    cargo or the rustfmt component (frozen-toolchain machines keep qa
-    green) — the component is declared in Rust/rust-toolchain.toml.
+    rustfmt HAS a native --check, so this is a direct read-only probe: fix
+    is `make rust-format`. SKIPs cleanly without cargo or the rustfmt
+    component (frozen-toolchain machines keep qa green) — the component is
+    declared in Rust/rust-toolchain.toml.
     """
     cargo = shutil.which("cargo") or Path.home() / ".cargo" / "bin" / "cargo"
     if not Path(cargo).is_file():
@@ -188,7 +127,7 @@ def test_rust_format_footprint_clean():
 
 
 # ---------------------------------------------------------------------------
-# 5 — rustdoc warnings over the Rust footprint
+# 4 — rustdoc warnings over the Rust footprint
 # ---------------------------------------------------------------------------
 def test_rust_doc_footprint_clean():
     """`cargo doc --workspace --no-deps` with `RUSTDOCFLAGS=-D warnings`.

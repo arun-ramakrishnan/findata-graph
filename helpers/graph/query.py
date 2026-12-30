@@ -3596,8 +3596,8 @@ def _materialise_co_mention(con: duckdb.DuckDBPyConnection) -> None:
     consumers keep their scale), built from the edition family's
     incidences. ``_edge_resolved`` (→ registry CTAS for ``e_comention``)
     and the walk substrate read it, so every consumer — onager
-    prediction/economic projections, link prediction, Mojo parity bench,
-    igraph/scipy bridges — keeps working with ZERO changes.
+    prediction/economic projections, link prediction, igraph/scipy bridges
+    — keeps working with ZERO changes.
 
     Semantic widening (documented, proposal §S5): the projection covers
     the WHOLE edition family — newsletter co-mentions AND quote

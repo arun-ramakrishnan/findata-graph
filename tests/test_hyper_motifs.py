@@ -105,57 +105,6 @@ def test_null_determinism():
     assert a == b
 
 
-class TestMojoNullLane:
-    """S3 (mojo_hyper_motifs_null_scaling). BACKUP lane since 2026-12-03
-    (operator: Rust default, Mojo backup before the Python oracle; the
-    lane stays frozen). MOTIF_NULL_MOJO=0 opts out; same RNG draws,
-    byte-compatible null result vs the Python oracle, and every kernel
-    failure falls back to the oracle."""
-
-    BIN = _REPO / "Mojo" / "bin" / "motifs_null_batch"
-
-    def test_backup_mojo_lane(self, monkeypatch):
-        if not self.BIN.exists():
-            pytest.skip("motifs_null_batch not built (make mojo-build)")
-        monkeypatch.delenv("MOTIF_NULL_MOJO", raising=False)
-        edges = [["a", "b", "c"], ["b", "c", "d"], ["d", "e"]]
-        got = hm._mojo_null(edges, orders=(2, 3), runs=3, seed=42)
-        assert got is not None
-        assert got["runs"] == 3 and got["seed"] == 42
-        assert got["pairs_ge_2_null_mean"] == got["pairs_ge_2_null_mean"]  # finite float
-
-    def test_opt_out_env_disables(self, monkeypatch):
-        monkeypatch.setenv("MOTIF_NULL_MOJO", "0")
-        edges = [["a", "b", "c"], ["b", "c", "d"], ["d", "e"]]
-        assert hm._mojo_null(edges, orders=(2, 3), runs=3, seed=42) is None
-
-    def test_mojo_parity_vs_python(self, monkeypatch):
-        if not self.BIN.exists():
-            pytest.skip("motifs_null_batch not built (make mojo-build)")
-        edges = [
-            ["a", "b", "c", "x"],
-            ["b", "c", "d", "y"],
-            ["d", "e", "f", "x", "y"],
-            ["a", "e", "g"],
-            ["c", "f", "g", "x"],
-        ]
-        monkeypatch.setenv("SB_RUST", "off")
-        monkeypatch.setenv("MOTIF_NULL_MOJO", "0")
-        py = configuration_null(edges, runs=10, seed=42)
-        monkeypatch.delenv("MOTIF_NULL_MOJO", raising=False)
-        mo = configuration_null(edges, runs=10, seed=42)
-        assert py["runs"] == mo["runs"] and py["seed"] == mo["seed"]
-        for k in (2, 3):
-            assert abs(py[f"pairs_ge_{k}_null_mean"] - mo[f"pairs_ge_{k}_null_mean"]) < 1e-6
-            assert abs(py[f"pairs_ge_{k}_null_std"] - mo[f"pairs_ge_{k}_null_std"]) < 1e-6
-
-    def test_fallback_on_bad_binary_path(self, monkeypatch):
-        monkeypatch.delenv("MOTIF_NULL_MOJO", raising=False)
-        monkeypatch.setattr(hm, "_MOJO_NULL_BIN", _REPO / "Mojo" / "bin" / "nonexistent_null")
-        edges = [["a", "b", "c"], ["b", "c", "d"], ["d", "e"]]
-        assert hm._mojo_null(edges, orders=(2, 3), runs=3, seed=42) is None
-
-
 class TestRustNullLane:
     """rust_kernel_trials_motif_null_and_shingles S1: the graph_kernels
     motif-null entrant is the default lane under SB_RUST=auto; it shares
@@ -173,7 +122,6 @@ class TestRustNullLane:
             ["a", "e", "g"],
             ["c", "f", "g", "x"],
         ]
-        monkeypatch.setenv("MOTIF_NULL_MOJO", "0")
         monkeypatch.setenv("SB_RUST", "off")
         py = configuration_null(edges, runs=10, seed=42)
         monkeypatch.setenv("SB_RUST", "auto")

@@ -48,7 +48,7 @@ def _con() -> duckdb.DuckDBPyConnection:
         "UPDATE fact_model_request SET provider = 'plan-x', query_source = 'main_turn' WHERE request_id = 'r-z'"
     )
     con.execute(
-        "INSERT INTO dim_session (source, session_id, day, compactions) VALUES "
+        "INSERT INTO dim_session (source, session_id, day, compactions) VALUES "  # noqa: S608  # constants, not user input
         f"('dsh', 'sess-dsh', DATE '{DAY}', NULL),"
         f"('opencode', 'sess-oc', DATE '{DAY}', 1)"
     )

@@ -45,10 +45,8 @@ import argparse
 import hashlib
 import json
 import os
-import subprocess as _subprocess
 import sys
 import time
-from typing import Any
 from pathlib import Path
 
 import numpy as np
@@ -64,17 +62,13 @@ DUCKDB_PATH = _PROJECT_ROOT / "memory" / "graph.duckdb"
 DEFAULT_LIMIT = 40  # bipartite steps = 20 hyperedge hops
 HUB_PREFIX = "e:"  # hub labels are namespaced so they cannot collide with entity_name
 
-# Wall 2 S3 promotion gate: set MOJO_TRAIL_BFS=1 to prefer the Mojo
-# single-source-to-all kernel over scipy dijkstra.
-_USE_MOJO_TRAIL = os.environ.get("MOJO_TRAIL_BFS") == "1"
-
 # S3 (rust_bfs_kernels_stats_trails, 2026-11-09): set TRAIL_BFS_RUST=0 to
 # force the scipy/process-pool lane (A/B parity runs, fallback pinning);
 # the graph_kernels batch is the default when the extension is installed.
-# The Mojo per-source subprocess lesson drives the shape: ALL sources go
-# in ONE kernel invocation — rayon parallelism lives inside it. The env
-# var is read at CALL time so tests and A/B runs can flip lanes
-# mid-process (an import-time constant froze the first test attempt).
+# ALL sources go in ONE kernel invocation — rayon parallelism lives
+# inside it. The env var is read at CALL time so tests and A/B runs can
+# flip lanes mid-process (an import-time constant froze the first test
+# attempt).
 
 
 def _load_pairs(con=None, *, min_k: int = 1) -> list[tuple[str, str]] | None:
@@ -156,11 +150,10 @@ def build_bipartite(con=None, *, min_k: int = 1) -> dict | None:
 def build_bipartite_csr(pairs: list[tuple[str, str]], out_dir) -> dict:
     """S2: bipartite CSR bins in the exact csr.py format.
     Writes `bip_offsets.bin` / `bip_neighbors.bin` / `bip_names.json`
-    (same int32-LE, symmetric, sorted-row layout as csr.build) so the
-    existing Mojo kernel (Mojo/src/bench/bfs_csr.mojo) can consume the
-    bipartite incidence graph directly. Entities occupy indices
-    [0, n_entities); hubs the rest — identical labelling to
-    bipartite_from_pairs. Arcs are exactly 2 * len(uniq pairs).
+    (same int32-LE, symmetric, sorted-row layout as csr.build).
+    Entities occupy indices [0, n_entities); hubs the rest — identical
+    labelling to bipartite_from_pairs. Arcs are exactly 2 * len(uniq
+    pairs).
     """
     import json
     import time as _time
@@ -219,98 +212,6 @@ def build_bipartite_csr(pairs: list[tuple[str, str]], out_dir) -> dict:
     return manifest
 
 
-def _bip_bins_from_matrix(g: dict, out_dir) -> Path:
-    """Write bipartite CSR bins from the in-memory graph (S2 format).
-    Mirrors build_bipartite_csr but derives offsets/neighbors from the
-    scipy CSR matrix so any g (live or synthetic) is consumable by the
-    Mojo kernel without re-deriving pairs.
-    """
-    matrix = g["matrix"].tocsr()
-    offsets = matrix.indptr.astype(np.int32)
-    neighbors = matrix.indices.astype(np.int32)
-    import json
-
-    out = Path(out_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "bip_offsets.bin").write_bytes(offsets.tobytes())
-    (out / "bip_neighbors.bin").write_bytes(neighbors.tobytes())
-    (out / "bip_names.json").write_bytes(
-        json.dumps(g["labels"], ensure_ascii=False).encode("utf-8")
-    )
-    return out
-
-
-_MOJO_BIN_CACHE: dict[int, Path] = {}
-
-
-def _mojo_bins(g: dict) -> Path:
-    """Cached bip bins for g (keyed by id(g)) so repeated per-source calls
-    do not rewrite the bins — bins are materialised once per graph."""
-    key = id(g)
-    cached = _MOJO_BIN_CACHE.get(key)
-    if cached is not None and cached.exists():
-        return cached
-    import tempfile
-
-    d = tempfile.mkdtemp(prefix="bip_mojo_")
-    out = _bip_bins_from_matrix(g, Path(d))
-    _MOJO_BIN_CACHE[key] = out
-    return out
-
-
-def _trail_bfs_mojo(g: dict, src_idx: int, limit: int) -> tuple[np.ndarray, np.ndarray]:
-    """Single-source-to-all trail hops via the Mojo kernel.
-
-    Promotion pathway (Wall 2 S3): shells Mojo/bin/bfs_bipartite_all
-    against cached bins derived from g, parses "ENTITY_INDEX HOPS" lines
-    for entity ids only (even hops), returns the same (cand, hops) shape
-    as _trail_bfs. Requires MOJO_TRAIL_BFS=1 AND the binary; otherwise the
-    caller falls back to scipy.
-    """
-    import os as _os
-
-    if _os.environ.get("MOJO_TRAIL_BFS") != "1":
-        raise RuntimeError("MOJO_TRAIL_BFS != 1")
-    binary = _PROJECT_ROOT / "Mojo" / "bin" / "bfs_bipartite_all"
-    if not binary.exists():
-        raise FileNotFoundError(f"mojo kernel missing: {binary}")
-    n = g["matrix"].shape[0]
-    m = int(g["matrix"].nnz)
-    n_e = g["n_entities"]
-    out = _mojo_bins(g)
-    env = dict(_os.environ)
-    venv_bin = _PROJECT_ROOT / ".venv" / "bin"
-    env["PATH"] = f"{venv_bin}:{env.get('PATH', '')}"
-    proc = _subprocess.run(  # noqa: S603 — repo-built first-party binary at a constant path, fixed numeric argv
-        [
-            str(binary),
-            str(out / "bip_offsets.bin"),
-            str(out / "bip_neighbors.bin"),
-            str(n),
-            str(m),
-            str(src_idx),
-            str(limit),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        env=env,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"mojo kernel rc={proc.returncode}: {proc.stderr!r}")
-    cand: list[int] = []
-    hops: list[int] = []
-    for line in proc.stdout.splitlines():
-        parts = line.split()
-        if len(parts) != 2:
-            continue
-        vid, h = int(parts[0]), int(parts[1])
-        if vid < n_e and vid != src_idx:  # entities only, self excluded
-            cand.append(vid)
-            hops.append(h)
-    return np.asarray(cand, dtype=np.int64), np.asarray(hops, dtype=np.int64)
-
-
 def _trail_bfs(g: dict, src_idx: int, limit: int) -> tuple[np.ndarray, np.ndarray]:
     """One source: (entity indices reached, hops), even distances only.
 
@@ -318,11 +219,6 @@ def _trail_bfs(g: dict, src_idx: int, limit: int) -> tuple[np.ndarray, np.ndarra
     caps bipartite steps (odd steps end at a hub, mid-hop — dropped
     here). The self entry (distance 0) is excluded.
     """
-    if _USE_MOJO_TRAIL:
-        try:
-            return _trail_bfs_mojo(g, src_idx, limit)
-        except RuntimeError, FileNotFoundError, _subprocess.TimeoutExpired:
-            pass  # fall through to scipy on any mojo failure
     dist = dijkstra(
         g["matrix"],
         directed=False,
@@ -449,108 +345,6 @@ def _trail_stats_kernel_batch(g: dict, src_labels: list[str], *, limit: int) -> 
     return out
 
 
-_MOJO_BATCH_BIN = _PROJECT_ROOT / "Mojo" / "bin" / "bfs_bipartite_all_batch"
-
-
-def _mojo_batch_invoke(
-    g: dict, out: Any, src_idx: list[int], *, limit: int, workers: int
-) -> dict[int, tuple[int, dict[int, int]]]:
-    """Run the batched Mojo kernel once and parse ``SRC REACH H0 H1 ...``
-    stdout into {source_id: (reachable, histogram)} (2026-11-21 lint-audit
-    split out of _trail_stats_mojo_batch for the C901 budget). Raises
-    RuntimeError/OSError on any failure — the caller falls back."""
-    n = g["matrix"].shape[0]
-    m = int(g["matrix"].nnz)
-    env = dict(os.environ)
-    env["PATH"] = f"{_PROJECT_ROOT / '.venv' / 'bin'}:{env.get('PATH', '')}"
-    proc = _subprocess.run(  # noqa: S603 — first-party binary at a constant path, fixed numeric argv
-        [
-            str(_MOJO_BATCH_BIN),
-            str(out / "bip_offsets.bin"),
-            str(out / "bip_neighbors.bin"),
-            str(n),
-            str(m),
-            str(g["n_entities"]),
-            str(limit),
-            str(workers),
-            *(str(i) for i in src_idx),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=120,
-        cwd=str(_PROJECT_ROOT),
-        env=env,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"mojo batch kernel rc={proc.returncode}: {proc.stderr[:200]!r}")
-    per_src: dict[int, tuple[int, dict[int, int]]] = {}
-    for line in proc.stdout.splitlines():
-        fields = line.split()
-        if len(fields) < 2 or not fields[0].lstrip("-").isdigit():
-            continue
-        sid = int(fields[0])
-        reach = int(fields[1])
-        hist = {h: int(c) for h, c in enumerate(fields[2:]) if int(c)}
-        per_src[sid] = (reach, hist)
-    if any(i not in per_src for i in src_idx):
-        raise RuntimeError("mojo batch kernel omitted a source")
-    return per_src
-
-
-def _trail_stats_mojo_batch(
-    g: dict, src_labels: list[str], *, limit: int, workers: int | None
-) -> list[dict] | None:
-    """Opt-in S3 lane: ALL sources through ONE batched Mojo invocation.
-
-    Proposal ``mojo_trail_bfs_batch_taskgroup``. Returns per-source stats
-    byte-compatible with :func:`trail_source_stats` (ms = amortized share
-    of the single call, reachable, hop_histogram, limit), or None when
-    MOJO_TRAIL_BATCH != 1, the binary is missing, or any failure — callers
-    fall through to Rust/scipy, so the default lanes are untouched.
-
-    The kernel emits ``SRC REACH H0 H1 ...`` per source (compact, no
-    per-node text), so the histogram leg is fully preserved. Sources are
-    returned in the caller's order (the kernel sorts stdout by source id;
-    we map back by id).
-    """
-    if os.environ.get("MOJO_TRAIL_BATCH") != "1" or not src_labels:
-        return None
-    if not _MOJO_BATCH_BIN.exists():
-        return None
-    out = _mojo_bins(g)
-    if workers is None:
-        workers = min(len(src_labels), os.cpu_count() or 1)
-    labels = g["labels"]
-    index = {lbl: i for i, lbl in enumerate(labels[: g["n_entities"]])}
-    unknown = [s for s in src_labels if s not in index]
-    if unknown:
-        raise ValueError(f"unknown source entity: {unknown[:5]}")
-    src_idx = [index[s] for s in src_labels]
-    _t0 = time.perf_counter()
-    try:
-        per_src = _mojo_batch_invoke(g, out, src_idx, limit=limit, workers=workers)
-    except (RuntimeError, OSError, _subprocess.TimeoutExpired) as exc:
-        print(f"mojo batch trail lane unavailable ({exc}); falling back", file=sys.stderr)
-        return None
-
-    # The batched call costs one wall; amortize it across sources so the
-    # Mojo lane reports a meaningful per-source ms_source_median instead of
-    # 0.0 (loose end #1). Mirrors the Rust kernel lane shape.
-    ms_each = (time.perf_counter() - _t0) * 1000.0 / len(src_idx)
-    out_rows: list[dict] = []
-    for i in src_idx:
-        reach, hist = per_src[i]
-        out_rows.append(
-            {
-                "ms": round(ms_each, 2),
-                "reachable": reach,
-                "hop_histogram": hist,
-                "limit": int(limit),
-            }
-        )
-    return out_rows
-
-
 def trail_source_stats_parallel(
     g: dict,
     src_labels: list[str],
@@ -558,7 +352,7 @@ def trail_source_stats_parallel(
     limit: int = DEFAULT_LIMIT,
     workers: int | None = None,
 ) -> list[dict]:
-    """Per-source trail stats: opt-in Mojo batch, kernel batch, then pool fallback.
+    """Per-source trail stats: kernel batch, then pool fallback.
 
     S3 (2026-11-09): with the graph_kernels extension installed and
     TRAIL_BFS_RUST unset, ONE batched kernel call (rayon across sources)
@@ -570,14 +364,7 @@ def trail_source_stats_parallel(
     map). Order is preserved (results align 1:1 with src_labels).
     Falls back to serial (one stderr line) when the pool cannot start
     (e.g. no fork) or workers <= 1 — never blocks the bench/CLI.
-
-    Mojo batch lane (MOJO_TRAIL_BATCH=1) is tried first when opted in,
-    ahead of Rust — both are opt-in/experimental in this trial; the plain
-    scipy default is unchanged when both are off.
     """
-    mojo = _trail_stats_mojo_batch(g, src_labels, limit=limit, workers=workers)
-    if mojo is not None:
-        return mojo
     kernel = _trail_stats_kernel_batch(g, src_labels, limit=limit)
     if kernel is not None:
         return kernel

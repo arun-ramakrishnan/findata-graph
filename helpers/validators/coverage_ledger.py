@@ -45,7 +45,7 @@ Contract:
     from a forgotten one.
   scope       — attack classes are accounted PER SCOPE. The required class
     set for a surface is the set observed inside that surface's own scope,
-    so an exclusion recorded for the Flask app cannot silently excuse a Mojo,
+    so an exclusion recorded for the Flask app cannot silently excuse a Rust,
     harness, or desktop surface, and a class that never applies to a scope is
     not demanded there. A class missing from a surface is UNREVIEWED CLASS
     (warning; error with --strict — the real ledger still carries a large
@@ -200,7 +200,7 @@ ARGS_INPUT_RE = re.compile(r"request\.(?:args|values)\b")
 
 # Row-level scope: which surface family the row belongs to. The ledger is
 # repo-wide (Q4), so "uncovered" only means something inside a scope — a
-# concurrency gap on the Flask app is not comparable to one in the Mojo graph.
+# concurrency gap on the Flask app is not comparable to one in the Rust graph.
 SCOPE_ENUM = (
     "app",
     "extractors",
@@ -349,7 +349,7 @@ def classes_by_scope(
     """Attack classes demanded per scope (A2 + A10).
 
     The required set is per scope, not global: an exclusion recorded for the
-    Flask app must not silently excuse a Mojo or harness surface, and a class
+    Flask app must not silently excuse a Rust or harness surface, and a class
     that never applies to a scope (e.g. HTTP protocol auth on a desktop app)
     is not demanded there. Demand is declared classes union observed classes:
     a class earns demand for a scope either because this taxonomy file

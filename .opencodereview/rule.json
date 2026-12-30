@@ -5,11 +5,7 @@
     "helpers/**/*.py",
     "app.py",
     "AGENTS.md",
-    "Makefile.mojo",
     "desktop/**/*.py",
-    "Mojo/src/**/*.mojo",
-    "Mojo/src/**/*.cl",
-    "Mojo/tests/**/*.mojo",
     "doc/procedures/**",
     "doc/improvements/**",
     "desktop/src-tauri/**/*.rs",
@@ -46,8 +42,6 @@
     "memory/**",
     "db-backup/**",
     "backup/**",
-    "Mojo/vendor/**",
-    "Mojo/src/gpu/*.spv",
     "vendor/llamacpp/build.sh"
   ]
 }

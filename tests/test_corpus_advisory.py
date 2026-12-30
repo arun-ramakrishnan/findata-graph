@@ -20,7 +20,7 @@ _EXEMPT_RGLOB = {
     "helpers/core/fs_walk.py",  # the safe walker Corpus uses
     "helpers/maintenance/rebuild_note_search.py",  # bge hot, not yaml
     "helpers/maintenance/rebuild_doc_search.py",  # doc/ not findata
-    "helpers/maintenance/rebuild_script_search.py",  # helpers/Mojo not findata
+    "helpers/maintenance/rebuild_script_search.py",  # helpers/tests/frontend not findata
 }
 # derive modules that are expected to have --stale-only (S1c)
 _EXPECT_STALE = {

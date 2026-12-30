@@ -610,10 +610,10 @@
   "surface": "/api/scripts/search",
   "kind": "route",
   "attack_class": "injection",
-  "reviewed": "2026-09-18",
+  "reviewed": "2026-12-30",
   "method": "source",
   "verdict": "clean",
-  "fingerprint": "85d90dbe93d72f8b",
+  "fingerprint": "dc739a9b01bcdbe5",
   "helpers": [
    "_scripts_index_search"
   ],
@@ -1736,9 +1736,9 @@
   "surface": "/api/scripts/search",
   "kind": "route",
   "attack_class": "availability",
-  "reviewed": "2026-10-20",
+  "reviewed": "2026-12-30",
   "method": "source",
-  "fingerprint": "85d90dbe93d72f8b",
+  "fingerprint": "dc739a9b01bcdbe5",
   "status": "out_of_scope",
   "note": "bulk sweep 2026-10-20: GET-only route; route-level availability held at the class-sweep level (the AVAIL-1 quadratic-join class stays tracked at /api/graph/near-duplicates), not re-reviewed per route",
   "helpers": [
@@ -1751,9 +1751,9 @@
   "surface": "/api/scripts/search",
   "kind": "route",
   "attack_class": "concurrency",
-  "reviewed": "2026-10-20",
+  "reviewed": "2026-12-30",
   "method": "source",
-  "fingerprint": "85d90dbe93d72f8b",
+  "fingerprint": "dc739a9b01bcdbe5",
   "status": "out_of_scope",
   "note": "bulk sweep 2026-10-20: GET-only route — no state mutation for a TOCTOU race; concurrency held at shared-singleton surfaces",
   "helpers": [
@@ -2478,9 +2478,9 @@
   "surface": "/api/scripts/search",
   "kind": "route",
   "attack_class": "web-protocol/auth",
-  "reviewed": "2026-10-20",
+  "reviewed": "2026-12-30",
   "method": "source",
-  "fingerprint": "85d90dbe93d72f8b",
+  "fingerprint": "dc739a9b01bcdbe5",
   "verdict": "note:low",
   "helpers": [
    "_scripts_index_search"
@@ -2866,39 +2866,59 @@
   "surface": "/api/graph/hyper/trail/<path:name>",
   "kind": "route",
   "attack_class": "injection",
-  "reviewed": "2026-12-27",
+  "reviewed": "2026-12-30",
   "method": "source",
   "fingerprint": "fabe946d9ee87e90",
-  "verdict": "clean"
+  "verdict": "clean",
+  "helpers": [
+   "_hyper_min_k_or_400",
+   "_resolve_entity_with_type_or_404"
+  ],
+  "helpers_fingerprint": "1e04a92dc9437706"
  },
  {
   "scope": "app",
   "surface": "/api/graph/hyper/trail/<path:name>",
   "kind": "route",
   "attack_class": "web-protocol/auth",
-  "reviewed": "2026-12-27",
+  "reviewed": "2026-12-30",
   "method": "source",
   "fingerprint": "fabe946d9ee87e90",
-  "verdict": "clean"
+  "verdict": "clean",
+  "helpers": [
+   "_hyper_min_k_or_400",
+   "_resolve_entity_with_type_or_404"
+  ],
+  "helpers_fingerprint": "1e04a92dc9437706"
  },
  {
   "scope": "app",
   "surface": "/api/graph/hyper/trail/<path:name>",
   "kind": "route",
   "attack_class": "availability",
-  "reviewed": "2026-12-27",
+  "reviewed": "2026-12-30",
   "method": "source",
   "fingerprint": "fabe946d9ee87e90",
-  "verdict": "clean"
+  "verdict": "clean",
+  "helpers": [
+   "_hyper_min_k_or_400",
+   "_resolve_entity_with_type_or_404"
+  ],
+  "helpers_fingerprint": "1e04a92dc9437706"
  },
  {
   "scope": "app",
   "surface": "/api/graph/hyper/trail/<path:name>",
   "kind": "route",
   "attack_class": "concurrency",
-  "reviewed": "2026-12-27",
+  "reviewed": "2026-12-30",
   "method": "source",
   "fingerprint": "fabe946d9ee87e90",
-  "verdict": "clean"
+  "verdict": "clean",
+  "helpers": [
+   "_hyper_min_k_or_400",
+   "_resolve_entity_with_type_or_404"
+  ],
+  "helpers_fingerprint": "1e04a92dc9437706"
  }
 ]

@@ -198,10 +198,10 @@ class TestReviewSelection:
     def test_families_cover_every_product_family_with_prefixes(self):
         includes, excludes = rs._families()
         # hardcoded teeth stay in the union even if rule.json drops them
-        for family in ("tests/", "Mojo/src/", "Mojo/tests/"):
+        for family in ("tests/", "frontend/tests/", "Rust/cosine_knn/"):
             assert family in includes
-        # prefix extends to the first WILDCARD segment: the Mojo collapse trap
-        for pattern in ("tests/**/*.py", "Mojo/src/**/*.mojo", "doc/procedures/**"):
+        # prefix extends to the first WILDCARD segment: the directory collapse trap
+        for pattern in ("tests/**/*.py", "frontend/tests/**", "doc/procedures/**"):
             segs = []
             for seg in pattern.split("/"):
                 if "*" in seg:
@@ -210,9 +210,9 @@ class TestReviewSelection:
             assert "/".join(segs) + "/" in includes
 
     def test_rule_excluded_matches_globs_and_dir_forms(self):
-        globs = ["static/**/*.bundle.js", "Mojo/vendor/**", "findata/**"]
+        globs = ["static/**/*.bundle.js", "desktop/vendor/**", "findata/**"]
         assert rs._rule_excluded("static/bundles/app.bundle.js", globs)
-        assert rs._rule_excluded("Mojo/vendor/lib/x.py", globs)
+        assert rs._rule_excluded("desktop/vendor/lib/x.py", globs)
         assert not rs._rule_excluded("helpers/misc/review_selection.py", globs)
         # fnmatch has no path semantics: `**` is just `*`, so a DIRECTLY
         # nested file ("static/app.bundle.js") does not match the suffix
@@ -230,7 +230,7 @@ class TestSelectionTeeth:
     """The split teeth helpers (c901_d1_split_batch1 S3): violation =
     a rule-covered family with diff traffic OCR selected nothing from."""
 
-    GLOBS = ["Mojo/vendor/**"]
+    GLOBS = ["desktop/vendor/**"]
 
     def test_family_with_selected_traffic_is_no_violation(self):
         assert rs._selection_teeth(["tests/test_x.py"], [], ["tests/"], self.GLOBS) == []
@@ -243,7 +243,9 @@ class TestSelectionTeeth:
 
     def test_rule_excluded_traffic_is_declared_invisible(self):
         # vendor hits are excluded traffic, not a family the include missed
-        assert rs._selection_teeth([], ["Mojo/vendor/lib/x.mojo"], ["Mojo/src/"], self.GLOBS) == []
+        assert (
+            rs._selection_teeth([], ["desktop/vendor/lib/x.ts"], ["desktop/src/"], self.GLOBS) == []
+        )
 
     def test_in_family_covers_exact_root_and_prefix(self):
         assert rs._in_family("tests", "tests")

@@ -1943,10 +1943,10 @@ def api_docs_search():
 
 
 # Kinds present in the script_search sidecar (measured 2026-09-12:
-# script 97 / test 164 / make 61 / mojo 19 / ts 17). The ts rows are the
+# script 97 / test 164 / make 61 / ts 17). The ts rows are the
 # corpus_uniformity S6 footprint — the proposal listed only four kinds and
 # missed ts; the route serves what the index actually holds.
-_SCRIPT_KINDS = ("script", "test", "make", "mojo", "ts")
+_SCRIPT_KINDS = ("script", "test", "make", "ts")
 
 
 def _scripts_index_search(
@@ -1982,7 +1982,7 @@ def _scripts_index_search(
 
 @app.route("/api/scripts/search")
 def api_scripts_search():
-    """Search the script/test/make/Mojo/TS index — hybrid BM25 + cosine
+    """Search the script/test/make/TS index — hybrid BM25 + cosine
     over the script_search sidecar, wrapping the same search_scripts()
     core the script_query CLI wraps (proposal:
     doc/improvements/archive/ui/unified_search.md S1,
@@ -1993,7 +1993,7 @@ def api_scripts_search():
           path, so punctuation can never produce a syntax error.
         limit (default 25) — max results (clamped 1..100).
         offset (default 0) — pagination offset.
-        kind (script|test|make|mojo|ts) — filter to one row kind.
+        kind (script|test|make|ts) — filter to one row kind.
         area — filter by area (core, misc, graph, web, views, ...).
         hybrid (default on; hybrid=0 forces the lexical leg only).
 

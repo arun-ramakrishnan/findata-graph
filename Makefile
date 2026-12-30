@@ -57,7 +57,7 @@ export PATH := $(CURDIR)/.venv/bin:$(PATH)
 export TMPDIR ?= $(shell test -d /mnt/data/tmp && { mkdir -p /mnt/data/tmp/findata; echo /mnt/data/tmp/findata; } || echo /tmp)
 
 
-.PHONY: help qa test live-invariants perf cover fuzz integration snapshot snapshot-check snapshot-restore archify-validate archify-render archify-install archify-syncsqlite sync-tags sync-coverage-tags sync-sector-links static-checks license-check tmp-sweep install-dev triage-quotes gate-fresh graph-smoke graph-stats graph-algos graph-matching graph-mst graph-mst-resilience graph-rebuild graph-rebuild-bench update-extensions recompute-graph recompute-hyper search-fresh convo-fresh embed-gc search-tui signal-sweep signal-sweep-smoke tier-nudge tier-watch derive-relations derive-co-mentions derive-org-membership derive-event-participants derive-merger-hyperedges dup-census person-census derive-themes derive-events derive-insights derive-indices quote-coverage derive-themes-rebuild derive-cited-in derive-cited-in-rebuild derive-hyperedges derive-relational-insights derive-all refresh-indices refresh-vigil refresh-shp rust-clippy rust-coverage rust-deny rust-doc rust-format rust-geiger rust-install rust-machete rust-test frontend frontend-check desktop-contract fold-identifiers format maint maint-full md-lint metrics-rebuild mojo-bench mojo-parity mojo-build mojo-test mojo-format relations-enrich lint types types-tests lint-audit deptry advisory ocr-version-check onager-build secret-scan cargo-audit script-search-rebuild memory-search-rebuild triage-relations teleocr-server embgemma-server granite-server llamacpp-build llamacpp-health llamacpp-start llamacpp-stop llamacpp-status llamacpp-restart quack-start quack-stop quack-status quack-restart quack-health hyper-star-centrality hyper-spectral-check hyper-predict-bank hyper-check hyper-fresh hyper-core-periphery-check csr csr-check csr-rebuild convo-search-rebuild convo-search-check analytics-parquet analytics-fresh app-server schema-check schema-dump bili-status bili-monitor bili-stop-monitor bili-report bili-snap bili-watch-event bili-thresh-replay cosupply-score answerability-probe answerability-router answerability-coverage write-census okf-concepts
+.PHONY: help qa test live-invariants perf cover fuzz integration snapshot snapshot-check snapshot-restore archify-validate archify-render archify-install archify-syncsqlite sync-tags sync-coverage-tags sync-sector-links static-checks license-check tmp-sweep install-dev triage-quotes gate-fresh graph-smoke graph-stats graph-algos graph-matching graph-mst graph-mst-resilience graph-rebuild graph-rebuild-bench update-extensions recompute-graph recompute-hyper search-fresh convo-fresh embed-gc search-tui signal-sweep signal-sweep-smoke tier-nudge tier-watch derive-relations derive-co-mentions derive-org-membership derive-event-participants derive-merger-hyperedges dup-census person-census derive-themes derive-events derive-insights derive-indices quote-coverage derive-themes-rebuild derive-cited-in derive-cited-in-rebuild derive-hyperedges derive-relational-insights derive-all refresh-indices refresh-vigil refresh-shp rust-clippy rust-coverage rust-deny rust-doc rust-format rust-geiger rust-install rust-machete rust-test frontend frontend-check desktop-contract fold-identifiers format maint maint-full md-lint metrics-rebuild relations-enrich lint types types-tests lint-audit deptry advisory ocr-version-check onager-build secret-scan cargo-audit script-search-rebuild memory-search-rebuild triage-relations teleocr-server embgemma-server granite-server llamacpp-build llamacpp-health llamacpp-start llamacpp-stop llamacpp-status llamacpp-restart quack-start quack-stop quack-status quack-restart quack-health hyper-star-centrality hyper-spectral-check hyper-predict-bank hyper-check hyper-fresh hyper-core-periphery-check csr csr-check csr-rebuild convo-search-rebuild convo-search-check analytics-parquet analytics-fresh app-server schema-check schema-dump bili-status bili-monitor bili-stop-monitor bili-report bili-snap bili-watch-event bili-thresh-replay cosupply-score answerability-probe answerability-router answerability-coverage write-census okf-concepts
 
 help:           ## Show available targets (alphabetical; entries generated from the ## annotations — keep both in sync)
 > @echo "FinData targets (alphabetical):"
@@ -150,11 +150,6 @@ help:           ## Show available targets (alphabetical; entries generated from 
 > @echo "  md-lint                  Markdown lint via pinned markdownlint-cli2 — doc/ prose base + findata Tier-1 defect rules (qa-gated; needs Node, SKIP without; proposal: markdown_lint_adoption)"
 > @echo "  memory-search-rebuild    Rebuild the harness-memory index (memory_search sidecar; query via helpers/misc/memory_query.py)"
 > @echo "  metrics-rebuild          Refresh company financials + note industry sections from yfinance (~1 min, 931 tickers)"
-> @echo "  mojo-bench               Run perf-gated Mojo bench legs (cosine-knn, analyzer, pool-4x, regex-bridge, yaml-corpus, regex-corpus, db-access, db-integrity, graph-algos) — measured-time gate per leg, report: Mojo/bench/bench_report.txt"
-> @echo "  mojo-build               Compile Mojo/ sources to native binaries in Mojo/bin/ (incremental; machinery in Makefile.mojo)"
-> @echo "  mojo-format                 Normalize Mojo/src + Mojo/tests with \`mojo format\` (fix for the tests/test_lint_gates.py format gate)"
-> @echo "  mojo-parity             Golden parity: Mojo integrity_check vs the Python original over 92 canonical keys (qa leg; exits 1 on any mismatch)"
-> @echo "  mojo-test                Run Mojo/tests/*.mojo test suites via mojo run (qa leg 2026-11-24; machinery in Makefile.mojo)"
 > @echo "  near-duplicates          Report near-duplicate note pairs above cosine 0.9 (rename tripwire; READ-ONLY)"
 > @echo "  ocr-version-check        Assert the OCR binary matches the pinned version (helpers/misc/ocr_pin.py; advisory)"
 > @echo "  okf-concepts             Check the OKF concept-note set against the ontology rosters (APPLY=1 emits into memory/okf_concepts)"
@@ -177,7 +172,7 @@ help:           ## Show available targets (alphabetical; entries generated from 
 > @echo "  refresh-shp              NSE shareholding-pattern RSS -> invested_in edges (APPLY=1 to write; quarterly cadence, weekly poll)"
 > @echo "  refresh-vigil            VIGIL bulk: RPT group/supply + ratings -> edges (APPLY=1 to write; weekly)"
 > @echo "  refresh-xbrl             D20: incremental NSE XBRL sweep, unseen filings only (ARGS=--new for IPOs; APPLY=1 to write)"
-> @echo "  review-patch             OCR delegation selection roster + native scan (advisory; asserts tests/Mojo visibility per rule.json; STACK=N, COMMIT=<sha>, FROM=<base> TO=<head>, OFFLINE=1)"
+> @echo "  review-patch             OCR delegation selection roster + native scan (advisory; asserts tests visibility per rule.json; STACK=N, COMMIT=<sha>, FROM=<base> TO=<head>, OFFLINE=1)"
 > @echo "  review-scan              Native scanner roster over the review diff (advisory; bandit/shellcheck/sqlfluff/semgrep/osv on changed lines; STACK=N, COMMIT=<sha>, FROM=<base> TO=<head>, OFFLINE=1)"
 > @echo "  rust-clippy              Lint Rust/ via cargo clippy --workspace --all-targets (advisory leg; SKIPs without cargo; rust_language_tooling S2)"
 > @echo "  rust-coverage            Rust/ line coverage via cargo llvm-cov (advisory; HTML at Rust/target/llvm-cov/html; SKIPs without cargo-llvm-cov/llvm-tools; rust_compiler_tools S2)"
@@ -252,7 +247,7 @@ parity:         ## Byte-compare registered refactor targets against REF (default
 tmp-sweep:      ## Reap this repo's temp-dir + memory/ rebuild residue (scratch DBs, stale bench dirs, TUI log, killed-rebuild .tmp) — 24h age guard, dry-run by default; APPLY=1 removes (proposal: tmpdir_sanitization)
 > python3 helpers/maintenance/tmp_sweep.py $(if $(APPLY),--apply,)
 
-qa:             ## Run lint + markdown lint + types + deptry + static + pytest + notes + integrity + schema-check + mojo-parity + rust-test + mojo-test + snapshot in PARALLEL (default 4 jobs; override: make qa -j N; run-all — failures reported at the end; appends outputs/qa_report.md)
+qa:             ## Run lint + markdown lint + types + deptry + static + pytest + notes + integrity + schema-check + rust-test + snapshot in PARALLEL (default 4 jobs; override: make qa -j N; run-all — failures reported at the end; appends outputs/qa_report.md)
 > python3 tests/run_gate_report.py qa
 > @echo "✓ QA passed (lint + types + deptry + static + pytest + notes + integrity + snapshot; appended to outputs/qa_report.md)"
 
@@ -378,25 +373,6 @@ maint-full:     ## Post-ingest re-derivation: PRE_FULL index refresh + maint + T
 metrics-rebuild: ## Refresh company financials + notes from yfinance (~1 min, 931 tickers)
 > python3 helpers/maintenance/enrich_from_yfinance.py --apply
 > @echo "✓ yfinance enrichment complete (competes_with moved to relations-enrich; run 'make graph-rebuild' to refresh DuckDB edges)"
-
-# Mojo machinery (rule definitions, wildcard discovery, test runner) lives
-# in Makefile.mojo — it grows with the Mojo source/test tree. This target
-# stays thin so the main Makefile keeps a single annotated entry point.
-mojo-bench:      ## Run all Mojo bench legs via Mojo/bench/run_bench.py (FROZEN 2026-10-26: Mojo lane frozen — manual runs only; MOJO_BENCH_SCALE/REPS, MOJO_BENCH_ARGS='--leg NAME')
-> $(MAKE) -f Makefile.mojo mojo-bench
-
-mojo-parity:     ## Golden parity: Mojo integrity_check vs the Python original over 92 canonical keys (qa leg 2026-11-13 — re-added after parity re-convergence; exits 1 on any mismatch)
-> $(MAKE) -f Makefile.mojo mojo-parity
-
-mojo-build:      ## Compile Mojo/ sources to native binaries in Mojo/bin/ (incremental; machinery in Makefile.mojo)
-> $(MAKE) -f Makefile.mojo mojo-build
-
-mojo-test:       ## Run Mojo/tests/*.mojo test suites via mojo run (qa leg 2026-11-24 — promoted from advisory; machinery in Makefile.mojo)
-> $(MAKE) -f Makefile.mojo mojo-test
-
-mojo-format:        ## Normalize Mojo/src + Mojo/tests with `mojo format` (fix for the tests/test_lint_gates.py format gate)
-> $(MAKE) -f Makefile.mojo mojo-format
-
 # GF fallback pass runs AFTER the yfinance pass (it consumes that report's
 # [ticker_issues]); curated + tier 1 by default, --tier2 adds BSE
 # name-search discovery; dry-run until F4:
@@ -980,8 +956,8 @@ format:         ## Normalize Python formatting repo-wide (ruff format; fix for t
 lint:           ## Run ruff linter (replaces flake8)
 > ruff check .
 
-types:          ## Run ty type checker on helpers + app.py + Mojo Python (Astral uv+ruff stack)
-> ty check --config-file ty.toml --exit-zero-on-warning helpers app.py Mojo/
+types:          ## Run ty type checker on helpers + app.py (Astral uv+ruff stack)
+> ty check --config-file ty.toml --exit-zero-on-warning helpers app.py
 
 # The EXPANDED ty surface (tests/): single source of truth for the exact
 # extra-search-path flag soup + ty.tests.toml config — run it standalone
@@ -1010,7 +986,7 @@ lint-audit:     ## Run ruff S/UP/C901 audits (security + modernization + complex
 # argparse with a dangling half-range.
 REVIEW_RANGE_ARGS = $(if $(FROM),$(if $(TO),--from $(FROM) --to $(TO),$(error FROM requires TO: the review range is a pair)),$(if $(COMMIT),--commit $(COMMIT),$(if $(STACK),--stack $(STACK),)))
 
-review-patch:   ## OCR delegation selection roster + native scan over the review diff (advisory; asserts tests/Mojo visibility per rule.json; STACK=N for HEAD~N..HEAD, COMMIT=<sha> for one commit, FROM=<base> TO=<head> for a landed pair, OFFLINE=1 to skip the scan's network legs)
+review-patch:   ## OCR delegation selection roster + native scan over the review diff (advisory; asserts tests visibility per rule.json; STACK=N for HEAD~N..HEAD, COMMIT=<sha> for one commit, FROM=<base> TO=<head> for a landed pair, OFFLINE=1 to skip the scan's network legs)
 > .venv/bin/python3 helpers/misc/review_selection.py $(REVIEW_RANGE_ARGS)
 > @.venv/bin/python3 helpers/misc/review_scan.py $(REVIEW_RANGE_ARGS)$(if $(OFFLINE), --offline,)
 

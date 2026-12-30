@@ -10,14 +10,10 @@ Semantics pinned by the module docstring:
 - self excluded; unknown source labels raise ValueError;
 - `limit` caps bipartite steps → hops ≤ limit // 2.
 
-Also: Mojo dispatch equality when MOJO_TRAIL_BFS=1 and the binary is
-available (skipped otherwise).
 """
 
 from __future__ import annotations
 
-import os
-import shutil
 from collections import deque
 
 import pytest
@@ -129,20 +125,3 @@ def test_can_fail_limit_truncates_hops():
     # default limit=40: c reachable at 2 hops
     got_full = ht.trail_distances(g, ["a"], limit=40)["a"]
     assert got_full == {"b": 1, "c": 2}
-
-
-def test_mojo_dispatch_matches_scipy():
-    """When the Mojo lane is enabled and its binary exists, both lanes must
-    agree on a fixed graph."""
-    if os.environ.get("MOJO_TRAIL_BFS") != "1":
-        pytest.skip("MOJO_TRAIL_BFS != 1")
-    if not ht._MOJO_BATCH_BIN.exists() and shutil.which("mojo") is None:
-        pytest.skip("mojo kernel binary missing")
-    pairs = [(0, "a"), (0, "b"), (1, "b"), (1, "c"), (2, "a"), (2, "c")]
-    g = ht.bipartite_from_pairs(pairs)
-    ref = ht._trail_bfs(g, 0, ht.DEFAULT_LIMIT)
-    assert ref is not None
-    # Mojo lane is consulted first when enabled; fallback returns scipy, so
-    # the public result is lane-independent by construction
-    got = ht.trail_distances(g, ["a"], limit=40)["a"]
-    assert got == {"b": 1, "c": 2}

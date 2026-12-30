@@ -3082,8 +3082,8 @@
     if (typeof options?.tokenize === "function") return options.tokenize(code, options);
     const keywords29 = options?.keywords || /* @__PURE__ */ new Set();
     const typeKeywords13 = options?.typeKeywords || /* @__PURE__ */ new Set();
-    const onCommentStart14 = options?.onCommentStart || noComment;
-    const onCommentEnd14 = options?.onCommentEnd || noComment;
+    const onCommentStart12 = options?.onCommentStart || noComment;
+    const onCommentEnd9 = options?.onCommentEnd || noComment;
     const word5 = options?.word?.sticky ? options.word : void 0;
     const normalize = options?.caseInsensitive ? (value) => value.toLowerCase() : (value) => value;
     const tokens = [];
@@ -3096,11 +3096,11 @@
     for (let i = 0; i < code.length; ) {
       const curr = code[i];
       const next = code[i + 1];
-      const commentType = onCommentStart14(curr, next, i, code);
+      const commentType = onCommentStart12(curr, next, i, code);
       if (commentType) {
         const start = i++;
         while (i < code.length) {
-          if (onCommentEnd14(code[i - 1], code[i], i, code, start) == commentType) {
+          if (onCommentEnd9(code[i - 1], code[i], i, code, start) == commentType) {
             i++;
             break;
           }
@@ -3190,16 +3190,10 @@
   });
 
   // node_modules/sugar-high/lib/presets/clike-base.js
-  var onCommentStart = (currentChar, nextChar) => {
-    const pair = currentChar + nextChar;
-    if (pair === "//") return 1;
-    if (pair === "/*") return 2;
-    return 0;
-  };
-  var onCommentEnd = (prevChar, currChar) => {
-    if (currChar === "\n") return 1;
-    return prevChar + currChar === "*/" ? 2 : 0;
-  };
+  var slashComment = (next) => next === "/" ? 1 : next === "*" ? 2 : 0;
+  var onCommentStart = (curr, next) => curr === "/" ? slashComment(next) : 0;
+  var onCommentStartWithHash = (curr, next) => curr === "/" ? slashComment(next) : curr === "#" ? 1 : 0;
+  var onCommentEnd = (prev, curr) => curr === "\n" ? 1 : prev === "*" && curr === "/" ? 2 : 0;
 
   // node_modules/sugar-high/lib/presets/c-preprocessor.js
   function onLiteral(curr, index, code) {
@@ -3520,12 +3514,8 @@
     "@document"
   ]);
   var word = /-*[\p{L}_$][\p{L}\p{N}_$]*(?:-+[\p{L}\p{N}_$]+)*/uy;
-  var onCommentStart2 = (currentChar, nextChar) => {
-    return "/*" === currentChar + nextChar ? 1 : 0;
-  };
-  var onCommentEnd2 = (prevChar, currChar) => {
-    return "*/" === prevChar + currChar ? 1 : 0;
-  };
+  var onCommentStart2 = (curr, next) => curr === "/" && next === "*" ? 1 : 0;
+  var onCommentEnd2 = (prev, curr) => prev === "*" && curr === "/" ? 1 : 0;
   var onLiteral3 = (curr, index, code) => {
     if (curr !== "#") return 0;
     return code.slice(index).match(/^#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\w-])/i)?.[0].length || 0;
@@ -3555,7 +3545,7 @@
       const [type, value] = token;
       if (type === T_SIGN && (value === "{" || value === "}" || value === ";")) {
         if (value !== ";") blockDepth += value === "{" ? 1 : -1;
-        declarationStart = value === "{" || value === ";" && blockDepth > 0;
+        declarationStart = value === "{" || blockDepth > 0;
         continue;
       }
       if (!declarationStart || isIgnored(type)) continue;
@@ -3910,8 +3900,8 @@
   __export(hcl_exports, {
     keys: () => keys2,
     keywords: () => keywords11,
-    onCommentEnd: () => onCommentEnd4,
-    onCommentStart: () => onCommentStart4
+    onCommentEnd: () => onCommentEnd,
+    onCommentStart: () => onCommentStartWithHash
   });
   var keywords11 = /* @__PURE__ */ new Set([
     "data",
@@ -3930,16 +3920,14 @@
     "variable"
   ]);
   var keys2 = "=";
-  var onCommentStart4 = (curr, next) => curr === "#" ? 1 : curr + next === "//" ? 1 : curr + next === "/*" ? 2 : 0;
-  var onCommentEnd4 = (prev, curr) => curr === "\n" ? 1 : prev + curr === "*/" ? 2 : 0;
 
   // node_modules/sugar-high/lib/lang/html.js
   var html_exports = {};
   __export(html_exports, {
     jsx: () => jsx,
     keywords: () => keywords12,
-    onCommentEnd: () => onCommentEnd5,
-    onCommentStart: () => onCommentStart5,
+    onCommentEnd: () => onCommentEnd4,
+    onCommentStart: () => onCommentStart4,
     regex: () => regex,
     templateStrings: () => templateStrings,
     tokenize: () => tokenize5
@@ -3952,107 +3940,19 @@
   });
 
   // node_modules/sugar-high/lib/presets/javascript-runtime.js
-  var JSXBrackets = /* @__PURE__ */ new Set(["<", ">", "{", "}", "[", "]"]);
-  var Keywords_Js = /* @__PURE__ */ new Set([
-    "for",
-    "do",
-    "while",
-    "if",
-    "else",
-    "return",
-    "function",
-    "var",
-    "let",
-    "const",
-    "true",
-    "false",
-    "undefined",
-    "this",
-    "new",
-    "delete",
-    "typeof",
-    "in",
-    "instanceof",
-    "void",
-    "break",
-    "continue",
-    "switch",
-    "case",
-    "default",
-    "throw",
-    "try",
-    "catch",
-    "finally",
-    "debugger",
-    "with",
-    "yield",
-    "async",
-    "await",
-    "class",
-    "extends",
-    "super",
-    "import",
-    "export",
-    "from",
-    "static"
-  ]);
-  var Keywords_Ts = /* @__PURE__ */ new Set([
-    ...Keywords_Js,
-    "type",
-    "interface",
-    "enum",
-    "implements",
-    "readonly",
-    "abstract",
-    "declare",
-    "namespace",
-    "module",
-    "private",
-    "protected",
-    "public",
-    "override",
-    "keyof",
-    "infer",
-    "is",
-    "asserts",
-    "satisfies",
-    "as",
-    "unknown",
-    "never",
-    "any",
-    "number",
-    "string",
-    "boolean",
-    "bigint",
-    "symbol",
-    "object"
-  ]);
-  var Signs = /* @__PURE__ */ new Set([...`+-*/%=!&|^~?:.,;'"()#@\\`, ...JSXBrackets]);
-  var DefaultOptions = {
-    keywords: Keywords_Js,
-    onCommentStart: isCommentStart_Js,
-    onCommentEnd: isCommentEnd_Js,
-    jsx: true,
-    regex: true,
-    templateStrings: true
-  };
-  function resolveHighlightOptions(options) {
-    return {
-      ...DefaultOptions,
-      ...options
-    };
-  }
-  function isLikelyTypeScript(code) {
-    let tsScore = 0;
-    if (/\binterface\s+[A-Za-z_$][\w$]*/.test(code)) tsScore += 2;
-    if (/\btype\s+[A-Za-z_$][\w$]*\s*=/.test(code)) tsScore += 2;
-    if (/\benum\s+[A-Za-z_$][\w$]*/.test(code)) tsScore += 2;
-    if (/\b(?:implements|readonly|declare|namespace|satisfies|infer|keyof|asserts)\b/.test(code)) tsScore += 2;
-    if (/:\s*[A-Za-z_$][\w$]*(?:<[^>\n]+>)?(?:\[\])?(?=\s*[,)=;{])/m.test(code)) tsScore += 1;
-    if (/\b(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*:\s*/.test(code)) tsScore += 1;
-    if (/\)\s*:\s*[A-Za-z_$][\w$]*(?:<[^>\n]+>)?(?:\[\])?\s*(?:=>|\{)/.test(code)) tsScore += 1;
-    return tsScore >= 2;
-  }
+  var wordSet = (words) => new Set(words.split(" "));
+  var JsWords = "for do while if else return function var let const true false undefined this new delete typeof in instanceof void break continue switch case default throw try catch finally debugger with yield async await class extends super import export from static";
+  var Keywords_Js = /* @__PURE__ */ wordSet(JsWords);
+  var Keywords_Ts = /* @__PURE__ */ wordSet(JsWords + " type interface enum implements readonly abstract declare namespace module private protected public override keyof infer is asserts satisfies as unknown never any number string boolean bigint symbol object");
+  var FieldModifiers = /* @__PURE__ */ wordSet("readonly static public private protected declare override abstract");
+  var JSXBrackets = "<>{}[]";
+  var Signs = `+-*%=!&|^~?:.,;'"()#@\\</>{}[]`;
+  var AttributeName = /[$\w-]*/y;
+  var QuotedText = /[^"'\\]*/y;
+  var TemplateText = /[^`$\\]*/y;
+  var JsxText = /[^ \n\r<>{}[\]]*/y;
+  var RegexText = /(?!\*)(?:\\.|\[(?:\\.|[^\\\]\r\n\u2028\u2029])*\]|[^\\/[\r\n\u2028\u2029])+\/[a-z]*/y;
+  var LineTerminator = /[\r\n\u2028\u2029]/;
   function typeArgumentEnd(code, startIndex, unmatched) {
     if (unmatched.has(startIndex)) return -1;
     const openings = [];
@@ -4086,9 +3986,10 @@
     return /^<[\w$]+[<>]/.test(code.slice(start, end)) && /^\s*[\w$(][\w$.()[\]]*\s*(?:;|\/[/*])/.test(tail) && // Prefer JSX when a closing tag appears before a quoted string.
     !/^[^'"`]*<\//.test(tail);
   }
-  function isTypeParameterListStart(code, end) {
+  function isTypeParameterListStart(code, start, end) {
+    if (/^<(?:const\s+)?[\w$]+\s*(?:,|\sextends\s+[^\s=/>])/.test(code.slice(start, end))) return true;
     let i = end;
-    while (isSpace(code, i)) i++;
+    while (/\s/.test(code[i])) i++;
     if (code[i] !== "(") return false;
     for (let depth = 0, limit = Math.min(code.length, end + 320); i < limit; i++) {
       if (code[i] === "(") depth++;
@@ -4098,446 +3999,302 @@
     }
     return false;
   }
-  function isSpace(str, i) {
-    const c = str.charCodeAt(i);
-    return c < 128 ? c === 32 || c >= 9 && c <= 13 : /\s/.test(str[i]);
-  }
-  function isSpaces(str, breaks) {
-    if (!str) return false;
-    for (let i = 0; i < str.length; i++) {
-      if (!isSpace(str, i) || !breaks && (str[i] === "\n" || str[i] === "\r")) return false;
-    }
-    return true;
-  }
-  function isWord2(chr) {
-    if (!chr) return false;
-    for (let i = 0; i < chr.length; i++) {
-      const c = chr.charCodeAt(i);
-      if (!(c >= 128 || c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c === 95 || c === 36)) return false;
-    }
-    return true;
-  }
-  function isSigns(value) {
-    for (let i = 0; i < value.length; i++) {
-      if (!Signs.has(value[i])) return false;
-    }
-    return true;
-  }
-  function isCls(str) {
-    return /^[0-9A-Z\p{Lu}]/u.test(str) || str === "null";
-  }
-  function isIdentifierChar(chr) {
-    return isWord2(chr) && !/[0-9]/.test(chr);
-  }
-  function isIdentifier(str) {
-    return isIdentifierChar(str[0]) && isWord2(str);
-  }
-  function isStrTemplateChr(chr) {
-    return chr === "`";
-  }
-  function isSingleQuotes(chr) {
-    return chr === '"' || chr === "'";
-  }
-  function isCommentStart_Js(curr, next) {
-    if (curr !== "/") return 0;
-    return next === "*" ? 2 : next === "/" ? 1 : 0;
-  }
-  function isCommentEnd_Js(prev, curr) {
-    return prev === "*" && curr === "/" ? 2 : curr === "\n" ? 1 : 0;
-  }
-  function isPropertyKey(code, quoteEnd, sign) {
-    let i = quoteEnd + 1;
-    while (i < code.length && isSpace(code, i)) i++;
-    return code[i] === sign;
-  }
-  function tokenize3(code, options) {
-    const mergedOptions = resolveHighlightOptions(options);
-    const hasCustomKeywords = mergedOptions.keywords !== DefaultOptions.keywords;
-    let isTs = mergedOptions.typescript;
-    const tsKeywords = () => isTs ?? (isTs = isLikelyTypeScript(code)) ? Keywords_Ts : Keywords_Js;
-    let keywordSet = hasCustomKeywords ? mergedOptions.keywords : isTs == null ? void 0 : tsKeywords();
-    const hasKeyword = (word5) => keywordSet ? keywordSet.has(word5) : Keywords_Js.has(word5) || Keywords_Ts.has(word5) && (keywordSet = tsKeywords()).has(word5);
+  var isWord2 = (str) => {
+    const c = str ? str.charCodeAt(0) : 0;
+    return c > 96 && c < 123 || c > 64 && c < 91 || c > 47 && c < 58 || c === 95 || c === 36 || c > 127;
+  };
+  var isIdentifier = (str) => /^(?!\d)[\w$\x80-\uffff]+$/.test(str);
+  var isCls = (str) => str === "null" || /^[\dA-Z\p{Lu}]/u.test(str);
+  var isBlank = (str) => str && !str.trim();
+  var isSpaces = (str) => isBlank(str) && !str.includes("\r");
+  var isQuote = (chr) => chr === '"' || chr === "'";
+  var isCommentStart_Js = (curr, next) => curr === "/" ? "/*".indexOf(next) + 1 : 0;
+  var isCommentEnd_Js = (prev, curr) => prev === "*" && curr === "/" ? 2 : curr === "\n" ? 1 : 0;
+  function tokenize3(code, options, detectTypeScript) {
     const {
-      onCommentStart: onCommentStart14,
-      onCommentEnd: onCommentEnd14
-    } = mergedOptions;
-    const resolvedTypeKeywords = mergedOptions.typeKeywords instanceof Set ? mergedOptions.typeKeywords : null;
-    const supportsJsx = mergedOptions.jsx !== false;
-    const supportsRegex = mergedOptions.regex !== false;
-    const supportsTemplateStrings = mergedOptions.templateStrings !== false;
-    const normalizeKeyword = mergedOptions.caseInsensitive ? (token) => token.toLowerCase() : (token) => token;
-    const isTemplateQuote = (chr) => supportsTemplateStrings && isStrTemplateChr(chr);
+      keywords: keywords29,
+      typeKeywords: typeKeywords13,
+      keys: keys6,
+      caseInsensitive: caseInsensitive4,
+      onCommentStart: onCommentStart12 = isCommentStart_Js,
+      onCommentEnd: onCommentEnd9 = isCommentEnd_Js,
+      jsx: jsx2 = true,
+      regex: regex2 = true,
+      templateStrings: templateStrings2 = true
+    } = options || {};
+    let isTs = options?.typescript;
+    const isTypeScript = () => isTs ?? (isTs = detectTypeScript?.(code));
+    const hasKeyword = (word5) => keywords29 ? keywords29.has(word5) : Keywords_Ts.has(word5) && (Keywords_Js.has(word5) || isTypeScript());
+    const defaultComments = onCommentStart12 === isCommentStart_Js;
+    let i = 0;
     let current = "";
-    let type = -1;
     let last = [-1, ""];
     let beforeLast = [-2, ""];
     const tokens = [];
-    let __jsxEnter = false;
-    let __jsxTag = 0;
-    let __jsxExprDepth = 0;
-    let __jsxTagExpr = 0;
     const jsxContexts = [];
+    let jsxTag = 0;
+    let jsxExprDepth = 0;
+    let jsxTagExpr = 0;
     const unmatchedTypeArguments = /* @__PURE__ */ new Set();
     const openJsx = (tag) => {
-      jsxContexts.push([__jsxTag, __jsxExprDepth, __jsxTagExpr]);
-      __jsxTag = tag;
-      __jsxExprDepth = __jsxTagExpr = 0;
-      __jsxEnter = true;
+      jsxContexts.push([jsxTag, jsxExprDepth, jsxTagExpr]);
+      jsxTag = tag;
+      jsxExprDepth = jsxTagExpr = 0;
     };
     const closeJsx = () => {
-      [__jsxTag, __jsxExprDepth, __jsxTagExpr] = jsxContexts.pop() || [0, 0, 0];
-      __jsxEnter = jsxContexts.length > 0;
+      [jsxTag, jsxExprDepth, jsxTagExpr] = jsxContexts.pop() || [0, 0, 0];
     };
-    const __jsxChild = () => __jsxEnter && !__jsxExprDepth && !__jsxTag;
-    const inJsxTag = () => __jsxTag;
-    const inJsxLiterals = () => __jsxChild() && jsxContexts.length;
-    let __strQuote = null;
-    let __strTokenStart = 0;
-    let __regexQuoteStart = false;
-    const templateStack = [];
-    const inStringQuotes = () => __strQuote !== null;
-    const inRegexQuotes = () => __regexQuoteStart;
-    const inStrTemplateLiterals = () => templateStack.length > 0 && templateStack[templateStack.length - 1] === -1;
-    const inStrTemplateExpr = () => templateStack.length > 0 && templateStack[templateStack.length - 1] >= 0;
-    const inStringContent = () => inStringQuotes() || inStrTemplateLiterals();
-    function classify(token) {
-      const isLineBreak = token === "\n" || token === "\r\n";
-      if (inJsxTag()) {
-        if (inStringQuotes()) {
-          return T_STRING;
-        }
-        const [, lastToken] = last;
+    const inJsxText = () => jsxContexts.length && !jsxExprDepth && !jsxTag;
+    let quote = "";
+    let quoteToken = 0;
+    const templateStack = [0];
+    const inTemplate = () => templateStack[templateStack.length - 1] === -1;
+    const classify = (token) => {
+      if (jsxTag) {
+        if (quote) return T_STRING;
         if (isIdentifier(token)) {
-          if (lastToken === "<" || lastToken === "</")
-            return T_ENTITY;
-          if (!__jsxTagExpr && isSpaces(tokens[tokens.length - 1]?.[1], true))
-            return T_PROPERTY;
+          if (last[1] === "<" || last[1] === "</") return T_ENTITY;
+          if (!jsxTagExpr && isBlank(tokens[tokens.length - 1]?.[1])) return T_PROPERTY;
         }
       }
-      const isJsxLiterals = inJsxLiterals();
-      if (isJsxLiterals) return T_JSX_LITERALS;
-      if (inStringQuotes() || inStrTemplateLiterals()) {
-        return T_STRING;
-      } else if (resolvedTypeKeywords && resolvedTypeKeywords.has(normalizeKeyword(token))) {
-        return last[1] === "." ? T_IDENTIFIER : T_CLASS;
-      } else if (hasKeyword(normalizeKeyword(token))) {
-        return last[1] === "." ? T_IDENTIFIER : T_KEYWORD;
-      } else if (isLineBreak) {
-        return T_BREAK;
-      } else if (isSpaces(token)) {
-        return T_SPACE;
-      } else if (isSigns(token)) {
-        return T_SIGN;
-      } else if (isCls(token)) {
-        return inJsxTag() && !__jsxTagExpr ? T_IDENTIFIER : T_CLASS;
-      } else {
-        if (isIdentifier(token)) {
-          const isLastPropDot = last[1] === "." && isIdentifier(beforeLast[1]);
-          if (!inStringContent() && !isLastPropDot) return T_IDENTIFIER;
-          if (isLastPropDot) return T_PROPERTY;
-        }
-        return T_STRING;
+      if (inJsxText()) return T_JSX_LITERALS;
+      if (quote || inTemplate()) return T_STRING;
+      const word5 = caseInsensitive4 ? token.toLowerCase() : token;
+      const afterDot = last[1] === ".";
+      if (typeKeywords13?.has(word5)) return afterDot ? T_IDENTIFIER : T_CLASS;
+      if ((keywords29 || isWord2(word5)) && hasKeyword(word5)) return afterDot ? T_IDENTIFIER : T_KEYWORD;
+      if (token < "\x80" ? !isWord2(token) : isSpaces(token) || !isIdentifier(token)) {
+        return Signs.includes(token) ? T_SIGN : isSpaces(token) ? T_SPACE : T_STRING;
       }
-    }
-    const append = (type_, token_) => {
-      if (token_) {
-        current = token_;
-      }
-      if (current) {
-        type = typeof type_ === "number" ? type_ : classify(current);
-        const pair = [type, current];
-        if (type !== T_SPACE && type !== T_BREAK) {
-          beforeLast = last;
-          last = pair;
-        }
-        if (inJsxTag() && type === T_SIGN) {
-          if (current === "{" || current === "${") __jsxTagExpr++;
-          if (current === "}") __jsxTagExpr--;
-        }
-        tokens.push(pair);
-      }
+      return isCls(token) ? jsxTag && !jsxTagExpr ? T_IDENTIFIER : T_CLASS : afterDot && isIdentifier(beforeLast[1]) ? T_PROPERTY : T_IDENTIFIER;
+    };
+    const append = (type, token = current) => {
       current = "";
+      if (!token) return;
+      const pair = [type ?? classify(token), token];
+      if (pair[0] !== T_SPACE && pair[0] !== T_BREAK) {
+        if (last[0] !== T_COMMENT || pair[0] === T_SIGN) beforeLast = last;
+        last = pair;
+      }
+      if (jsxTag && pair[0] === T_SIGN) {
+        if (token === "{" || token === "${") jsxTagExpr++;
+        if (token === "}") jsxTagExpr--;
+      }
+      tokens.push(pair);
     };
-    for (let i = 0; i < code.length; i++) {
+    const take = (pattern) => {
+      const start = pattern.lastIndex = i + 1;
+      if (pattern.test(code)) i = pattern.lastIndex - 1;
+      return code.slice(start, i + 1);
+    };
+    const isValue = ([kind, value]) => kind === T_SIGN ? value === ")" || value === "]" : kind < T_SIGN && kind !== T_KEYWORD;
+    const isAfterName = () => {
+      const word5 = current.trim();
+      return word5 ? isWord2(word5) && (isCls(word5) || last[1] === "." || !hasKeyword(word5)) : last[1] && last[0] !== T_STRING && isValue(last);
+    };
+    const followsValue = () => {
+      let i2 = tokens.length;
+      while (i2--) {
+        const [kind, value] = tokens[i2];
+        if (kind !== T_SPACE && kind !== T_COMMENT) {
+          const before = tokens[i2 - 1] || last;
+          const pair = before[1] + value;
+          return isValue(tokens[i2]) || pair === "++" || pair === "--" || isTs && value === "!" && isValue(before);
+        }
+        if (LineTerminator.test(value)) return false;
+      }
+    };
+    const isKeywordName = () => {
+      if (!hasKeyword(current) || current === "this" && last[1] === "(") return false;
+      const [kind, value] = last[0] === T_COMMENT ? beforeLast : last;
+      if (current === "default" && value !== "," && (value !== "{" || beforeLast[1] === ")")) return false;
+      if (kind === T_SIGN && "{(,;".includes(value) || FieldModifiers.has(value)) return true;
+      if (kind === T_SIGN && !"})]>".includes(value) || value === "case") return false;
+      let i2 = tokens.length;
+      while (i2-- && tokens[i2][0] === T_SPACE) ;
+      return tokens[i2]?.[0] === T_BREAK;
+    };
+    for (; i < code.length; i++) {
       const curr = code[i];
-      const prev = code[i - 1];
       const next = code[i + 1];
-      if (isSingleQuotes(curr) && !inJsxLiterals() && !inStrTemplateLiterals()) {
+      const inTemplateText = inTemplate();
+      const inText = inJsxText();
+      if (!inText && !inTemplateText && isQuote(curr)) {
         append();
-        let isStringClose = false;
-        if (__strQuote && curr === __strQuote) {
-          __strQuote = null;
-          isStringClose = true;
-        } else if (!__strQuote) {
-          __strQuote = curr;
-          __strTokenStart = tokens.length;
-        }
+        const closes = quote === curr;
+        if (!quote) quoteToken = tokens.length;
+        quote = closes ? "" : quote || curr;
         append(T_STRING, curr);
-        if (mergedOptions.keys && isStringClose && isPropertyKey(code, i, mergedOptions.keys)) {
-          for (let tokenIndex = __strTokenStart; tokenIndex < tokens.length; tokenIndex++) {
-            tokens[tokenIndex][0] = T_PROPERTY;
-          }
+        if (keys6 && closes) {
+          let end = i + 1;
+          while (/\s/.test(code[end])) end++;
+          if (code[end] === keys6) while (quoteToken < tokens.length) tokens[quoteToken++][0] = T_PROPERTY;
         }
         continue;
       }
-      if (isTemplateQuote(curr) && !inStringQuotes() && !inJsxLiterals()) {
-        append();
-        if (inStrTemplateLiterals()) templateStack.pop();
-        else templateStack.push(-1);
-        append(T_STRING, curr);
-        continue;
-      }
-      if (inStrTemplateLiterals()) {
-        if (curr === "$" && next === "{") {
-          templateStack[templateStack.length - 1] = 0;
-          append(T_STRING);
-          append(T_SIGN, "${");
-          i++;
+      if (!inText && !quote) {
+        const depth = templateStack.length - 1;
+        if (templateStrings2 && curr === "`") {
+          append();
+          if (inTemplateText) templateStack.pop();
+          else templateStack.push(-1);
+          append(T_STRING, curr);
           continue;
         }
-      }
-      if (inStrTemplateExpr() && !inStringQuotes() && !inJsxLiterals()) {
-        const depthIndex = templateStack.length - 1;
-        if (curr === "{") templateStack[depthIndex]++;
-        if (curr === "}") {
-          if (templateStack[depthIndex] === 0) {
+        if (inTemplateText) {
+          if (curr === "$" && next === "{") {
             append();
-            templateStack[depthIndex] = -1;
-            append(T_SIGN, curr);
+            templateStack[depth] = 0;
+            append(T_SIGN, "${");
+            i++;
             continue;
           }
-          templateStack[depthIndex]--;
+        } else if (depth) {
+          if (curr === "{") templateStack[depth]++;
+          if (curr === "}") {
+            append();
+            if (!templateStack[depth]--) {
+              append(T_SIGN, curr);
+              continue;
+            }
+          }
         }
       }
-      if (supportsJsx && curr === "<" && !inStringContent() && !inJsxLiterals()) {
-        const lhs = current.trim() || last[1];
-        const followsValue = isIdentifier(lhs) && !hasKeyword(lhs) || isCls(lhs) || lhs === ")" || lhs === "]";
-        const end = typeArgumentEnd(code, i, unmatchedTypeArguments);
-        if (end > i && (followsValue || isTypeParameterListStart(code, end) || isTs && isTypeAssertion(code, i, end))) {
+      if (quote || inTemplateText) {
+        current += curr;
+        if (curr === "\\") current += code[++i] || "";
+        current += take(quote ? QuotedText : TemplateText);
+        continue;
+      }
+      if (jsx2 && curr === "<") {
+        const end = inText ? -1 : typeArgumentEnd(code, i, unmatchedTypeArguments);
+        if (end > i && (isAfterName() || (current.trim() || last[1]) === "function" || isTypeParameterListStart(code, i, end) || isTs && isTypeAssertion(code, i, end))) {
           append();
           for (const [kind, value] of tokenize3(code.slice(i, end), {
-            ...mergedOptions,
+            ...options,
             jsx: false,
-            typescript: tsKeywords() === Keywords_Ts
+            typescript: !!isTypeScript()
           })) append(kind, value);
           i = end - 1;
           continue;
         }
-      }
-      if (__jsxChild()) {
-        if (curr === "{") {
+        if (next === ">" || code.startsWith("</>", i)) {
           append();
-          append(T_SIGN, curr);
-          __jsxExprDepth = 1;
+          if (next === ">") openJsx(0);
+          else closeJsx();
+          const sign = next === ">" ? "<>" : "</>";
+          append(T_SIGN, sign);
+          i += sign.length - 1;
+          continue;
+        }
+        let isTag;
+        let opens = next && next !== "/";
+        if (jsxContexts.length) {
+          const inTag = jsxTag && !jsxTagExpr;
+          opens && (opens = isIdentifier(next) && (!inTag || (current.trim() || last[1]) === "="));
+          isTag = inTag || opens || next === "/";
+        } else if (!jsxTag && /^[a-z/]$/i.test(next)) {
+          let before = i;
+          while (/\s/.test(code[--before])) ;
+          isTag = !(isAfterName() || current === "true" || current === "false") || before < 0 || !/[$\w\])]/.test(code[before]);
+        }
+        if (isTag) {
+          append();
+          if (opens) openJsx(1);
+          else if (next === "/") {
+            jsxTag = 2;
+            i++;
+          }
+          append(T_SIGN, next === "/" ? "</" : curr);
           continue;
         }
       }
-      if (supportsJsx && curr === "<" && !inStringContent() && (next === ">" || code.slice(i, i + 3) === "</>")) {
+      if (inText && curr === "{") {
         append();
-        const closing = next === "/";
-        if (closing) closeJsx();
-        else openJsx(0);
-        append(T_SIGN, closing ? "</>" : "<>");
-        i += closing ? 2 : 1;
+        append(T_SIGN, curr);
+        jsxExprDepth = 1;
         continue;
       }
-      if (__jsxEnter) {
-        if ((!__jsxTag || __jsxTagExpr) && curr === "<" && !inStringContent() && (next === "/" || isIdentifierChar(next))) {
-          append();
-          if (next === "/") {
-            __jsxTag = 2;
-            current = "</";
-            i++;
-          } else {
-            openJsx(1);
-            current = curr;
-          }
-          append(T_SIGN);
-          continue;
-        }
-        if (__jsxTag) {
-          if (curr === ">" && !"/=".includes(prev) && !inStringContent() && !__jsxTagExpr) {
+      if (jsxTag && jsxContexts.length) {
+        if (!jsxTagExpr) {
+          if (curr === ">" && !"/=".includes(code[i - 1])) {
             append();
-            if (__jsxTag === 1) {
-              __jsxTag = 0;
-            } else {
-              closeJsx();
-            }
+            if (jsxTag > 1) closeJsx();
+            else jsxTag = 0;
             append(T_SIGN, curr);
             continue;
           }
-          if (curr === "/" && next === ">" && !inStringContent() && !__jsxTagExpr) {
-            if (current !== "<" && current !== "/") {
-              append();
-            }
+          if (curr === "/" && next === ">") {
+            append();
             closeJsx();
-            current = "/>";
+            append(T_SIGN, "/>");
             i++;
-            append(T_SIGN);
             continue;
           }
-          if (curr === "<" && !inStringContent() && !__jsxTagExpr) {
-            const nested = isIdentifierChar(next) && (current.trim() || last[1]) === "=";
-            append();
-            if (nested) openJsx(1);
-            append(T_SIGN, curr);
-            continue;
-          }
-          if (curr === "-" && current && !inStringContent() && !inJsxLiterals()) {
-            let end = i + 1;
-            while (end < code.length && /[$\w-]/.test(code[end])) end++;
-            append(T_PROPERTY, current + code.slice(i, end));
-            i = end - 1;
-            continue;
-          }
-          if (next === "=" && !inStringContent()) {
-            if (!isSpaces(curr)) {
-              if (isSpaces(current)) {
-                append();
-              }
-              const prop = current + curr;
-              if (isIdentifier(prop)) {
-                append(T_PROPERTY, prop);
-                continue;
-              }
-            }
-          }
         }
-      }
-      if (supportsJsx && !__jsxTag && curr === "<" && next && /[a-z/]/i.test(next) && !inStringContent() && !inJsxLiterals() && !inRegexQuotes()) {
-        let j = i - 1;
-        while (j >= 0 && isSpace(code, j)) j--;
-        const [kind, value] = last;
-        const word5 = current && !isSpaces(current) && isIdentifier(current);
-        const followsValue = isCls(current) || current === "true" || current === "false" || (word5 ? !hasKeyword(current) : kind === T_IDENTIFIER || kind === T_CLASS || kind === T_SIGN && (value === ")" || value === "]"));
-        if (!followsValue || j < 0 || !/[$\w\])]/.test(code[j])) {
-          append();
-          if (next === "/") __jsxTag = 2;
-          else openJsx(1);
-        }
-      }
-      const isQuotationChar = isSingleQuotes(curr) || isTemplateQuote(curr);
-      const isStringTemplateLiterals = inStrTemplateLiterals();
-      const isRegexChar = supportsRegex && (!__jsxEnter || __jsxExprDepth > 0 || __jsxTagExpr > 0) && curr === "/" && !isCommentStart_Js(curr, next);
-      const isJsxLiterals = inJsxLiterals();
-      if (isQuotationChar || isStringTemplateLiterals || isSingleQuotes(__strQuote)) {
-        current += curr;
-        if (curr === "\\") current += code[++i] || "";
-        const stops = __strQuote ? `"'\\` : inStrTemplateLiterals() ? "`$\\" : "";
-        if (stops) {
-          let end = i + 1;
-          while (end < code.length && !stops.includes(code[end])) end++;
-          current += code.slice(i + 1, end);
-          i = end - 1;
-        }
-      } else if (isRegexChar) {
-        append();
-        const [lastType, lastToken] = last;
-        if (isRegexChar && lastType !== -1 && !(lastType === T_SIGN && ")" !== lastToken || lastType === T_COMMENT)) {
-          current = curr;
-          append();
+        if (curr === "-" && current) {
+          append(T_PROPERTY, current + curr + take(AttributeName));
           continue;
         }
-        __regexQuoteStart = true;
-        const start = i++;
-        let foundClose = false;
-        let inCharClass = false;
-        for (; i < code.length && code[i] !== "\n"; i++) {
-          const ch = code[i];
-          if (ch === "\\") {
-            if (code[i + 1] === "\n") break;
-            i++;
+        if (next === "=" && !isSpaces(curr)) {
+          if (isSpaces(current)) append();
+          if (isIdentifier(current + curr)) {
+            append(T_PROPERTY, current + curr);
             continue;
           }
-          if (ch === "[") inCharClass = true;
-          if (ch === "]") inCharClass = false;
-          if (ch === "/" && !inCharClass) {
-            foundClose = true;
-            while (code.charCodeAt(i + 1) >= 97 && code.charCodeAt(i + 1) <= 122) {
-              i++;
-            }
-            break;
-          }
         }
-        __regexQuoteStart = false;
-        if (start !== i && foundClose) {
-          current = code.slice(start, i + 1);
-          append(T_STRING);
-        } else {
-          current = curr;
-          append();
-          i = start;
-        }
-      } else if ((!isJsxLiterals || onCommentStart14 !== isCommentStart_Js) && onCommentStart14(curr, next, i, code)) {
+      }
+      const commentType = (!inText || !defaultComments) && onCommentStart12(curr, next, i, code);
+      if (commentType) {
         append();
         const start = i;
-        const startCommentType = onCommentStart14(curr, next, i, code);
-        if (startCommentType) {
-          for (; i < code.length; i++) {
-            const endCommentType = onCommentEnd14(code[i - 1], code[i], i, code);
-            if (endCommentType == startCommentType) break;
-          }
-        }
-        current = code.slice(start, i + 1);
-        append(T_COMMENT);
+        while (i < code.length && onCommentEnd9(code[i - 1], code[i], i, code, start) != commentType) i++;
+        append(T_COMMENT, code.slice(start, i + 1));
+      } else if (curr === "/" && regex2 && (!jsxContexts.length || jsxExprDepth || jsxTagExpr > 0)) {
+        append();
+        const [kind, value] = last;
+        const canStartRegex = kind < 0 || kind === T_COMMENT || kind === T_SIGN && value !== ")" || kind === T_KEYWORD && (value === "return" && beforeLast[1] !== "." && beforeLast[1] !== "#" || value === "default" && beforeLast[1] === "export");
+        const rest = canStartRegex && !followsValue() && take(RegexText);
+        append(rest ? T_STRING : void 0, curr + (rest || ""));
       } else if (curr === " " || curr === "\n" || curr === "\r" && next === "\n") {
-        if (curr === " " && (isSpaces(current) || !current || isJsxLiterals)) {
-          let end = i + 1;
-          while (code[end] === " ") end++;
-          current += code.slice(i, end);
-          i = end - 1;
-          if (code[end] === "<") {
-            append();
-          }
+        if (curr === " " && (!current || inText || isSpaces(current))) {
+          const start = i;
+          while (code[i + 1] === " ") i++;
+          current += code.slice(start, i + 1);
+          if (code[i + 1] === "<") append();
         } else {
           append();
-          current = curr;
-          if (curr === "\r") {
-            current = "\r\n";
-            i++;
-          }
+          if (curr === "\r") i++;
+          append(inText ? T_JSX_LITERALS : curr === " " ? T_SPACE : T_BREAK, curr === "\r" ? "\r\n" : curr);
+        }
+      } else if (inText) {
+        if (JSXBrackets.includes(curr)) {
           append();
+          append(T_JSX_LITERALS, curr);
+        } else {
+          current += curr;
+          if (defaultComments) current += take(JsxText);
         }
       } else {
-        if (__jsxExprDepth && curr === "}") {
+        if ((curr === ":" || (curr === "?" || curr === "!") && next === ":") && isKeywordName()) append(T_IDENTIFIER);
+        if (Signs.includes(curr)) {
           append();
           current = curr;
-          append();
-          __jsxExprDepth--;
-        } else if (
-          // it's jsx literals and is not a jsx bracket
-          isJsxLiterals && !JSXBrackets.has(curr) || // it's template literal content (including quotes)
-          inStrTemplateLiterals() || // same type char as previous one in current token
-          (isWord2(curr) === isWord2(current[current.length - 1]) || __jsxChild()) && !Signs.has(curr)
-        ) {
-          current += curr;
-          if (isJsxLiterals && !JSXBrackets.has(curr) && onCommentStart14 === isCommentStart_Js) {
-            let end = i + 1;
-            while (end < code.length && !" \n\r<>{}[]".includes(code[end])) end++;
-            current += code.slice(i + 1, end);
-            i = end - 1;
+          if (curr === "<" && next === "/" || curr === "/" && next === ">") {
+            i++;
+            append(T_SIGN, curr + next);
+          } else if (JSXBrackets.includes(curr)) append();
+          if (jsxExprDepth) {
+            if (curr === "{") jsxExprDepth++;
+            if (curr === "}") jsxExprDepth--;
           }
         } else {
-          if (prev === "<" && curr === "/") {
-            current = "</";
-          }
-          append();
-          if (prev !== "<" || curr !== "/") {
-            current = curr;
-          }
-          if (curr === "<" && next === "/" || curr === "/" && next === ">") {
-            current = curr + next;
-            append();
-            i++;
-          } else if (JSXBrackets.has(curr)) append();
+          const word5 = isWord2(curr);
+          if (current && word5 !== isWord2(current[current.length - 1])) append();
+          const start = i;
+          if (word5 && !jsxTag && defaultComments) while (isWord2(code[i + 1])) i++;
+          current += code.slice(start, i + 1);
         }
-        if (!__jsxTag && !isJsxLiterals && onCommentStart14 === isCommentStart_Js && isWord2(curr)) {
-          let end = i + 1;
-          while (end < code.length && isWord2(code[end])) end++;
-          current += code.slice(i + 1, end);
-          i = end - 1;
-        }
-        if (__jsxExprDepth && curr === "{") __jsxExprDepth++;
       }
     }
     append();
@@ -4545,7 +4302,18 @@
   }
 
   // node_modules/sugar-high/lib/lang/javascript.js
-  var tokenize4 = tokenize3;
+  function isLikelyTypeScript(code) {
+    let tsScore = 0;
+    if (/\binterface\s+[A-Za-z_$][\w$]*/.test(code)) tsScore += 2;
+    if (/\btype\s+[A-Za-z_$][\w$]*\s*=/.test(code)) tsScore += 2;
+    if (/\benum\s+[A-Za-z_$][\w$]*/.test(code)) tsScore += 2;
+    if (/\b(?:implements|readonly|declare|namespace|satisfies|infer|keyof|asserts)\b/.test(code)) tsScore += 2;
+    if (/:\s*[A-Za-z_$][\w$]*(?:<[^>\n]+>)?(?:\[\])?(?=\s*[,)=;{])/m.test(code)) tsScore += 1;
+    if (/\b(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*:\s*/.test(code)) tsScore += 1;
+    if (/\)\s*:\s*[A-Za-z_$][\w$]*(?:<[^>\n]+>)?(?:\[\])?\s*(?:=>|\{)/.test(code)) tsScore += 1;
+    return tsScore >= 2;
+  }
+  var tokenize4 = (code, options) => tokenize3(code, options, isLikelyTypeScript);
 
   // node_modules/sugar-high/lib/lang/embedded-html.js
   var htmlOptions = {
@@ -4557,8 +4325,8 @@
     onCommentEnd: (_prevChar, _currChar, index, code) => code.slice(index - 2, index + 1) === "-->" ? 2 : 0
   };
   var tokenizeHtml = (code) => tokenize4(code, htmlOptions);
-  var embeddedOpeningTag = /^<\s*(script|style)\b/i;
-  var embeddedClosingTag = (tag) => new RegExp(`</\\s*${tag}\\s*>`, "ig");
+  var embeddedOpeningTag = /^<\s*(script|style)\b(?![^]*\/>$)/i;
+  var embeddedClosingTag = (tag) => new RegExp(`</\\s*${tag}\\s*(?:>|$)`, "ig");
   function findTagEnd(code, start) {
     let quote = "";
     for (let index = start; index < code.length; index++) {
@@ -4575,7 +4343,6 @@
   }
   function findEmbeddedBlocks(code) {
     const blocks = [];
-    const unclosed = /* @__PURE__ */ new Set();
     let index = 0;
     while (index < code.length) {
       if (code.startsWith("<!--", index)) {
@@ -4596,20 +4363,12 @@
         continue;
       }
       const tag = match[1].toLowerCase();
-      if (unclosed.has(tag)) {
-        index = openEnd;
-        continue;
-      }
       const closing = embeddedClosingTag(tag);
       closing.lastIndex = openEnd;
       const closeMatch = closing.exec(code);
-      if (!closeMatch) {
-        unclosed.add(tag);
-        index = openEnd;
-        continue;
-      }
-      blocks.push({ start: index, openEnd, closeStart: closeMatch.index, end: closing.lastIndex, tag });
-      index = closing.lastIndex;
+      const end = closeMatch ? closing.lastIndex : code.length;
+      blocks.push({ start: index, openEnd, closeStart: closeMatch ? closeMatch.index : end, end, tag });
+      index = end;
     }
     return blocks;
   }
@@ -4639,8 +4398,8 @@
   var regex = false;
   var templateStrings = false;
   var tokenize5 = tokenizeEmbeddedHtml;
-  var onCommentStart5 = (_currentChar, _nextChar, index, code) => code.startsWith("<!--", index) ? 2 : 0;
-  var onCommentEnd5 = (_prevChar, _currChar, index, code) => code.slice(index - 2, index + 1) === "-->" ? 2 : 0;
+  var onCommentStart4 = (_currentChar, _nextChar, index, code) => code.startsWith("<!--", index) ? 2 : 0;
+  var onCommentEnd4 = (_prevChar, _currChar, index, code) => code.slice(index - 2, index + 1) === "-->" ? 2 : 0;
 
   // node_modules/sugar-high/lib/lang/java.js
   var java_exports = {};
@@ -4733,8 +4492,8 @@
   var lua_exports = {};
   __export(lua_exports, {
     keywords: () => keywords16,
-    onCommentEnd: () => onCommentEnd6,
-    onCommentStart: () => onCommentStart6,
+    onCommentEnd: () => onCommentEnd5,
+    onCommentStart: () => onCommentStart5,
     onLiteral: () => onLiteral7
   });
   var keywords16 = /* @__PURE__ */ new Set([
@@ -4761,19 +4520,17 @@
     "until",
     "while"
   ]);
-  function onCommentStart6(curr, next, index, code) {
+  function onCommentStart5(curr, next, index, code) {
     if (curr === "#" && index === 0 && next === "!") return 1;
-    if (curr + next !== "--") return 0;
+    if (curr !== "-" || next !== "-") return 0;
     return /^--\[=*\[/.test(code.slice(index)) ? 2 : 1;
   }
-  function onCommentEnd6(_prev, curr, index, code, start) {
+  function onCommentEnd5(_prev, curr, index, code, start) {
     if (curr === "\n") return 1;
     if (curr !== "]") return 0;
     const opener = code.slice(start).match(/^--\[(=*)\[/);
     if (!opener) return 0;
-    const closing = `]${opener[1]}]`;
-    if (code.slice(index - closing.length + 1, index + 1) === closing) return 2;
-    return 0;
+    return code.endsWith(`]${opener[1]}]`, index + 1) ? 2 : 0;
   }
   function onLiteral7(curr, index, code) {
     if (curr !== "[") return 0;
@@ -4789,21 +4546,22 @@
   __export(markdown_exports, {
     annotateLine: () => annotateLine2,
     keywords: () => keywords17,
-    onCommentEnd: () => onCommentEnd7,
-    onCommentStart: () => onCommentStart7,
+    onCommentEnd: () => onCommentEnd6,
+    onCommentStart: () => onCommentStart6,
     tokenize: () => tokenize6
   });
 
   // node_modules/sugar-high/lib/presets/plain-base.js
-  var onCommentStart7 = () => 0;
-  var onCommentEnd7 = () => 0;
+  var onCommentStart6 = () => 0;
+  var onCommentEnd6 = () => 0;
 
   // node_modules/sugar-high/lib/lang/markdown.js
   var keywords17 = /* @__PURE__ */ new Set([]);
+  var blockStart = /^((?: {0,3}>[ \t]?)* {0,3})(`{3,}(?=[^`]*$)|~{3,})?/;
   var tokenize6 = (code) => {
     const tokens = [];
     let fence = "";
-    let fenceQuoted = false;
+    let fenceDepth = 0;
     const append = (type, value) => {
       if (!value) return;
       const previous = tokens[tokens.length - 1];
@@ -4815,34 +4573,32 @@
       const newline = part.match(/\r?\n$/)?.[0] || "";
       const line = part.slice(0, part.length - newline.length);
       const ranges = [];
-      const container = line.match(/^(?: {0,3}>[ \t]?)*/)?.[0] || "";
-      if (!fence || fenceQuoted) {
-        for (const match of container.matchAll(/>/g)) {
-          ranges.push([match.index, match.index + 1]);
-        }
+      const [, container, fenceMarker] = line.match(blockStart) || [];
+      const start = container.length;
+      let quoteDepth = 0;
+      for (let i = 0; i < start; i++) {
+        if (container[i] !== ">") continue;
+        quoteDepth++;
+        if (!fence || fenceDepth) ranges.push([i, i + 1]);
       }
-      let start = container.length;
-      let spaces = 0;
-      while (spaces < 3 && line[start] === " ") {
-        start++;
-        spaces++;
-      }
-      const fenceMarker = line.slice(start).match(/^(`{3,}|~{3,})/)?.[1];
+      if (quoteDepth < fenceDepth) fence = "";
       if (fence) {
-        if (fenceMarker?.[0] === fence[0] && fenceMarker.length >= fence.length && /^\s*$/.test(line.slice(start + fenceMarker.length))) {
+        if (quoteDepth === fenceDepth && fenceMarker?.[0] === fence[0] && fenceMarker.length >= fence.length && /^\s*$/.test(line.slice(start + fenceMarker.length))) {
           ranges.push([start, start + fenceMarker.length]);
           fence = "";
-          fenceQuoted = false;
         }
       } else if (fenceMarker) {
         ranges.push([start, start + fenceMarker.length]);
         fence = fenceMarker;
-        fenceQuoted = container.includes(">");
+        fenceDepth = quoteDepth;
       } else {
         const prefix = line.slice(start).match(
-          /^(#{1,6}(?=\s)|(?:[-+*]|\d+[.)])(?=\s)|(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$)/
+          /^(#{1,6}(?=\s)|\s*(?:[-+*]|\d+[.)])(?=\s)|(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$)/
         )?.[1];
-        if (prefix) ranges.push([start, start + prefix.length]);
+        if (prefix) {
+          const end = start + prefix.length;
+          ranges.push([end - prefix.trimStart().length, end]);
+        }
         for (const match of line.matchAll(/(`+)(.*?)\1|(\*{1,3}|_{1,3}|~{2})(?=\S)(.*?\S)\3/g)) {
           const marker = match[1] || match[3];
           if (line[match.index - 1] === "\\" || marker[0] === "_" && /\w/.test(line[match.index - 1] || "")) continue;
@@ -4864,11 +4620,12 @@
     return tokens;
   };
   var annotateLine2 = (line) => {
+    if (line.tokens.find((token) => token.value.trim())?.type !== "sign") return;
     let annotation = "";
     if (/^#{1,6}\s/.test(line.value)) annotation = "markdown-heading";
     else if (/^\s*>/.test(line.value)) annotation = "markdown-quote";
     else if (/^\s*(?:[-*+] |\d+[.)] )/.test(line.value)) annotation = "markdown-list";
-    else if (/^\s*```/.test(line.value)) annotation = "markdown-fence";
+    else if (/^\s*`{3,}[^`]*$/.test(line.value)) annotation = "markdown-fence";
     if (annotation) line.annotations.push(annotation);
   };
 
@@ -4876,14 +4633,12 @@
   var php_exports = {};
   __export(php_exports, {
     keywords: () => keywords18,
-    onCommentEnd: () => onCommentEnd8,
-    onCommentStart: () => onCommentStart8,
+    onCommentEnd: () => onCommentEnd,
+    onCommentStart: () => onCommentStartWithHash,
     typeKeywords: () => typeKeywords9
   });
   var keywords18 = /* @__PURE__ */ new Set(["abstract", "and", "array", "as", "break", "callable", "case", "catch", "class", "clone", "const", "continue", "declare", "default", "do", "echo", "else", "elseif", "empty", "enddeclare", "endfor", "endforeach", "endif", "endswitch", "endwhile", "enum", "eval", "exit", "extends", "false", "final", "finally", "fn", "for", "foreach", "from", "function", "global", "goto", "if", "implements", "include", "include_once", "instanceof", "insteadof", "interface", "isset", "list", "match", "namespace", "new", "null", "or", "print", "private", "protected", "public", "readonly", "require", "require_once", "return", "static", "switch", "throw", "trait", "true", "try", "unset", "use", "var", "while", "xor", "yield"]);
   var typeKeywords9 = /* @__PURE__ */ new Set(["bool", "float", "int", "iterable", "mixed", "never", "object", "string", "void"]);
-  var onCommentStart8 = (curr, next) => curr === "#" ? 1 : curr + next === "//" ? 1 : curr + next === "/*" ? 2 : 0;
-  var onCommentEnd8 = (prev, curr) => curr === "\n" ? 1 : prev + curr === "*/" ? 2 : 0;
 
   // node_modules/sugar-high/lib/lang/plaintext.js
   var plaintext_exports = {};
@@ -4897,20 +4652,21 @@
   __export(powershell_exports, {
     caseInsensitive: () => caseInsensitive2,
     keywords: () => keywords19,
-    onCommentEnd: () => onCommentEnd9,
-    onCommentStart: () => onCommentStart9
+    onCommentEnd: () => onCommentEnd7,
+    onCommentStart: () => onCommentStart7
   });
   var caseInsensitive2 = true;
   var keywords19 = /* @__PURE__ */ new Set(["begin", "break", "catch", "class", "continue", "data", "define", "do", "dynamicparam", "else", "elseif", "end", "enum", "exit", "filter", "finally", "for", "foreach", "from", "function", "if", "in", "param", "process", "return", "switch", "throw", "trap", "try", "until", "using", "while"]);
-  var onCommentStart9 = (curr, next) => curr === "#" ? 1 : curr + next === "<#" ? 2 : 0;
-  var onCommentEnd9 = (prev, curr) => curr === "\n" ? 1 : prev + curr === "#>" ? 2 : 0;
+  var onCommentStart7 = (curr, next) => curr === "#" ? 1 : curr === "<" && next === "#" ? 2 : 0;
+  var onCommentEnd7 = (prev, curr) => curr === "\n" ? 1 : prev === "#" && curr === ">" ? 2 : 0;
 
   // node_modules/sugar-high/lib/lang/python.js
   var python_exports = {};
   __export(python_exports, {
     keywords: () => keywords20,
-    onCommentEnd: () => onCommentEnd10,
-    onCommentStart: () => onCommentStart10
+    onCommentEnd: () => onCommentEnd3,
+    onCommentStart: () => onCommentStart3,
+    onLiteral: () => onLiteral8
   });
   var keywords20 = /* @__PURE__ */ new Set([
     "and",
@@ -4946,19 +4702,22 @@
     "with",
     "yield"
   ]);
-  var onCommentStart10 = (currentChar, _nextChar) => {
-    return currentChar === "#" ? 1 : 0;
-  };
-  var onCommentEnd10 = (_prevChar, currChar) => {
-    return currChar === "\n" ? 1 : 0;
-  };
+  function onLiteral8(curr, index, code) {
+    if (curr !== '"' && curr !== "'") return 0;
+    if (code[index + 1] !== curr || code[index + 2] !== curr) return 0;
+    for (let i = index + 3; i < code.length; i++) {
+      if (code[i] === "\\") i++;
+      else if (code[i] === curr && code[i + 1] === curr && code[i + 2] === curr) return i + 3 - index;
+    }
+    return code.length - index;
+  }
 
   // node_modules/sugar-high/lib/lang/ruby.js
   var ruby_exports = {};
   __export(ruby_exports, {
     keywords: () => keywords21,
-    onCommentEnd: () => onCommentEnd11,
-    onCommentStart: () => onCommentStart11
+    onCommentEnd: () => onCommentEnd8,
+    onCommentStart: () => onCommentStart8
   });
   var keywords21 = /* @__PURE__ */ new Set([
     "BEGIN",
@@ -5007,12 +4766,12 @@
     if (index > 0 && code[index - 1] !== "\n") return false;
     return /^=begin(?:\s|$)/.test(code.slice(index));
   }
-  function onCommentStart11(curr, _next, index, code) {
+  function onCommentStart8(curr, _next, index, code) {
     if (curr === "#") return 1;
     if (curr === "=" && isBlockCommentStart(index, code)) return 2;
     return 0;
   }
-  function onCommentEnd11(_prev, curr, index, code) {
+  function onCommentEnd8(_prev, curr, index, code) {
     if (curr !== "\n") return 0;
     const lineStart = code.lastIndexOf("\n", index - 1) + 1;
     const line = code.slice(lineStart, index);
@@ -5088,7 +4847,7 @@
   __export(shell_exports, {
     keywords: () => keywords23,
     onCommentEnd: () => onCommentEnd3,
-    onCommentStart: () => onCommentStart3
+    onCommentStart: () => onCommentStart9
   });
   var keywords23 = /* @__PURE__ */ new Set([
     "case",
@@ -5113,14 +4872,15 @@
     "until",
     "while"
   ]);
+  var onCommentStart9 = (curr, _next, index, code) => curr === "#" && code[index - 1] !== "$" && !code.endsWith("${", index) ? 1 : 0;
 
   // node_modules/sugar-high/lib/lang/sql.js
   var sql_exports = {};
   __export(sql_exports, {
     caseInsensitive: () => caseInsensitive3,
     keywords: () => keywords24,
-    onCommentEnd: () => onCommentEnd12,
-    onCommentStart: () => onCommentStart12,
+    onCommentEnd: () => onCommentEnd,
+    onCommentStart: () => onCommentStart10,
     typeKeywords: () => typeKeywords10
   });
   var keywords24 = /* @__PURE__ */ new Set([
@@ -5212,16 +4972,7 @@
     "varchar"
   ]);
   var caseInsensitive3 = true;
-  var onCommentStart12 = (currentChar, nextChar) => {
-    const pair = currentChar + nextChar;
-    if (pair === "--") return 1;
-    if (pair === "/*") return 2;
-    return 0;
-  };
-  var onCommentEnd12 = (prevChar, currChar) => {
-    if (currChar === "\n") return 1;
-    return prevChar + currChar === "*/" ? 2 : 0;
-  };
+  var onCommentStart10 = (curr, next) => curr === "-" && next === "-" ? 1 : curr === "/" && next === "*" ? 2 : 0;
 
   // node_modules/sugar-high/lib/lang/swift.js
   var swift_exports = {};
@@ -5260,8 +5011,8 @@
   __export(svelte_exports, {
     jsx: () => jsx,
     keywords: () => keywords12,
-    onCommentEnd: () => onCommentEnd5,
-    onCommentStart: () => onCommentStart5,
+    onCommentEnd: () => onCommentEnd4,
+    onCommentStart: () => onCommentStart4,
     regex: () => regex,
     templateStrings: () => templateStrings,
     tokenize: () => tokenizeEmbeddedHtml
@@ -5272,8 +5023,8 @@
   __export(vue_exports, {
     jsx: () => jsx,
     keywords: () => keywords12,
-    onCommentEnd: () => onCommentEnd5,
-    onCommentStart: () => onCommentStart5,
+    onCommentEnd: () => onCommentEnd4,
+    onCommentStart: () => onCommentStart4,
     regex: () => regex,
     templateStrings: () => templateStrings,
     tokenize: () => tokenizeEmbeddedHtml
@@ -5312,15 +5063,15 @@
     "YES"
   ]);
   var keys5 = ":";
-  var word4 = /[\p{L}\p{N}_$]+(?:'[\p{L}\p{N}_$]*)*/uy;
+  var word4 = /[\p{L}\p{N}_$]+(?:-[\p{L}\p{N}_$]+){1,15}(?=[^\S\r\n]*:(?:\s|$))|[\p{L}\p{N}_$]+(?:'[\p{L}\p{N}_$]*)*/uy;
 
   // node_modules/sugar-high/lib/lang/zig.js
   var zig_exports = {};
   __export(zig_exports, {
     keywords: () => keywords28,
-    onCommentEnd: () => onCommentEnd13,
-    onCommentStart: () => onCommentStart13,
-    onLiteral: () => onLiteral8,
+    onCommentEnd: () => onCommentEnd3,
+    onCommentStart: () => onCommentStart11,
+    onLiteral: () => onLiteral9,
     typeKeywords: () => typeKeywords12
   });
   var keywords28 = /* @__PURE__ */ new Set([
@@ -5415,9 +5166,8 @@
     "usize",
     "void"
   ]);
-  var onCommentStart13 = (curr, next) => curr + next === "//" ? 1 : 0;
-  var onCommentEnd13 = (_prev, curr) => curr === "\n" ? 1 : 0;
-  function onLiteral8(curr, index, code) {
+  var onCommentStart11 = (curr, next) => curr === "/" && next === "/" ? 1 : 0;
+  function onLiteral9(curr, index, code) {
     if (curr !== "\\" || code[index + 1] !== "\\") return 0;
     const lineStart = code.lastIndexOf("\n", index - 1) + 1;
     if (code.slice(lineStart, index).trim()) return 0;
@@ -6409,7 +6159,7 @@
   var ScriptSearchHitSchema = object({
     path: string(),
     title: string(),
-    kind: picklist(["script", "test", "make", "mojo", "ts"]),
+    kind: picklist(["script", "test", "make", "ts"]),
     area: nullable(string()),
     purpose: nullable(string()),
     snippet: string(),
@@ -15854,7 +15604,7 @@ void main() {
   };
 
   // src/views/search.ts
-  var SCRIPT_KINDS = ["script", "test", "make", "mojo", "ts"];
+  var SCRIPT_KINDS = ["script", "test", "make", "ts"];
   var PER_CORPUS_LIMIT = 8;
   var DEBOUNCE_MS = 300;
   var DOCTYPE_LABELS2 = {
@@ -15866,7 +15616,6 @@ void main() {
     plotlines: "plotlines"
   };
   function fenceLangForPath(path) {
-    if (path.endsWith(".mojo")) return { lang: "python", label: "mojo\u2248python" };
     if (path.endsWith(".py")) return { lang: "python", label: null };
     if (path.endsWith(".ts")) return { lang: "typescript", label: null };
     if (path.endsWith(".js")) return { lang: "javascript", label: null };

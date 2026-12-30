@@ -68,16 +68,15 @@ def main(argv: list[str] | None = None) -> int:
     def _extra_args(p: argparse.ArgumentParser) -> None:
         p.add_argument(
             "--kind",
-            choices=["script", "test", "make", "mojo", "ts"],
+            choices=["script", "test", "make", "ts"],
             default=None,
-            help="filter: script | test | make | mojo | ts rows",
+            help="filter: script | test | make | ts rows",
         )
         p.add_argument(
             "--area",
             default=None,
             help="filter by area (helpers subdir | app | test | make | "
-            "Mojo package: bench/common | TS package: core/views/"
-            "src/types)",
+            "TS package: core/views/src/types)",
         )
 
     def _search_kwargs(args: argparse.Namespace) -> dict:
@@ -97,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
             ),
             stale_fn=rss.script_index_stale,
             stale_warning=(
-                "WARNING: helpers/tests/Makefile/Mojo/frontend sources changed "
+                "WARNING: helpers/tests/Makefile/frontend sources changed "
                 "since the last index — results may be outdated. Refresh: "
                 "python3 helpers/maintenance/rebuild_script_search.py"
             ),

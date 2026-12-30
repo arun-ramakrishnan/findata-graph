@@ -24,7 +24,6 @@
     "**/.venv/**",
     "**/.cache/**",
     "**/.git/**",
-    "Mojo/bin/**",
     "db-backup/**",
     "snapshots/**",
     "findata/_pending_triage_report.md"  // run artifact, not corpus

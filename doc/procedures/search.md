@@ -378,7 +378,7 @@ sidecars plus two stateless structural tools.
 | # | Lane | Backend | Notes |
 |---|------|---------|-------|
 | 1 | docs | `helpers/misc/doc_query.py --json` | FTS5 + embeddings over `doc/` (incl. `doc/local/`) |
-| 2 | scripts | `helpers/misc/script_query.py --json` | helpers/tests/make/mojo; `make` rows jump to the Makefile rule |
+| 2 | scripts | `helpers/misc/script_query.py --json` | helpers/tests/make/ts; `make` rows jump to the Makefile rule |
 | 3 | notes | `note_search` FTS5 in `memory/research.db` | bm25-ranked keyword search over the findata vault |
 | 4 | memory | `rebuild_memory_search.search_memories` (in-process) | harness pools zcode/prime/opencode; one row per record |
 | 5 | convo | `helpers/misc/convo_query.py --json` | corpus pointers `file.parquet:<row>`; `make convo-fresh` |
