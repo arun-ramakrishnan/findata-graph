@@ -18508,3 +18508,52 @@ fixed.
 passed; ruff format/check clean; `make types` rc=0 (17 pre-existing warnings);
 `static_checks` all pass; `make md-lint` clean. `make search-fresh` APPLY parked
 by operator directive (2026-12-28) and not run.
+
+## 630. Quarkdown export presets — canonical Markdown stays, Quarkdown converts
+
+**Date:** filed + executed 2026-12-31 ·
+**Proposal:** `doc/improvements/archive/tooling/quarkdown_export_presets.md`
+
+Operator go 2026-12-31: retain the canonical Markdown workflow
+(vault/doc sources, OKF frontmatter, md-lint, search indexes) and use
+the installed Quarkdown 2.8.0 (`/opt/quarkdown`) purely as a downstream
+converter to PDF/HTML. Spikes measured first: raw `gates.md` compiles
+to PDF as-is (299K); a raw company note leaks its YAML frontmatter as
+body text and renders `[[wikilinks]]` literally — the two vault dialect
+features the preprocessor exists to fix.
+
+- **S1 — preprocessor** (`helpers/misc/quarkdown_export.py`): copies
+  selected notes into a generated project under gitignored
+  `outputs/quarkdown/<preset>-<slug>/`; strips frontmatter via
+  `helpers/core/frontmatter.py` (canonical sources never written),
+  injects `.docname`/`.dockeywords`; resolves `[[Target]]` /
+  `[[Target|label]]` / `[[Target#anchor]]` through a vault index
+  (normalized_name → title → stem; dead/ambiguous/out-of-export links
+  degrade to plain labels, counted); rewrites `![[embeds]]` and local
+  image links to copied assets (missing → placeholder, never a broken
+  build); escapes function-call-shaped lines outside fences.
+- **S2 — presets built:** `company` (one note → paged PDF),
+  `sector` (all notes in `findata/Companies/<Sector>/` → paged PDF
+  dossier with root index), `pack` (explicit files → plain PDF),
+  `docs` (docs-type HTML, built-in search). Themes per wiki guidance:
+  paperwhite+latex paged, paperwhite+focus plain,
+  galactic+hyperlegible docs. Sector shakedown (Fertilizer, 3 notes):
+  rc=0, 0 unresolved links; PDFs — index 2 pp / 53,581 B, Anya Polytech
+  4 pp / 85,874 B, Chambal 9 pp / 205,615 B, Krishana Phoschem 9 pp /
+  165,393 B. Fertilizer prep stats: 2 wikilinks resolved, 24
+  not-in-export degraded, 1 dead.
+- **S3 — atoms evaluated, none depended on:** catalog measured
+  (9 atoms, all 1.0.0; `.include {@atoms/name:ver}`, immutable
+  versions, downloaded into project `@atoms/` on first compile).
+  `hand-drawn-mermaid` is the one wanted later (group org charts);
+  `authors-frontmatter` is publication author blocks, not YAML parsing.
+- **S4 — group-company dossiers designed, NOT built** (proposal §5):
+  `company_query group RELIANCE.NS` measured family 67 / ownership 260 /
+  disclosed 266, most without vault notes — bounded roster resolution
+  (ownership spine, depth cap, notes-only subdocs + roster table) is
+  the follow-up arc; tracked in `pending.md`.
+
+**Validation:** `tests/test_quarkdown_export.py` 4 passed (hermetic,
+no binary needed); ruff check/format clean on new files; `make
+md-lint` clean; sector dossier PDF built rc=0 (above); zero changes
+under `findata/` or `doc/` sources (git status).
