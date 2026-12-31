@@ -2920,5 +2920,225 @@
    "_resolve_entity_with_type_or_404"
   ],
   "helpers_fingerprint": "1e04a92dc9437706"
+ },
+ {
+  "scope": "app",
+  "surface": "/api/dossiers/<path:seed>",
+  "kind": "route",
+  "attack_class": "availability",
+  "reviewed": "2027-01-01",
+  "method": "source",
+  "fingerprint": "d6a1b0b8c293822d",
+  "status": "deferred",
+  "note": "quarkdown web arc (completed.md #631) routes registered 2027-01-01; security review pending — deferred to next review pass"
+ },
+ {
+  "scope": "app",
+  "surface": "/api/dossiers/<path:seed>",
+  "kind": "route",
+  "attack_class": "concurrency",
+  "reviewed": "2027-01-01",
+  "method": "source",
+  "fingerprint": "d6a1b0b8c293822d",
+  "status": "deferred",
+  "note": "quarkdown web arc (completed.md #631) routes registered 2027-01-01; security review pending — deferred to next review pass"
+ },
+ {
+  "scope": "app",
+  "surface": "/api/dossiers/<path:seed>",
+  "kind": "route",
+  "attack_class": "injection",
+  "reviewed": "2027-01-01",
+  "method": "source",
+  "fingerprint": "d6a1b0b8c293822d",
+  "status": "deferred",
+  "note": "quarkdown web arc (completed.md #631) routes registered 2027-01-01; security review pending — deferred to next review pass"
+ },
+ {
+  "scope": "app",
+  "surface": "/api/dossiers/<path:seed>",
+  "kind": "route",
+  "attack_class": "web-protocol/auth",
+  "reviewed": "2027-01-01",
+  "method": "source",
+  "fingerprint": "d6a1b0b8c293822d",
+  "status": "deferred",
+  "note": "quarkdown web arc (completed.md #631) routes registered 2027-01-01; security review pending — deferred to next review pass"
+ },
+ {
+  "scope": "app",
+  "surface": "/api/entity/<path:entity_path>/pdf",
+  "kind": "route",
+  "attack_class": "availability",
+  "reviewed": "2027-01-01",
+  "method": "source",
+  "fingerprint": "2ed84c7e3bc7ee8f",
+  "status": "deferred",
+  "note": "quarkdown web arc (completed.md #631) routes registered 2027-01-01; security review pending — deferred to next review pass"
+ },
+ {
+  "scope": "app",
+  "surface": "/api/entity/<path:entity_path>/pdf",
+  "kind": "route",
+  "attack_class": "concurrency",
+  "reviewed": "2027-01-01",
+  "method": "source",
+  "fingerprint": "2ed84c7e3bc7ee8f",
+  "status": "deferred",
+  "note": "quarkdown web arc (completed.md #631) routes registered 2027-01-01; security review pending — deferred to next review pass"
+ },
+ {
+  "scope": "app",
+  "surface": "/api/entity/<path:entity_path>/pdf",
+  "kind": "route",
+  "attack_class": "injection",
+  "reviewed": "2027-01-01",
+  "method": "source",
+  "fingerprint": "2ed84c7e3bc7ee8f",
+  "status": "deferred",
+  "note": "quarkdown web arc (completed.md #631) routes registered 2027-01-01; security review pending — deferred to next review pass"
+ },
+ {
+  "scope": "app",
+  "surface": "/api/entity/<path:entity_path>/pdf",
+  "kind": "route",
+  "attack_class": "web-protocol/auth",
+  "reviewed": "2027-01-01",
+  "method": "source",
+  "fingerprint": "2ed84c7e3bc7ee8f",
+  "status": "deferred",
+  "note": "quarkdown web arc (completed.md #631) routes registered 2027-01-01; security review pending — deferred to next review pass"
+ },
+ {
+  "scope": "app",
+  "surface": "/docs-site/",
+  "kind": "route",
+  "attack_class": "availability",
+  "reviewed": "2027-01-01",
+  "method": "source",
+  "fingerprint": "dc8fa44fb554dcdc",
+  "status": "deferred",
+  "note": "quarkdown web arc (completed.md #631) routes registered 2027-01-01; security review pending — deferred to next review pass"
+ },
+ {
+  "scope": "app",
+  "surface": "/docs-site/",
+  "kind": "route",
+  "attack_class": "concurrency",
+  "reviewed": "2027-01-01",
+  "method": "source",
+  "fingerprint": "dc8fa44fb554dcdc",
+  "status": "deferred",
+  "note": "quarkdown web arc (completed.md #631) routes registered 2027-01-01; security review pending — deferred to next review pass"
+ },
+ {
+  "scope": "app",
+  "surface": "/docs-site/",
+  "kind": "route",
+  "attack_class": "injection",
+  "reviewed": "2027-01-01",
+  "method": "source",
+  "fingerprint": "dc8fa44fb554dcdc",
+  "status": "deferred",
+  "note": "quarkdown web arc (completed.md #631) routes registered 2027-01-01; security review pending — deferred to next review pass"
+ },
+ {
+  "scope": "app",
+  "surface": "/docs-site/",
+  "kind": "route",
+  "attack_class": "web-protocol/auth",
+  "reviewed": "2027-01-01",
+  "method": "source",
+  "fingerprint": "dc8fa44fb554dcdc",
+  "status": "deferred",
+  "note": "quarkdown web arc (completed.md #631) routes registered 2027-01-01; security review pending — deferred to next review pass"
+ },
+ {
+  "scope": "app",
+  "surface": "/docs-site/<path:filename>",
+  "kind": "route",
+  "attack_class": "availability",
+  "reviewed": "2027-01-01",
+  "method": "source",
+  "fingerprint": "dc8fa44fb554dcdc",
+  "status": "deferred",
+  "note": "quarkdown web arc (completed.md #631) routes registered 2027-01-01; security review pending — deferred to next review pass"
+ },
+ {
+  "scope": "app",
+  "surface": "/docs-site/<path:filename>",
+  "kind": "route",
+  "attack_class": "concurrency",
+  "reviewed": "2027-01-01",
+  "method": "source",
+  "fingerprint": "dc8fa44fb554dcdc",
+  "status": "deferred",
+  "note": "quarkdown web arc (completed.md #631) routes registered 2027-01-01; security review pending — deferred to next review pass"
+ },
+ {
+  "scope": "app",
+  "surface": "/docs-site/<path:filename>",
+  "kind": "route",
+  "attack_class": "injection",
+  "reviewed": "2027-01-01",
+  "method": "source",
+  "fingerprint": "dc8fa44fb554dcdc",
+  "status": "deferred",
+  "note": "quarkdown web arc (completed.md #631) routes registered 2027-01-01; security review pending — deferred to next review pass"
+ },
+ {
+  "scope": "app",
+  "surface": "/docs-site/<path:filename>",
+  "kind": "route",
+  "attack_class": "web-protocol/auth",
+  "reviewed": "2027-01-01",
+  "method": "source",
+  "fingerprint": "dc8fa44fb554dcdc",
+  "status": "deferred",
+  "note": "quarkdown web arc (completed.md #631) routes registered 2027-01-01; security review pending — deferred to next review pass"
+ },
+ {
+  "scope": "app",
+  "surface": "/group/<path:seed>",
+  "kind": "route",
+  "attack_class": "availability",
+  "reviewed": "2027-01-01",
+  "method": "source",
+  "fingerprint": "ae9686782c09c775",
+  "status": "deferred",
+  "note": "quarkdown web arc (completed.md #631) routes registered 2027-01-01; security review pending — deferred to next review pass"
+ },
+ {
+  "scope": "app",
+  "surface": "/group/<path:seed>",
+  "kind": "route",
+  "attack_class": "concurrency",
+  "reviewed": "2027-01-01",
+  "method": "source",
+  "fingerprint": "ae9686782c09c775",
+  "status": "deferred",
+  "note": "quarkdown web arc (completed.md #631) routes registered 2027-01-01; security review pending — deferred to next review pass"
+ },
+ {
+  "scope": "app",
+  "surface": "/group/<path:seed>",
+  "kind": "route",
+  "attack_class": "injection",
+  "reviewed": "2027-01-01",
+  "method": "source",
+  "fingerprint": "ae9686782c09c775",
+  "status": "deferred",
+  "note": "quarkdown web arc (completed.md #631) routes registered 2027-01-01; security review pending — deferred to next review pass"
+ },
+ {
+  "scope": "app",
+  "surface": "/group/<path:seed>",
+  "kind": "route",
+  "attack_class": "web-protocol/auth",
+  "reviewed": "2027-01-01",
+  "method": "source",
+  "fingerprint": "ae9686782c09c775",
+  "status": "deferred",
+  "note": "quarkdown web arc (completed.md #631) routes registered 2027-01-01; security review pending — deferred to next review pass"
  }
 ]

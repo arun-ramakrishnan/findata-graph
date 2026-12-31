@@ -644,7 +644,7 @@ def _resolve_approx(approximate: bool | None, default: bool) -> bool:
 # wcc/clustering defaults joined this universe on 2026-10-30
 # (graph_analytics_integrity S2/S3).
 EDGE_TYPES_EXCLUDED_FROM_CENTRALITY = frozenset(
-    {"listed_on_index", "listed_in", "home_country", "cited_in"}
+    {"listed_on_index", "listed_in", "home_country", "cited_in", "studies"}
 )
 
 

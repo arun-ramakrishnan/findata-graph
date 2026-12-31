@@ -394,8 +394,16 @@ class TestSinceAcceptsRanges:
         assert "cannot parse range" in err.err
 
     def test_longer_range_keeps_more(self, monkeypatch, capsys):
-        # older than 1d, inside 1y — the window must widen with the range
-        rows = [{"session": "ses_mid", "last_seen": "2026-01-01T00:00:00Z"}]
+        # older than 1d, inside 1y — the window must widen with the range.
+        # Use a date ~30 days ago so the row stays "older than 1d but inside
+        # 1y" regardless of when the test runs (hardcoding a calendar date
+        # broke once the year rolled over).
+        from datetime import datetime, timedelta, timezone
+
+        mid = (datetime.now(timezone.utc) - timedelta(days=30)).strftime(
+            "%Y-%m-%dT00:00:00Z"
+        )
+        rows = [{"session": "ses_mid", "last_seen": mid}]
         _, short = self._run(monkeypatch, capsys, ["--since", "1d"], rows)
         _, long = self._run(monkeypatch, capsys, ["--since", "1y"], rows)
         assert "hidden" in short.err

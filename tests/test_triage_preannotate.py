@@ -104,7 +104,7 @@ class TestFreshFlag:
         assert not tp.edition_is_recent("2026-13-99")
 
     def test_future_edition_not_recent(self):
-        assert not tp.edition_is_recent("Edition 2027-01-01 ne Sleek")
+        assert not tp.edition_is_recent("Edition 2099-01-01 ne Sleek")
 
 
 class TestJudgeRows:

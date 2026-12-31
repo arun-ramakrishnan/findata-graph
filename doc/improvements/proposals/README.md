@@ -38,7 +38,12 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
-- *(none live — literature grounding and run memory archived as #632, 2026-12-31)*
+- [`paper_graph_nodes_prov_briefs_trial_2027_01_01.md`](paper_graph_nodes_prov_briefs_trial_2027_01_01.md)
+  — bounded trial: paper + research_topic graph nodes, `studies` edges,
+  literature identifier kinds, PROV-O agent/source_ref chain, and generated
+  OKF brief notes under `findata/References/Papers/`; measured S0 spike
+  found 0 true company overlap across 22 papers, so the topic layer (not
+  company linking) is the trial's core; keep/rollback verdict after use
 
 ## Archived proposals
 

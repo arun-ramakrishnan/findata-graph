@@ -68,7 +68,7 @@ vocabulary.) Endpoint conventions and per-type semantics:
 - regulated_by
 - approved_by
 - penalized_by
-
+- studies
 <!-- /roster -->
 
 **`home_country` / `listed_in` split (2026-12-04, ticker/exchange
@@ -388,7 +388,9 @@ Spine proposal filing the full resolution:
 - exchange
 - index
 - institution
+- paper
 - person
+- research_topic
 - sector
 - sub_sector
 - super_sector
@@ -402,6 +404,17 @@ The roster is documented-only (no shared code constant exports the
 live `entities.entity_type` set), so it is verified against the store
 rather than gated: `memory/graph.duckdb` `v_node.kind` carries exactly
 these kinds.
+
+**Literature trial lane (2027-01-01, paper_graph trial).** `paper` and
+`research_topic` are ranking-excluded kinds (venue-hub precedent): they
+stay visible to direct-neighbor queries and a dedicated paper view, but
+never enter centrality/PPR/metapath-family computation, so existing
+company scores cannot move. Metadata authority stays in
+`memory/papers.duckdb` (`papers`/`paper_ids`); the graph side stores only
+identity (`paper:<work_id>`, `topic:<id>`), identifiers, and `studies`
+edges. Node names are stable prefixes `paper:`/`topic:`; no entity DDL
+change (no `agent_id`/`source_tier` on `entities`). Promotion to a SKOS
+`research_method` concept scheme is the later, separate path.
 
 ### 2.7 Concept schemes (documented)
 
@@ -461,12 +474,16 @@ facets, registry rows carry history):
 <!-- roster: identifier_type_values -->
 
 - alias
+- arxiv
 - cin
 - cik
+- doi
 - figi
 - isin
 - lei
 - llpin
+- openalex
+- pmid
 
 <!-- /roster -->
 

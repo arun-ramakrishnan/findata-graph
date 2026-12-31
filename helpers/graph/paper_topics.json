@@ -1,0 +1,52 @@
+[
+  {
+    "topic_id": "knowledge_graph_qa",
+    "label": "Knowledge graph question answering",
+    "patterns": ["knowledge graph", "graph question", "question answering", "qa over", "graph qa"]
+  },
+  {
+    "topic_id": "retrieval_augmented_generation",
+    "label": "Retrieval-augmented generation",
+    "patterns": ["retrieval augmented", "retrieval-augmented", "rag", "retrieval-augmented generation"]
+  },
+  {
+    "topic_id": "graph_neural_networks",
+    "label": "Graph neural networks",
+    "patterns": ["graph neural", "gnn", "graph convolution", "graph attention"]
+  },
+  {
+    "topic_id": "financial_question_answering",
+    "label": "Financial question answering",
+    "patterns": ["financial question", "financebench", "finqa", "financial qa", "financial question answering"]
+  },
+  {
+    "topic_id": "fraud_detection",
+    "label": "Fraud detection",
+    "patterns": ["fraud", "anomaly detection", "financial crime"]
+  },
+  {
+    "topic_id": "supply_chain_finance",
+    "label": "Supply chain finance",
+    "patterns": ["supply chain", "supply-chain"]
+  },
+  {
+    "topic_id": "decentralized_finance",
+    "label": "Decentralized finance",
+    "patterns": ["defi", "decentralized finance", "blockchain finance"]
+  },
+  {
+    "topic_id": "multi_agent_systems",
+    "label": "Multi-agent systems",
+    "patterns": ["multi-agent", "multi agent", "agentic", "agent systems"]
+  },
+  {
+    "topic_id": "embeddings_and_similarity",
+    "label": "Embeddings and similarity",
+    "patterns": ["embedding", "similarity", "semantic search", "vector search"]
+  },
+  {
+    "topic_id": "temporal_knowledge_graphs",
+    "label": "Temporal knowledge graphs",
+    "patterns": ["temporal knowledge", "temporal graph", "time-aware"]
+  }
+]

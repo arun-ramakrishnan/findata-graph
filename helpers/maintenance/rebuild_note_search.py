@@ -188,6 +188,7 @@ _DOC_TYPE_BY_PREFIX = [
     ("Companies/", "company"),
     ("Sectors/", "sector"),
     ("Super_Sectors/", "super_sector"),
+    ("References/Papers/", "paper"),
     ("The_Chatter/", "chatter"),
     ("Points_And_Figures/", "points_and_figures"),
     ("The_PlotLines/", "plotlines"),

@@ -52,7 +52,12 @@ def test_bump_appends_ring_row_with_caller_and_generation(tmp_path):
     assert row["generation"] == 101
     assert ".py:" in row["caller"]  # file:line, not "unknown"
     assert (
-        row["ts"].startswith("2026") and len(row["ts"]) == 19
+        len(row["ts"]) == 19
+        and row["ts"][4] == "-"
+        and row["ts"][7] == "-"
+        and row["ts"][10] == " "
+        and row["ts"][13] == ":"
+        and row["ts"][16] == ":"
     )  # "%Y-%m-%d %H:%M:%S" shape, not just any dashed string
 
 

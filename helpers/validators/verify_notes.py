@@ -498,6 +498,8 @@ class NotesVerifier:
             self.check_super_sector_yaml_consistency(file_path, data, yaml_content)
         elif data.get("type") == "company":
             self.check_company_yaml_consistency(file_path, data, yaml_content)
+        elif data.get("type") == "paper":
+            self._check_permalink_prefix(file_path, data, "/references/papers/")
 
     # -- shared YAML-check primitives (code_duplication_consolidation S2) --
     # One owner per check body; the typed methods below parameterize by

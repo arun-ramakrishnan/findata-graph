@@ -102,6 +102,7 @@ _KNOWN_EDGE_TYPES: tuple[str, ...] = (
     "regulated_by",  # Country layer I2: company -> institution (RBI/SEBI)
     "approved_by",  # Country layer I2: company -> institution (RBI/SEBI)
     "penalized_by",  # Country layer I2: company -> institution (RBI/SEBI)
+    "studies",  # literature trial lane: paper -> research_topic (paper_graph_trial)
 )
 
 

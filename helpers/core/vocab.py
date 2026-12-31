@@ -13,7 +13,8 @@ the doc roster — in the same change.
 MATCH_TYPE_VALUES = ("broadMatch", "closeMatch", "exactMatch", "narrowMatch")
 
 # entity_identifiers.identifier_type (backfill_identifiers DDL)
-IDENTIFIER_TYPE_VALUES = ("alias", "cin", "cik", "figi", "isin", "lei", "llpin")
+# literature-work identifiers (doi/arxiv/pmid/openalex) identify papers, not issuers
+IDENTIFIER_TYPE_VALUES = ("alias", "cin", "cik", "figi", "isin", "lei", "llpin", "doi", "arxiv", "pmid", "openalex")
 
 # Non-terminal entity_resolution_status labels (fold_identifiers
 # --persist-status): triage gaps, never re-probe exclusions.

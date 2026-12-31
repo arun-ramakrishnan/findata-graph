@@ -79,6 +79,8 @@ DIR_TO_TYPE = {
     "The_Chatter": "newsletter",
     "The_PlotLines": "newsletter",
     "Points_And_Figures": "newsletter",
+    # Literature trial lane: generated paper brief notes.
+    "References/Papers": "paper",
 }
 SCHEMA_FILES = {
     "company": "frontmatter.company.v1.json",
@@ -94,6 +96,7 @@ SCHEMA_FILES = {
     # findata note type either: generated into memory/okf_concepts and
     # registered here for load_validator/--emit-doc.
     "concept": "frontmatter.concept.v1.json",
+    "paper": "frontmatter.paper.v1.json",
 }
 # Source trees registered above (used for chrome skipping in the corpus walk).
 _NEWSLETTER_TREES = frozenset(d for d, t in DIR_TO_TYPE.items() if t == "newsletter")
@@ -495,10 +498,12 @@ def _okf_newsletter_shape(fm: dict, rel: str, root: Path) -> list[str]:
 
 def _okf_group(p, findata) -> str:
     """Census group for a note: derived tree, OCR-source tree, or other."""
-    top = p.parts[len(findata.parts)] if len(p.parts) > len(findata.parts) else ""
-    if top in ("Companies", "Sectors", "Super_Sectors"):
+    rel_parts = p.parts[len(findata.parts):]
+    top = rel_parts[0] if rel_parts else ""
+    nested = "/".join(rel_parts[:2]) if len(rel_parts) >= 2 else top
+    if top in ("Companies", "Sectors", "Super_Sectors", "References"):
         return "derived"
-    if DIR_TO_TYPE.get(top) == "newsletter":
+    if DIR_TO_TYPE.get(nested) == "newsletter" or DIR_TO_TYPE.get(top) == "newsletter":
         return "OCR sources"
     return "other"
 
@@ -519,9 +524,18 @@ def _okf_visit_note(p, findata, root, rel, fatal, advisory, tiers, stale, pre_ro
         # Raw PyYAML loads ISO timestamps as datetime OBJECTS (even the
         # Z-suffixed form) — normalize to strings before any inspection.
         fm = _normalize(fm)
+    rel_parts = p.parts[len(findata.parts):]
+    # DIR_TO_TYPE keys may be nested (e.g. "References/Papers"); try the
+    # longest matching prefix first so nested trees win over their parent.
+    top_type = None
+    for depth in range(min(2, len(rel_parts)), 0, -1):
+        key = "/".join(rel_parts[:depth])
+        if key in DIR_TO_TYPE:
+            top_type = DIR_TO_TYPE[key]
+            break
     in_schema_tree = (
         p.parts[: len(findata.parts)] == findata.parts
-        and p.parts[len(findata.parts)] in DIR_TO_TYPE
+        and top_type is not None
     )
     if fm is None:
         if in_schema_tree:
