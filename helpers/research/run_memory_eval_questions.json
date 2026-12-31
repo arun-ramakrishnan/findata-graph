@@ -1,0 +1,25 @@
+{
+  "_comment": "Run-memory evaluation bank (literature_grounding_and_run_memory S4). Each query has expected any-of substrings matched against command/kind/outcome_summary. Run helpers/research/eval_memory_legs.py.",
+  "queries": [
+    {"q": "gate qa", "expected": ["gate qa"]},
+    {"q": "gate perf", "expected": ["gate perf"]},
+    {"q": "gate verify", "expected": ["gate verify"]},
+    {"q": "gate integrity", "expected": ["gate integrity"]},
+    {"q": "gate maint", "expected": ["gate maint"]},
+    {"q": "gate advisory", "expected": ["gate advisory"]},
+    {"q": "gate integration", "expected": ["gate integration"]},
+    {"q": "schema-dump", "expected": ["schema-dump"]},
+    {"q": "schema-check", "expected": ["schema-check"]},
+    {"q": "db_bloat_survey", "expected": ["db_bloat_survey.py"]},
+    {"q": "master_query", "expected": ["master_query.py"]},
+    {"q": "convo_query", "expected": ["convo_query.py"]},
+    {"q": "ripwire", "expected": ["ripwire"]},
+    {"q": "test_hyper_motifs", "expected": ["test_hyper_motifs.py"]},
+    {"q": "test_master_query", "expected": ["test_master_query.py"]},
+    {"q": "markdown_lint", "expected": ["markdown_lint.py"]},
+    {"q": "rebuild_doc_search", "expected": ["rebuild_doc_search.py"]},
+    {"q": "embed_cache", "expected": ["embed_cache"]},
+    {"q": "agent_traces", "expected": ["agent_traces"]},
+    {"q": "pytest", "expected": ["pytest"]}
+  ]
+}

@@ -1725,6 +1725,14 @@ commit, referenced by nothing). Entry numbers point at
   connection rule) — 4 stale cohorts refreshed, snapshots re-exported,
   `bank-sql-insight-hidden-count` re-pinned 41328 → 41324 —
   completed.md #582
+- [`literature_grounding_and_run_memory_2026_12_31.md`](tooling/literature_grounding_and_run_memory_2026_12_31.md) —
+  Local literature grounding + run memory: keyless arXiv/OpenAlex harvest into
+  `memory/data/literature/`, offline `memory/papers.duckdb` sidecar with
+  `paper_query.py` and opt-in `papers` master-query leg; deterministic convo
+  paper refs (`convo_query.py --paper`), local experiment ledger
+  `memory/run_memory.duckdb` (58,972 runs / 2,132 gate runs) with
+  `run_query.py` and opt-in `runs` leg; both wired into `make search-fresh`;
+  S5 briefs optional/not built — completed.md #632
 
 ## maintenance/ — Maintenance, backfills, and operational tooling
 

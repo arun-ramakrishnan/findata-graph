@@ -38,10 +38,15 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
-- *(none live — Quarkdown web serving archived as #631, 2026-12-31)*
+- *(none live — literature grounding and run memory archived as #632, 2026-12-31)*
 
 ## Archived proposals
 
+- *(archived 2026-12-31)* — `literature_grounding_and_run_memory_2026_12_31`
+  (tooling/, filed + executed 2026-12-31, completed.md #632 — paper archive +
+  `paper_query.py` + `papers` master-query leg; convo paper refs +
+  `run_query.py` + `runs` leg; both wired into `make search-fresh`; local
+  trial runs only, no remote compute)
 - *(archived 2026-12-28)* — `python_core_remaining_sql_and_python_fixes_2026_12_28`
   (rust/, filed + executed 2026-12-28, completed.md #629 — set-based DuckDB
   SQL for semantic_peer kNN/inserts, positional DuckDB rows, bili_sessions

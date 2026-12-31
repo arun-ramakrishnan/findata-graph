@@ -18581,3 +18581,52 @@ HTTP.
 `tests/test_quarkdown_export.py` 13 passed; ruff clean;
 `make frontend-check` clean; live route smoke (group page 200,
 manifest 200 in ~1 s, PDF 202 -> 200 application/pdf).
+
+## 632. Literature grounding and run memory — paper corpus leg and local experiment ledger
+
+**Date:** filed + executed 2026-12-31 ·
+**Proposal:** `doc/improvements/archive/tooling/literature_grounding_and_run_memory_2026_12_31.md`
+
+Operator asked for an evaluation of alphaXiv/OpenResearch and said the
+grounding and memory parts were interesting, with local trial runs only (no
+remote compute), then "proceed" and "if done archive the proposal".
+
+- **S1 — paper archive + query leg:** `helpers/maintenance/harvest_papers.py`
+  fetches keyless arXiv Atom and OpenAlex works (optional `--resolve` for
+  unresolved ids) into `memory/data/literature/<source>/*.json`.
+  `helpers/maintenance/rebuild_paper_search.py` rebuilds
+  `memory/papers.duckdb` offline with native DuckDB FTS + gemma
+  (`embeddinggemma-2-q8_512`) embeddings, freshness checks, and atomic apply.
+  `helpers/misc/paper_query.py` exposes hybrid/`--bm25` search and
+  `master_query.py --legs papers` is the opt-in federated leg. Live archive:
+  **22 papers / 60 ids**.
+- **S2 — conversation ↔ paper links:** `helpers/maintenance/rebuild_run_memory.py`
+  deterministically extracts arXiv/DOI/PMID references from user/assistant text
+  into `memory/run_memory.duckdb.convo_paper_refs`; `convo_query.py --paper
+  <id>` returns linked conversation pointers. Live: **12 paper references**.
+- **S3 — local run memory:** the same rebuilder imports local gate runs from
+  `outputs/gate_runs.duckdb` and shell/tool calls from conversation parquet
+  (`status` is `success`/`fail` only with an explicit exit code or explicit
+  gate outcome; otherwise `unknown`; never infers success). `helpers/misc/run_query.py`
+  exposes filters/stats/JSON and `master_query.py --legs runs` is the opt-in
+  leg. Live: **58,972 runs**, including **2,132 gate runs**.
+- **S4 — evaluation:** `helpers/research/eval_memory_legs.py` with frozen
+  banks (`paper_eval_questions.json` 23 queries, `run_memory_eval_questions.json`
+  20 queries, `--repeats 3`): papers BM25 Recall@5/MRR 1.0000/1.0000
+  (median 30.65 ms, p95 37.31 ms), papers hybrid 1.0000/1.0000 (median
+  95.82 ms, p95 154.67 ms), runs lexical 1.0000/1.0000 (median 142.33 ms,
+  p95 174.94 ms). Hybrid showed no recall gain over BM25 at higher latency, so
+  `papers`/`runs` stay opt-in and are NOT in `DEFAULT_LEGS`.
+- **S5 optional evidence briefs:** not built.
+- **Integration:** `make search-fresh` now checks/applies both new rebuilders
+  alongside doc/script/note/memory/git; `make maint` is intentionally not
+  involved.
+
+**Validation:** `tests/test_paper_query.py`,
+`tests/test_run_memory.py`, `tests/test_convo_paper_refs.py`,
+`tests/test_memory_eval.py` → **23 passed**; combined with
+`tests/test_master_query.py`, `tests/test_schema_drift.py`,
+`tests/test_static_checks.py` → **219 passed**; ruff check/format clean;
+`schema_dump --check` → **18 DBs match their tracked DDL**;
+`make search-fresh APPLY=1 ARGS=--allow-stale` → rc=0, all 7 indexes fresh
+(1m28.141s total; paper 1.6 s, run_memory 34.2 s).

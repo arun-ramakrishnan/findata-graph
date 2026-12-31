@@ -1,0 +1,28 @@
+{
+  "_comment": "Paper-search evaluation bank (literature_grounding_and_run_memory S4). Each query has expected any-of identifiers (work_id or title substring). Run helpers/research/eval_memory_legs.py to measure FTS-only vs hybrid Recall@5/MRR and latency.",
+  "queries": [
+    {"q": "autoregressive retrieval augmentation image generation", "expected": ["arxiv:2506.06962"]},
+    {"q": "AR-RAG patch level nearest neighbour retrieval", "expected": ["arxiv:2506.06962"]},
+    {"q": "active retrieval augmented generation", "expected": ["doi:10.18653/v1/2023.emnlp-main.495"]},
+    {"q": "corrective retrieval augmented generation", "expected": ["doi:10.18653/2026.findings-aacl.151"]},
+    {"q": "FinanceBench benchmark financial question answering", "expected": ["doi:10.48550/arxiv.2311.11944"]},
+    {"q": "FinTextQA long-form financial question answering", "expected": ["doi:10.18653/v1/2024.acl-long.328"]},
+    {"q": "multi-agent reflection framework financial question answering", "expected": ["doi:10.1145/3677052.3698686"]},
+    {"q": "heterogeneous graph neural networks fraud detection supply chain finance", "expected": ["doi:10.1016/j.is.2023.102335"]},
+    {"q": "graph neural network cluster user behaviours decentralized finance", "expected": ["doi:10.1016/j.asoc.2026.115102"]},
+    {"q": "graph neural networks interoperability solution decentralized finance DeFi", "expected": ["doi:10.1109/icicat62666.2024.10923440"]},
+    {"q": "temporal knowledge graph question answering subgraph reasoning", "expected": ["doi:10.1016/j.knosys.2022.109134"]},
+    {"q": "knowledge graph question answering ambiguous query", "expected": ["doi:10.1145/3543507.3583316"]},
+    {"q": "knowledge augmented language model prompting zero-shot knowledge graph question answering", "expected": ["doi:10.18653/v1/2023.nlrse-1.7"]},
+    {"q": "LinkQ LLM-assisted visual interface knowledge graph question answering", "expected": ["arxiv:2406.06621"]},
+    {"q": "in-context learning knowledge base question answering unmanned systems", "expected": ["arxiv:2311.02956"]},
+    {"q": "MECCH metapath context convolution heterogeneous graph neural networks", "expected": ["arxiv:2211.12792"]},
+    {"q": "domain-agnostic question answering data augmentation sampling", "expected": ["arxiv:1912.02145"]},
+    {"q": "SemEval-2015 answer selection community question answering", "expected": ["arxiv:1911.11403"]},
+    {"q": "generating answer candidates quizzes answer-aware question generators", "expected": ["arxiv:2108.12898"]},
+    {"q": "wearable fact-checking augmented truth discernment", "expected": ["arxiv:2504.17204"]},
+    {"q": "context-aware cognitive augmentation interaction strategies", "expected": ["arxiv:2504.13684"]},
+    {"q": "active subspaces Gaussian radial basis functions neural networks", "expected": ["arxiv:2307.05639"]},
+    {"q": "deep arbitrary polynomial chaos neural network", "expected": ["arxiv:2306.14753"]}
+  ]
+}

@@ -1067,6 +1067,63 @@ def search(
     return {"mode": mode, "results": results}
 
 
+def paper_results(
+    con: ConvoConnections,
+    paper_id: str,
+    limit: int = 5,
+    *,
+    db_path: Path | None = None,
+    query: str | None = None,
+) -> dict:
+    """Messages mentioning a paper, via run_memory.convo_paper_refs."""
+    from helpers.maintenance import rebuild_run_memory as rrm
+
+    refs = rrm.paper_refs_for(paper_id, db_path=db_path, limit=max(limit * 20, 200))
+    keys: list[Key] = []
+    for ref in refs:
+        key = (ref["harness"], ref["part_id"])
+        if key not in keys:
+            keys.append(key)
+    if not keys:
+        return {"mode": "paper_refs", "results": []}
+    by_key = _fetch_rows(con, keys)
+    tokens = [t.casefold() for t in (query or "").split() if t.strip()]
+    ordered = []
+    for key in keys:
+        rec = by_key.get(key)
+        if not rec:
+            continue
+        if tokens:
+            hay = f"{rec.get('snippet') or ''} {rec.get('harness') or ''}".casefold()
+            if not all(t in hay for t in tokens):
+                continue
+        ordered.append(rec)
+    ordered.sort(
+        key=lambda r: (r.get("ts") is not None, r.get("ts")),
+        reverse=True,
+    )
+    results = []
+    for rank, rec in enumerate(ordered[:limit], 1):
+        results.append(
+            {
+                "rank": rank,
+                "score": 1.0,
+                "mode": "paper_refs",
+                "harness": rec["harness"],
+                "session_id": rec["session_id"],
+                "ts": rec["ts"].isoformat(sep=" ") if rec["ts"] else "",
+                "role": rec["role"],
+                "part_type": rec["part_type"],
+                "text_len": rec["text_len"],
+                "model": rec.get("model") or "unrecorded",
+                "head": rec["snippet"][:HEAD],
+                "provenance": rec.get("provenance") or "",
+                "pointer": f"{rec['file_path']}:{rec['part_id']}",
+            }
+        )
+    return {"mode": "paper_refs", "results": results}
+
+
 def _stale_warning(con: ConvoConnections) -> str | None:
     try:
         rows = con.ddb.execute("SELECT COUNT(*) FROM convo_search").fetchall()
@@ -1236,6 +1293,19 @@ def main(argv: list[str] | None = None) -> int:
         help="emit the raw result dicts as JSON",
     )
     p.add_argument(
+        "--paper",
+        default=None,
+        metavar="ID",
+        help="only messages linked to a paper id (arXiv id, DOI, PMID, or "
+        "work_id from paper_search); no query needed",
+    )
+    p.add_argument(
+        "--run-memory-db",
+        default=None,
+        metavar="PATH",
+        help="run_memory duckdb path for --paper (default module RUN_MEMORY_DB)",
+    )
+    p.add_argument(
         "--expand",
         default=None,
         metavar="POINTER",
@@ -1263,7 +1333,7 @@ def main(argv: list[str] | None = None) -> int:
             print(rec["text"] + ("\n[truncated]" if rec["truncated"] else ""))
         return 0
 
-    if not (args.query or "").strip():
+    if not (args.query or "").strip() and not args.paper:
         p.error("empty query (a whitespace-only query cannot be embedded)")
     con = connect(Path(args.db))
     try:
@@ -1271,31 +1341,40 @@ def main(argv: list[str] | None = None) -> int:
         if warning:
             print(warning, file=sys.stderr)
             return 1
-        kinds = [k.strip() for k in args.kinds.split(",") if k.strip()] if args.kinds else None
-        rf = RowFilters(
-            agent=args.agent,
-            part_type=args.part_type,
-            bili_active=None if args.bili_active is None else bool(int(args.bili_active)),
-            bili_tier=args.bili_tier,
-        )
-        if kinds:
-            unknown = [k for k in kinds if k not in KINDS]
-            if unknown:
-                p.error(f"unknown part_type(s) {unknown}; known: {','.join(KINDS)}")
-        from helpers.maintenance import rebuild_common as rbc
+        if args.paper:
+            out = paper_results(
+                con,
+                args.paper,
+                limit=max(1, min(args.limit, 50)),
+                db_path=Path(args.run_memory_db) if args.run_memory_db else None,
+                query=args.query,
+            )
+        else:
+            kinds = [k.strip() for k in args.kinds.split(",") if k.strip()] if args.kinds else None
+            rf = RowFilters(
+                agent=args.agent,
+                part_type=args.part_type,
+                bili_active=None if args.bili_active is None else bool(int(args.bili_active)),
+                bili_tier=args.bili_tier,
+            )
+            if kinds:
+                unknown = [k for k in kinds if k not in KINDS]
+                if unknown:
+                    p.error(f"unknown part_type(s) {unknown}; known: {','.join(KINDS)}")
+            from helpers.maintenance import rebuild_common as rbc
 
-        out = search(
-            con,
-            args.query,
-            limit=max(1, min(args.limit, 50)),
-            hybrid=not args.bm25,
-            harness=args.harness,
-            kinds=kinds,
-            query_vec=rbc.parse_query_vector_flag(args.query_vector),
-            source=args.source,
-            rf=rf,
-            summary_first=args.summary_first,
-        )
+            out = search(
+                con,
+                args.query,
+                limit=max(1, min(args.limit, 50)),
+                hybrid=not args.bm25,
+                harness=args.harness,
+                kinds=kinds,
+                query_vec=rbc.parse_query_vector_flag(args.query_vector),
+                source=args.source,
+                rf=rf,
+                summary_first=args.summary_first,
+            )
     finally:
         con.close()
 

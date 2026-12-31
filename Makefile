@@ -624,19 +624,19 @@ convo-search-check: ## Report convo_search.duckdb file size vs payload (advisory
 # --git-common-dir iff this is a linked worktree.
 apply_main_guard = test "$$(git rev-parse --git-dir)" = "$$(git rev-parse --git-common-dir)" || { echo "REFUSED: APPLY from a linked worktree ($$(basename "$$(git rev-parse --git-dir)")) — *-fresh APPLY writes the shared stores under memory/; run it from the main checkout (check mode without APPLY=1 works from any tree; doctrine: doc/local/engineering/wt_workflow.md §3.2)" >&2; exit 2; }
 
-search-fresh:    ## Check ALL search indexes for staleness — doc/, script metadata, note embeddings, harness memory, git history (every check runs even if one fails; exit 1 on drift; APPLY=1 refreshes them instead — MAIN TREE ONLY, refused from worktrees; ARGS="--allow-stale"/"--sandbox" reaches the rebuild CLIs for the stale-apply guard escape/preview; also run by make advisory)
+search-fresh:    ## Check ALL search indexes for staleness — doc/, script metadata, note embeddings, harness memory, git history, papers, run memory (every check runs even if one fails; exit 1 on drift; APPLY=1 refreshes them instead — MAIN TREE ONLY, refused from worktrees; ARGS="--allow-stale"/"--sandbox" reaches the rebuild CLIs for the stale-apply guard escape/preview; also run by make advisory)
 > @$(if $(APPLY),$(apply_main_guard),true)
 > @rc=0; \
 >   extra="$(if $(APPLY),,--check)"; \
 >   case " $(ARGS) " in *" --sandbox "*|*" --allow-stale "*) extra="";; esac; \
 >   echo "search-fresh: $(if $(APPLY),APPLY — refreshing,$(if $(ARGS),ARGS [$(ARGS)],check)) mode"; \
->   for s in rebuild_doc_search rebuild_script_search rebuild_note_search rebuild_memory_search rebuild_git_search; do \
+>   for s in rebuild_doc_search rebuild_script_search rebuild_note_search rebuild_memory_search rebuild_git_search rebuild_paper_search rebuild_run_memory; do \
 >     t0=$$(date +%s%3N); \
 >     echo "--- $$s $$extra $(ARGS)"; \
 >     MAINT_TARGET=search-fresh python3 helpers/maintenance/$$s.py $$extra $(ARGS) || rc=1; \
 >     echo "    took $$(( $$(date +%s%3N) - t0 ))ms"; \
 >   done; \
->   if [ $$rc -eq 0 ]; then echo "✓ all search indexes fresh (doc_search, script_search, note_search, memory_search, git_search)"; fi; \
+>   if [ $$rc -eq 0 ]; then echo "✓ all search indexes fresh (doc_search, script_search, note_search, memory_search, git_search, paper_search, run_memory)"; fi; \
 >   exit $$rc
 
 git-fresh:        ## Check git-history index freshness — commit/diff search over main (every check runs even if one fails; exit 1 on drift; APPLY=1 reconciles the SHA set incrementally — MAIN TREE ONLY; also run by make search-fresh)

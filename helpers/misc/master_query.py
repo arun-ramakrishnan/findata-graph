@@ -11,18 +11,22 @@ RRF-fused, corpus pointers and report rows are incomparable). The one
 cross-leg blend offered is rank-based (`--flat`): RRF over each leg's
 hit RANKS, leg-tagged, as a "best overall" reading order.
 
-Legs (default six, `--legs all` adds the stateless structure tools):
+Legs (default seven, `--legs papers,runs` or `--legs all` adds the
+opt-in literature / run-memory / structure tools):
 
     docs    doc/ knowledge index (doc_query backend, hybrid)
     notes   findata vault (note_search, per-note hybrid)
     scripts helpers/tests/make/TS intent index (script_query backend)
     memory  harness-memory pools zcode/prime/opencode (memory_query core)
     convo   harvested past-session corpus pointers (convo_query backend)
+    git     main-branch commit history (git_search backend)
     gates   gate-run reports (the search_tui reports lane)
     company composite company digest (typed-key pointer; company_query.py digest)
     maint   maintenance timing runs (maint_runs/phases: cmd/phase/summary match)
     code    ripwire --for= structure (stateless; --legs all)
     literal rg (stateless; --legs all)
+    papers  local literature archive (paper_search sidecar; opt-in)
+    runs    local experiment ledger (run_memory sidecar; opt-in)
 
 Every leg degrades independently — a missing/stale sidecar surfaces as
 that leg's status, never as a failure of the whole query (the house
@@ -85,6 +89,8 @@ _LEGS: dict[str, str] = {
     "maint": "maint",
     "code": "code",
     "literal": "literal",
+    "papers": "papers",
+    "runs": "runs",
 }
 DEFAULT_LEGS = ("docs", "notes", "scripts", "memory", "convo", "git", "gates")
 ALL_LEGS = (
@@ -99,6 +105,8 @@ ALL_LEGS = (
     "maint",
     "code",
     "literal",
+    "papers",
+    "runs",
 )
 
 # Age-guard scope (S2): legs backed by a dedicated sidecar file whose
@@ -113,6 +121,8 @@ _SIDECAR_BY_LEG: dict[str, str] = {
     "memory": "memory/memory_search.duckdb",
     "convo": "memory/convo_search.duckdb",
     "git": "memory/git_search.duckdb",
+    "papers": "memory/papers.duckdb",
+    "runs": "memory/run_memory.duckdb",
 }
 _REFRESH_BY_LEG: dict[str, str] = {
     "docs": "make search-fresh APPLY=1",
@@ -121,6 +131,8 @@ _REFRESH_BY_LEG: dict[str, str] = {
     "memory": "make search-fresh APPLY=1",
     "convo": "make convo-fresh APPLY=1",
     "git": "make search-fresh APPLY=1",
+    "papers": "python3 helpers/maintenance/rebuild_paper_search.py",
+    "runs": "python3 helpers/maintenance/rebuild_run_memory.py",
 }
 DEFAULT_AGE_GUARD_HOURS = 24.0
 
@@ -172,7 +184,7 @@ def parse_legs(spec: str) -> list[str]:
     for n in names:
         if n not in _LEGS:
             raise ValueError(
-                f"unknown leg {n!r} (known: {', '.join(DEFAULT_LEGS)}, company, maint, code, literal, all)"
+                f"unknown leg {n!r} (known: {', '.join(DEFAULT_LEGS)}, company, maint, code, literal, papers, runs, all)"
             )
         if n not in legs:
             legs.append(n)
@@ -268,6 +280,69 @@ def _run_maint(query: str, limit: int) -> tuple[list, str]:
             con.close()
 
 
+def _run_papers(query: str, limit: int, mode: str = "hybrid", query_vec=None):
+    """Literature grounding leg (paper_search sidecar, in-process)."""
+    from helpers.maintenance import rebuild_paper_search as rps
+
+    if not rps.PAPER_DB.exists():
+        return [], "paper_search index missing — harvest_papers.py + rebuild_paper_search.py"
+    con = None
+    try:
+        con = rps.connect_paper_db(rps.PAPER_DB, read_only=True)
+        out = rps.search_papers(
+            con,
+            query,
+            limit=limit,
+            hybrid=mode != "bm25",
+            query_vec=query_vec,
+        )
+        hits = [
+            Hit(
+                path=f"paper:{r['work_id']}",
+                line=None,
+                title=r.get("title") or "",
+                section=" ".join(str(x) for x in (r.get("year"), r.get("venue")) if x),
+                snippet=(r.get("snippet") or "").replace("<mark>", "").replace("</mark>", ""),
+                score=r.get("score"),
+                lane="papers",
+                kind="paper",
+            )
+            for r in out.get("results", [])
+        ]
+        return hits, f"{len(hits)} hits · paper_search {out.get('mode', mode)}"
+    except Exception as exc:  # noqa: BLE001  # one leg must not fail the fan-out
+        return [], f"error: {type(exc).__name__}: {exc}"
+    finally:
+        if con is not None:
+            con.close()
+
+
+def _run_runs(query: str, limit: int, mode: str = "hybrid", query_vec=None):
+    """Local run/experiment memory leg (run_memory sidecar, in-process)."""
+    from helpers.maintenance import rebuild_run_memory as rrm
+
+    if not rrm.RUN_MEMORY_DB.exists():
+        return [], "run_memory index missing — rebuild_run_memory.py"
+    try:
+        rows = rrm.search_runs(rrm.RUN_MEMORY_DB, query, limit=limit)
+    except Exception as exc:  # noqa: BLE001
+        return [], f"error: {type(exc).__name__}: {exc}"
+    hits = [
+        Hit(
+            path=f"run:{r.get('run_id') or ''}",
+            line=None,
+            title=f"{r.get('kind') or 'run'} [{r.get('status')}] {(r.get('command') or '').strip()[:100]}",
+            section=r.get("started_at") or "",
+            snippet=(r.get("outcome_summary") or "")[:200],
+            score=1.0 / (i + 1),
+            lane="runs",
+            kind=r.get("kind") or "run",
+        )
+        for i, r in enumerate(rows)
+    ]
+    return hits, f"{len(hits)} hits · run_memory"
+
+
 def _leg_priority(leg: str) -> int:
     """Tie-break priority for the flat order (canonical leg order; the
     reports alias ranks with gates)."""
@@ -319,6 +394,12 @@ def fan_out(
                 # timing-corpus leg: local backend, not a search_tui lane
                 # (no shared vector needed — token match, no embedding).
                 hits, status = _run_maint(query, limit)
+                return leg, (hits, status)
+            if leg == "papers":
+                hits, status = _run_papers(query, limit, mode, shared_vec)
+                return leg, (hits, status)
+            if leg == "runs":
+                hits, status = _run_runs(query, limit, mode, shared_vec)
                 return leg, (hits, status)
             hits, status = runner(_LEGS[leg], query, limit, mode, query_vec=shared_vec)
             return leg, (hits, status)
@@ -427,7 +508,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--legs",
         default=",".join(DEFAULT_LEGS),
-        help=f"comma list: {', '.join(DEFAULT_LEGS)}, company, maint, code, literal, all "
+        help=f"comma list: {', '.join(DEFAULT_LEGS)}, company, maint, code, literal, papers, runs, all "
         "(default: the seven corpus legs)",
     )
     p.add_argument("--limit", type=positive_int, default=4, help="hits per leg (default 4; >= 1)")
