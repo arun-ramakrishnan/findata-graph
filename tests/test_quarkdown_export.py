@@ -187,3 +187,76 @@ def test_md_link_rewrite(tmp_path, monkeypatch):
     assert "[Web](https://example.com/x.md)" in out
     assert "[Out]" not in out and "Out" in out  # out-of-export md link degrades
     assert "[Anchor](#local)" in out
+
+
+def _fake_report() -> dict:
+    return {
+        "target": "Alpha Steel",
+        "ticker": "ALPHA.NS",
+        "rosters": {
+            "family": [
+                {
+                    "label": "AlphaFam",
+                    "members": [{"name": "Alpha Steel"}, {"name": "Beta Pipes"}],
+                }
+            ],
+            "ownership": {
+                "apexes": ["Alpha Steel"],
+                "members": [
+                    {"name": "Alpha Steel", "depth": 0, "ticker": "ALPHA.NS"},
+                    {"name": "Beta Pipes", "depth": 1, "ticker": "BETA.NS"},
+                    {"name": "Deep Subsidiary", "depth": 3, "ticker": "DEEP.NS"},
+                    {"name": "Gamma Energy", "depth": 1},
+                ],
+            },
+            "disclosed": {"members": [{"name": "Alpha Steel"}, {"name": "Beta Pipes"}]},
+        },
+    }
+
+
+def test_manifest_bounds_depth_and_joins_notes(tmp_path, monkeypatch):
+    repo, index, _sources, _outsider, _dups = _vault(tmp_path)
+    monkeypatch.setattr(qe, "REPO_ROOT", repo)
+    man = qe.manifest_from_report(_fake_report(), index, max_depth=1)
+    assert man["counts"] == {"family": 2, "ownership": 4, "disclosed": 2}
+    names = [m["name"] for m in man["members"]]
+    assert names == ["Alpha Steel", "Beta Pipes", "Gamma Energy"]
+    by_name = {m["name"]: m for m in man["members"]}
+    assert by_name["Alpha Steel"]["note"].endswith("Alpha_Steel.md")
+    assert by_name["Beta Pipes"]["note"].endswith("Beta_Pipes.md")
+    assert by_name["Beta Pipes"]["listed"] is True
+    assert by_name["Gamma Energy"]["note"] is not None
+    assert man["roster_only"] == []
+
+
+def test_manifest_listed_and_notes_only(tmp_path, monkeypatch):
+    repo, index, _sources, _outsider, _dups = _vault(tmp_path)
+    monkeypatch.setattr(qe, "REPO_ROOT", repo)
+    report = _fake_report()
+    report["rosters"]["ownership"]["members"][3] = {"name": "Shell Co", "depth": 1}
+    man = qe.manifest_from_report(report, index, max_depth=1, listed_only=True)
+    assert [m["name"] for m in man["members"]] == ["Alpha Steel", "Beta Pipes"]
+    man2 = qe.manifest_from_report(report, index, max_depth=1, notes_only=True)
+    assert "Shell Co" not in {m["name"] for m in man2["members"]}
+    assert man2["roster_only"] == ["Shell Co"]
+    man3 = qe.manifest_from_report(report, index, max_depth=1)
+    assert man3["roster_only"] == ["Shell Co"]
+
+
+def test_prepare_group_roster_section(tmp_path, monkeypatch):
+    repo, _index, sources, _outsider, _dups = _vault(tmp_path)
+    monkeypatch.setattr(qe, "REPO_ROOT", repo)
+    monkeypatch.setattr(qe, "VAULT_ROOT", repo / "findata")
+    index = qe.build_vault_index(repo / "findata")
+    prepared = qe.prepare_project(
+        "group",
+        sources,
+        tmp_path / "out",
+        index=index,
+        root_title="Alpha group dossier",
+        roster_only=["Shell Co"],
+    )
+    root = prepared.root_qd.read_text(encoding="utf-8")
+    assert ".doctype {paged}" in root
+    assert "## Roster — no vault note" in root
+    assert "- Shell Co" in root

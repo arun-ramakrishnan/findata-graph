@@ -47,6 +47,10 @@
                     <i class="fas fa-print"></i>
                     <span>Print</span>
                 </button>
+                <button class="btn-secondary" id="pdf-content" title="Download Quarkdown PDF (generated artifact, cached)">
+                    <i class="fas fa-file-pdf"></i>
+                    <span>PDF</span>
+                </button>
                 <button class="btn-secondary" id="toggle-fullscreen" title="Toggle Fullscreen">
                     <i class="fas fa-expand"></i>
                     <span>Fullscreen</span>
@@ -93,6 +97,10 @@
                 <section class="rail-section" id="rail-facts">
                     <h4><i class="fas fa-table-columns"></i> Facts</h4>
                     <dl id="facts-grid" class="facts-grid"></dl>
+                </section>
+                <section class="rail-section" id="rail-group" style="display: none;">
+                    <h4><i class="fas fa-layer-group"></i> Group</h4>
+                    <div id="group-card"></div>
                 </section>
                 <nav class="rail-section docs-toc entity-toc" id="toc-block" style="display: none;">
                     <h4><i class="fas fa-list"></i> On this page</h4>

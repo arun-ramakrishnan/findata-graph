@@ -17,6 +17,9 @@ Presets:
   pack     explicit file list (e.g. doc/procedures/*.md) -> plain PDF
   docs     explicit file list or a sector -> docs-type HTML site with
            Quarkdown's built-in client-side search
+  group    seed entity -> bounded ownership dossier PDF (noted members
+           as subdocs, note-less members as a roster section;
+           --manifest-only prints the bounded manifest JSON)
 
 Usage:
     python3 helpers/misc/quarkdown_export.py company \
@@ -59,6 +62,7 @@ PRESETS: dict[str, tuple[str, str, str, bool]] = {
     "sector": ("paged", "paperwhite", "latex", True),
     "pack": ("plain", "paperwhite", "focus", True),
     "docs": ("docs", "galactic", "hyperlegible", False),
+    "group": ("paged", "paperwhite", "latex", True),
 }
 
 _WIKILINK_RE = re.compile(r"(!?)\[\[([^\]|#]+)(?:#([^\]\|]*))?(?:\|([^\]]*))?\]\]")
@@ -299,6 +303,7 @@ def prepare_project(
     *,
     index: VaultIndex | None = None,
     root_title: str | None = None,
+    roster_only: list[str] | None = None,
 ) -> PreparedProject:
     """Write the generated Quarkdown project; return its layout + stats."""
     doctype, color, layout, _pdf = PRESETS[preset]
@@ -378,9 +383,124 @@ def prepare_project(
             "",
             *link_lines,
         ]
+    if roster_only:
+        root_lines += ["", "## Roster — no vault note", ""]
+        root_lines += [f"- {_clean_qd_arg(n)}" for n in roster_only]
     root_qd = project_dir / "main.qd"
     root_qd.write_text("\n".join(root_lines) + "\n", encoding="utf-8")
     return PreparedProject(root_qd, project_dir, sources, titles, stats)
+
+
+def manifest_from_report(
+    report: dict,
+    index: VaultIndex,
+    *,
+    max_depth: int = 2,
+    listed_only: bool = False,
+    notes_only: bool = False,
+) -> dict:
+    """Bounded group manifest from a company_query group_report dict.
+
+    Pure function (report-shaped input, vault index) so the web layer
+    and tests can consume it without a database. The ownership roster
+    is the spine (members carry min-depth from the apex); the family
+    roster is the fallback spine when ownership is absent. Members
+    without a vault note land in ``roster_only``, never as subdocs.
+    """
+    rosters = report.get("rosters") or {}
+    ownership = rosters.get("ownership") or {}
+    family = rosters.get("family") or []
+    disclosed = rosters.get("disclosed") or {}
+
+    spine: list[dict] = []
+    for m in ownership.get("members") or []:
+        depth = m.get("depth")
+        if depth is None or depth <= max_depth:
+            spine.append(m)
+    if not spine and family:
+        spine = list(family[0].get("members") or [])
+
+    members: list[dict] = []
+    roster_only: list[str] = []
+    for m in spine:
+        name = str(m.get("name") or "").strip()
+        if not name:
+            continue
+        ticker = m.get("ticker")
+        listed = bool(ticker)
+        if listed_only and not listed:
+            continue
+        resolved, _status = index.resolve_note(name)
+        note_rel = None
+        if resolved is not None:
+            try:
+                note_rel = resolved.resolve().relative_to(REPO_ROOT.resolve()).as_posix()
+            except ValueError:
+                note_rel = None
+        entry = {
+            "name": name,
+            "ticker": ticker,
+            "listed": listed,
+            "depth": m.get("depth"),
+            "relation": m.get("relation"),
+            "note": note_rel,
+        }
+        if note_rel is None:
+            roster_only.append(name)
+            if notes_only:
+                continue
+        members.append(entry)
+
+    def _sort_key(e: dict) -> tuple[int, str]:
+        return (e["depth"] if isinstance(e["depth"], int) else 999, e["name"].lower())
+
+    members.sort(key=_sort_key)
+    return {
+        "seed": report.get("target"),
+        "ticker": report.get("ticker"),
+        "apexes": ownership.get("apexes") or [],
+        "counts": {
+            "family": len(family[0].get("members") or []) if family else 0,
+            "ownership": len(ownership.get("members") or []),
+            "disclosed": len(disclosed.get("members") or []),
+        },
+        "depth": max_depth,
+        "members": members,
+        "roster_only": sorted(roster_only),
+    }
+
+
+def resolve_group_members(
+    seed: str,
+    *,
+    max_depth: int = 2,
+    listed_only: bool = False,
+    notes_only: bool = False,
+    index: VaultIndex | None = None,
+) -> dict:
+    """Group manifest for a seed key, resolved against the live stores.
+
+    Raises LookupError when the seed does not resolve to one entity or
+    a family — callers (CLI, Flask route) map that to their own error
+    shape. The ownership roster is the spine; see manifest_from_report.
+    """
+    from helpers.research.company_query import Sources, group_report, resolve
+
+    src = Sources(REPO_ROOT)
+    try:
+        target = resolve(src, seed)
+        if not target.resolved or target.kind not in ("one", "relation"):
+            raise LookupError(seed)
+        report = group_report(src, target, max(1, max_depth), [])
+    finally:
+        src.close()
+    return manifest_from_report(
+        report,
+        index or build_vault_index(),
+        max_depth=max_depth,
+        listed_only=listed_only,
+        notes_only=notes_only,
+    )
 
 
 def compile_project(prepared: PreparedProject, *, pdf: bool, out_dir: Path) -> tuple[int, str]:
@@ -408,12 +528,23 @@ def _sector_sources(sector: str) -> list[Path]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="preset", required=True)
-    for name in ("company", "sector", "pack", "docs"):
+    for name in ("company", "sector", "pack", "docs", "group"):
         sp = sub.add_parser(name)
         sp.add_argument("--note", type=Path, help="company preset: the one vault note")
         sp.add_argument("--sector", help="sector preset/docs: Companies/<Sector> directory name")
         sp.add_argument(
             "--files", nargs="+", type=Path, help="pack/docs preset: explicit .md files"
+        )
+        sp.add_argument("--seed", help="group preset: entity key (ticker/name/family:)")
+        sp.add_argument("--depth", type=int, default=2, help="group preset: ownership depth bound")
+        sp.add_argument(
+            "--listed-only", action="store_true", help="group preset: ticker-bearing only"
+        )
+        sp.add_argument(
+            "--notes-only", action="store_true", help="group preset: drop note-less members"
+        )
+        sp.add_argument(
+            "--manifest-only", action="store_true", help="group preset: print manifest JSON"
         )
         sp.add_argument("--title", help="root document title (default: derived)")
         sp.add_argument("--out-root", type=Path, default=DEFAULT_OUT_ROOT)
@@ -421,7 +552,36 @@ def main(argv: list[str] | None = None) -> int:
         sp.add_argument("--no-pdf", action="store_true", help="compile HTML even for PDF presets")
     args = ap.parse_args(argv)
 
-    if args.preset == "company":
+    roster_only: list[str] | None = None
+    if args.preset == "group":
+        if not args.seed:
+            ap.error("group preset needs --seed")
+        try:
+            manifest = resolve_group_members(
+                args.seed,
+                max_depth=args.depth,
+                listed_only=args.listed_only,
+                notes_only=args.notes_only,
+            )
+        except LookupError:
+            print(f"error: seed not resolved: {args.seed}", file=sys.stderr)
+            return 1
+        if args.manifest_only:
+            import json
+
+            print(json.dumps(manifest, indent=2, default=str))
+            return 0
+        sources = [REPO_ROOT / m["note"] for m in manifest["members"] if m["note"]]
+        if not sources:
+            print(
+                f"error: no noted members within depth {args.depth} for {args.seed}",
+                file=sys.stderr,
+            )
+            return 1
+        if not args.notes_only:
+            roster_only = manifest["roster_only"]
+        args.title = args.title or f"{manifest['seed']} group dossier"
+    elif args.preset == "company":
         if not args.note:
             ap.error("company preset needs --note")
         sources = [args.note]
@@ -444,7 +604,9 @@ def main(argv: list[str] | None = None) -> int:
     if not root_title and args.preset == "docs" and args.sector:
         root_title = f"{args.sector.replace('_', ' ')} sector docs"
 
-    prepared = prepare_project(args.preset, sources, args.out_root, root_title=root_title)
+    prepared = prepare_project(
+        args.preset, sources, args.out_root, root_title=root_title, roster_only=roster_only
+    )
     st = prepared.stats
     print(
         f"prepared {len(sources)} note(s) -> {prepared.project_dir}\n"

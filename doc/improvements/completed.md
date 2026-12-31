@@ -18557,3 +18557,27 @@ features the preprocessor exists to fix.
 no binary needed); ruff check/format clean on new files; `make
 md-lint` clean; sector dossier PDF built rc=0 (above); zero changes
 under `findata/` or `doc/` sources (git status).
+
+
+## 631. Quarkdown web serving + group dossiers — PDF artifacts and group pages over the Flask design
+
+**Date:** filed + executed 2026-12-31 ·
+**Proposal:** `doc/improvements/archive/tooling/quarkdown_web_serving_group_dossiers.md`
+
+PDF artifacts and bounded group dossiers over the existing Flask
+design (no request-path compiles, no pipeline replacement):
+`group` preset + manifest resolution in `quarkdown_export.py`
+(ownership spine, depth bound, vault-note join, roster-only section;
+RELIANCE.NS live counts 67/260/266); `GET /api/entity/<path>/pdf`
+hash-keyed cached artifacts with 202-pending background generation
+and an entity-page PDF button (Reliance PDF 524,118 B verified);
+`GET /api/dossiers/<seed>` manifest JSON + `GET /group/<seed>` page
+with a company rail Group card. S4 added same day (operator go):
+`/docs-site/` sidecar serves the compiled docs-type HTML site from
+`outputs/quarkdown/docs-site/` so the built-in search works over
+HTTP.
+
+**Validation:** `tests/test_quarkdown_routes.py` +
+`tests/test_quarkdown_export.py` 13 passed; ruff clean;
+`make frontend-check` clean; live route smoke (group page 200,
+manifest 200 in ~1 s, PDF 202 -> 200 application/pdf).

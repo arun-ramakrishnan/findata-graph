@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Group dossier — {{ seed }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='tokens.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='findata.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='entity_detail.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}">
+    <style>
+        .group-wrap { max-width: 880px; margin: 2rem auto; padding: 0 1rem; }
+        .group-counts { display: flex; gap: 1.5rem; flex-wrap: wrap; margin: 1rem 0; }
+        .group-counts b { font-size: 1.4em; display: block; }
+        table.group-members { width: 100%; border-collapse: collapse; }
+        table.group-members th, table.group-members td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid #ddd; }
+    </style>
+</head>
+<body>
+    <!-- Group dossier (quarkdown_web_serving_group_dossiers S2): bounded
+         ownership manifest rendered client-side from /api/dossiers/<seed>.
+         No compile happens in the request path; the manifest is data only. -->
+    <div class="group-wrap">
+        <p><a href="/findata">← Back to FinData</a></p>
+        <h1 id="group-title">Group dossier: {{ seed }}</h1>
+        <div id="group-counts" class="group-counts"></div>
+        <p id="group-status">Loading…</p>
+        <table class="group-members" id="group-table" style="display:none">
+            <thead><tr><th>Company</th><th>Ticker</th><th>Depth</th><th>Note</th><th>PDF</th></tr></thead>
+            <tbody id="group-body"></tbody>
+        </table>
+        <section id="group-roster" style="display:none">
+            <h2>Roster — no vault note</h2>
+            <ul id="group-roster-list"></ul>
+        </section>
+    </div>
+    <script>
+      const seed = {{ seed | tojson }};
+      const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+      (async () => {
+        const status = document.getElementById("group-status");
+        try {
+          const res = await fetch(`/api/dossiers/${encodeURIComponent(seed)}?depth=2`);
+          if (!res.ok) throw new Error(`manifest ${res.status}`);
+          const m = await res.json();
+          document.getElementById("group-title").textContent = `Group dossier: ${m.seed}`;
+          document.getElementById("group-counts").innerHTML =
+            `<span><b>${m.counts.family}</b>family</span>` +
+            `<span><b>${m.counts.ownership}</b>ownership</span>` +
+            `<span><b>${m.counts.disclosed}</b>disclosed</span>` +
+            `<span><b>${m.members.length}</b>shown (depth ≤ ${m.depth})</span>`;
+          const body = document.getElementById("group-body");
+          body.innerHTML = m.members.map((mem) => {
+            const note = mem.note
+              ? `<a href="/entity/${encodeURIComponent(mem.note)}">note</a>` : "—";
+            const pdf = mem.note
+              ? `<a href="/api/entity/${encodeURIComponent(mem.note)}/pdf">PDF</a>` : "—";
+            return `<tr><td>${esc(mem.name)}</td><td>${esc(mem.ticker)}</td><td>${esc(mem.depth)}</td><td>${note}</td><td>${pdf}</td></tr>`;
+          }).join("");
+          document.getElementById("group-table").style.display = "";
+          if (m.roster_only && m.roster_only.length) {
+            document.getElementById("group-roster-list").innerHTML =
+              m.roster_only.map((n) => `<li>${esc(n)}</li>`).join("");
+            document.getElementById("group-roster").style.display = "";
+          }
+          status.remove();
+        } catch (e) {
+          status.textContent = `Could not load group manifest (${e.message}).`;
+        }
+      })();
+    </script>
+</body>
+</html>

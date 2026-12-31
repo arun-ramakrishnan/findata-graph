@@ -38,7 +38,7 @@ entry number and stale DONE pointers):
 
 ## Current live proposals
 
-- *(none)*
+- *(none live — Quarkdown web serving archived as #631, 2026-12-31)*
 
 ## Archived proposals
 

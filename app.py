@@ -1,3 +1,5 @@
+import hashlib
+import json
 import logging
 import os
 import sqlite3
@@ -2130,6 +2132,162 @@ def api_entity_detail(entity_path):
         entity["raw_content"] = f"Error reading file: {str(e)}"
 
     return jsonify(entity)
+
+
+# --- Quarkdown artifacts (quarkdown_web_serving_group_dossiers S1/S2) ---
+_QUARKDOWN_OUT_ROOT = Path(__file__).resolve().parent / "outputs" / "quarkdown"
+_PDF_INFLIGHT: set[str] = set()
+_PDF_LOCK = threading.Lock()
+_PROJECT_ROOT = Path(__file__).resolve().parent
+
+
+def _entity_note_path(entity_path: str) -> Path | None:
+    conn = get_db_connection()
+    try:
+        row = conn.execute(
+            "SELECT file_path FROM entities WHERE file_path = ? OR name = ? LIMIT 1",
+            (entity_path, entity_path),
+        ).fetchone()
+    finally:
+        _release_research_conn(conn)
+    if not row or not row[0]:
+        return None
+    full = (_PROJECT_ROOT / row[0]).resolve()
+    if not full.is_relative_to(_PROJECT_ROOT) or not full.is_file():
+        return None
+    return full
+
+
+def _company_pdf_cache(note: Path) -> tuple[Path, Path, str]:
+    digest = hashlib.sha256(note.read_bytes()).hexdigest()[:16]
+    cache_dir = _QUARKDOWN_OUT_ROOT / "company-pdf" / f"{note.stem}-{digest}"
+    return cache_dir, cache_dir / "done.json", digest
+
+
+def _ready_company_pdf(cache_dir: Path, marker: Path) -> Path | None:
+    if not marker.is_file():
+        return None
+    try:
+        data = json.loads(marker.read_text(encoding="utf-8"))
+        pdf = cache_dir / data["pdf"]
+    except OSError, ValueError, KeyError, TypeError:
+        return None
+    return pdf if pdf.is_file() else None
+
+
+def _generate_company_pdf(note: Path, cache_dir: Path, marker: Path, digest: str) -> None:
+    try:
+        from helpers.misc import quarkdown_export as qe
+
+        prepared = qe.prepare_project("company", [note], cache_dir)
+        out_dir = prepared.project_dir.parent / "out"
+        rc, log = qe.compile_project(prepared, pdf=True, out_dir=out_dir)
+        pdfs = sorted(out_dir.rglob("*.pdf")) if out_dir.is_dir() else []
+        chosen = next((p for p in pdfs if p.stem == note.stem), None) or (pdfs[0] if pdfs else None)
+        if rc != 0 or chosen is None or "Cannot call function include" in log:
+            app.logger.error("quarkdown company PDF failed for %s:\n%s", note, log[-2000:])
+            return
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(
+            json.dumps(
+                {
+                    "pdf": chosen.relative_to(cache_dir).as_posix(),
+                    "hash": digest,
+                    "out": str(out_dir),
+                }
+            ),
+            encoding="utf-8",
+        )
+    except Exception:  # noqa: BLE001
+        app.logger.exception("quarkdown company PDF generation crashed for %s", note)
+    finally:
+        with _PDF_LOCK:
+            _PDF_INFLIGHT.discard(digest)
+
+
+@app.route("/api/entity/<path:entity_path>/pdf")
+def api_entity_pdf(entity_path):
+    """Quarkdown company-preset PDF for one note (cached artifact).
+
+    200 application/pdf when ready; 202 {pending, hash} while a
+    background generation runs (first request enqueues it); 404 when
+    the entity has no readable note file.
+    """
+    note = _entity_note_path(entity_path)
+    if note is None:
+        return jsonify({"error": "no note file for entity"}), 404
+    cache_dir, marker, digest = _company_pdf_cache(note)
+    pdf = _ready_company_pdf(cache_dir, marker)
+    if pdf is not None:
+        return send_from_directory(
+            pdf.parent,
+            pdf.name,
+            mimetype="application/pdf",
+            as_attachment=True,
+            download_name=f"{note.stem}.pdf",
+        )
+    with _PDF_LOCK:
+        fresh = digest not in _PDF_INFLIGHT
+        if fresh:
+            _PDF_INFLIGHT.add(digest)
+    if fresh:
+        threading.Thread(
+            target=_generate_company_pdf,
+            args=(note, cache_dir, marker, digest),
+            daemon=True,
+        ).start()
+    return jsonify({"pending": True, "hash": digest}), 202
+
+
+@app.route("/api/dossiers/<path:seed>")
+def api_dossier_manifest(seed):
+    """Bounded group manifest (no compile in the request path)."""
+    try:
+        depth = max(0, min(6, int(request.args.get("depth", 2))))
+    except TypeError, ValueError:
+        return jsonify({"error": "depth must be an integer"}), 400
+    listed_only = request.args.get("listed_only") in ("1", "true")
+    notes_only = request.args.get("notes_only") in ("1", "true")
+    try:
+        from helpers.misc import quarkdown_export as qe
+
+        manifest = qe.resolve_group_members(
+            seed, max_depth=depth, listed_only=listed_only, notes_only=notes_only
+        )
+    except LookupError:
+        return jsonify({"error": f"seed not resolved: {seed!r}"}), 404
+    except Exception:  # noqa: BLE001
+        app.logger.exception("dossier manifest failed for %r", seed)
+        return jsonify({"error": "dossier manifest unavailable"}), 503
+    return jsonify(manifest)
+
+
+@app.route("/group/<path:seed>")
+def group_dossier_page(seed):
+    """Group dossier page shell (data via /api/dossiers/<seed>)."""
+    return render_template("group.html", seed=seed)
+
+
+_DOCS_SITE_ROOT = _QUARKDOWN_OUT_ROOT / "docs-site"
+
+
+@app.route("/docs-site/")
+@app.route("/docs-site/<path:filename>")
+def serve_docs_site(filename="index.html"):
+    """S4 sidecar: serve a compiled Quarkdown docs-type HTML site.
+
+    Convention: ``outputs/quarkdown/docs-site`` is the compiled site
+    root (``index.html`` at its top) — compile with the docs preset
+    and point this directory (or a symlink) at the emitted
+    ``out/<docname>/`` tree. Serving over HTTP is what makes the
+    docs-type built-in search work (it is inert from ``file://``).
+    """
+    if not _DOCS_SITE_ROOT.is_dir():
+        return (
+            jsonify({"error": "no docs site generated (outputs/quarkdown/docs-site missing)"}),
+            404,
+        )
+    return send_from_directory(_DOCS_SITE_ROOT, filename)
 
 
 @app.route("/api/sectors")

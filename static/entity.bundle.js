@@ -3748,6 +3748,7 @@
         window.print();
         showToast("Print dialog opened", "success");
       });
+      getEl("pdf-content")?.addEventListener("click", () => void this.downloadPdf());
       getEl("toggle-fullscreen").addEventListener("click", () => this.toggleFullscreen());
       document.addEventListener("fullscreenchange", () => this.updateFullscreenButton());
       getEl("close-lightbox").addEventListener("click", () => closeLightbox());
@@ -3794,6 +3795,7 @@
       getEl("breadcrumb-current").textContent = `${entity.entity_type.replace(/_/g, " ")}: ${entity.name}`;
       this.renderHeader(entity, isEdition);
       this.renderFacts(entity);
+      this.renderGroupCard(entity);
       const contentEl = getEl("entity-content");
       if (entity.content) {
         const { html: html2, headings } = processRichContent(entity.content);
@@ -3997,6 +3999,48 @@
         icon.className = "fas fa-expand";
         text.textContent = "Fullscreen";
       }
+    }
+    /** Group card: link to the bounded dossier page (data already in the
+     * neighbors bundle server-side; page fetches /api/dossiers/<seed>). */
+    renderGroupCard(entity) {
+      const section = getEl("rail-group");
+      if (!section || entity.entity_type !== "company") return;
+      const card = getEl("group-card");
+      card.innerHTML = `
+            <a class="related-row" href="/group/${encodeURIComponent(entity.name)}">
+                <span class="related-title">Group dossier</span>
+                <span class="related-sim">family \xB7 ownership \xB7 disclosed</span>
+            </a>`;
+      section.style.display = "";
+    }
+    /** Quarkdown PDF: cached artifact from /api/entity/<path>/pdf.
+     *  First hit enqueues background generation (202) — poll briefly. */
+    async downloadPdf() {
+      const path = this.entity?.file_path || this.entityPath;
+      const url = `/api/entity/${encodeURIComponent(path)}/pdf`;
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const res = await fetch(url);
+        if (res.ok) {
+          const blob = await res.blob();
+          const objUrl = URL.createObjectURL(blob);
+          const anchor = document.createElement("a");
+          anchor.href = objUrl;
+          anchor.download = `${path.split("/").pop()?.replace(/\.md$/i, "") || "entity"}.pdf`;
+          document.body.appendChild(anchor);
+          anchor.click();
+          anchor.remove();
+          URL.revokeObjectURL(objUrl);
+          showToast("PDF downloaded", "success");
+          return;
+        }
+        if (res.status !== 202) {
+          showToast(`PDF unavailable (${res.status})`, "error");
+          return;
+        }
+        showToast("PDF generating\u2026", "info");
+        await new Promise((r) => setTimeout(r, 3e3));
+      }
+      showToast("PDF still generating \u2014 try again shortly", "error");
     }
     exportContent() {
       const entity = this.entity;
