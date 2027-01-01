@@ -47,6 +47,10 @@ entry number and stale DONE pointers):
 
 ## Archived proposals
 
+- *(archived 2027-01-01)* — `materialized_note_embedding_matrix_2027_01_01`
+  (database/, filed + executed 2027-01-01, completed.md #633 — section-matrix
+  lane for `similar_notes` / `notes_like_entity` / `edition_companies`,
+  `note_ranges` meta, SQL fallback gate, default flipped to matrix)
 - *(archived 2026-12-31)* — `literature_grounding_and_run_memory_2026_12_31`
   (tooling/, filed + executed 2026-12-31, completed.md #632 — paper archive +
   `paper_query.py` + `papers` master-query leg; convo paper refs +

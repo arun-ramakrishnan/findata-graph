@@ -788,22 +788,37 @@ def _refresh_embed_matrix(conn) -> int | None:  # type: ignore[no-untyped-def]
     freezing the matrix at pre-migration content with no signal.
     """
     try:
-        from helpers.core.embed_matrix import EmbedMatrixStore, matrix_from_rows
+        from helpers.core.embed_matrix import (
+            EmbedMatrixStore,
+            group_note_ranges,
+            matrix_from_rows,
+        )
 
         # Pre-sectioning tables (the deploy gap before the sectioned rebuild
         # runs) have no anchor column — key those by bare file_path.
         has_anchor = conn.execute(
             "SELECT 1 FROM pragma_table_info('note_search') WHERE name = 'anchor'"
         ).fetchone()
-        key_sql = "file_path || '#' || anchor" if has_anchor else "file_path"
+        key_expr = "file_path || '#' || anchor" if has_anchor else "file_path"
+        # Extra columns feed the path-level note_ranges grouping (#450
+        # condition b): doc_type/title let the matrix lane filter and label
+        # without a second SQL round-trip.
         rows = conn.execute(
-            f"SELECT {key_sql}, embedding FROM note_search"  # noqa: S608  # key_sql is a schema-conditional constant
-            " WHERE embedding IS NOT NULL ORDER BY file_path" + (", anchor" if has_anchor else "")
+            f"SELECT {key_expr} AS row_key, file_path, doc_type, title, embedding "  # noqa: S608  # key_expr is a schema-conditional constant
+            "FROM note_search WHERE embedding IS NOT NULL "
+            "ORDER BY file_path" + (", anchor" if has_anchor else "")
         ).fetchall()
         if not rows:
             return None
-        ids, emb = matrix_from_rows(rows)
-        return EmbedMatrixStore().refresh(ids, emb)["rewritten"]
+        matrix_rows = [(r[0], r[4]) for r in rows]
+        ids, emb = matrix_from_rows(matrix_rows)
+        meta_by_id = {r[0]: (r[1], r[2], r[3]) for r in rows}
+        note_ranges = group_note_ranges(ids, meta_by_id)
+        extra = {
+            "note_ranges_version": 1,
+            "note_ranges": note_ranges,
+        }
+        return EmbedMatrixStore().refresh(ids, emb, extra_meta=extra)["rewritten"]
     except Exception as e:  # noqa: BLE001  # matrix refresh is best-effort, never gate the rebuild
         print(f"[notes] warn: embed_matrix refresh skipped ({e})", file=sys.stderr)
         return None

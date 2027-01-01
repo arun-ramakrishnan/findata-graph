@@ -116,9 +116,16 @@ class EmbedMatrixStore:
     meta_path: Path = field(default_factory=lambda: _META_PATH)
 
     def build(
-        self, ids: list[str], embeddings: np.ndarray, model: str = "note_search"
+        self,
+        ids: list[str],
+        embeddings: np.ndarray,
+        model: str = "note_search",
+        extra_meta: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Full write of matrix + meta. `embeddings` is [N, dims] float32."""
+        """Full write of matrix + meta. `embeddings` is [N, dims] float32.
+
+        ``extra_meta`` is merged into the JSON meta verbatim (used by the
+        note-level path grouping: ``note_ranges`` for path-level KNN)."""
         emb = np.ascontiguousarray(embeddings, dtype=np.float32)
         if emb.ndim != 2 or emb.shape[0] != len(ids):
             raise ValueError(f"embeddings {emb.shape} does not match {len(ids)} ids")
@@ -141,6 +148,8 @@ class EmbedMatrixStore:
             "ids": list(ids),
             "row_hashes": [_row_hash(emb[i]) for i in range(count)],
         }
+        if extra_meta:
+            meta.update(extra_meta)
         self.meta_path.write_text(json.dumps(meta))
         return {
             "count": count,
@@ -151,22 +160,30 @@ class EmbedMatrixStore:
         }
 
     def refresh(
-        self, ids: list[str], embeddings: np.ndarray, model: str = "note_search"
+        self,
+        ids: list[str],
+        embeddings: np.ndarray,
+        model: str = "note_search",
+        extra_meta: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Hash-gated incremental refresh — rewrite ONLY changed rows in place.
-        Model-tag / id-set / dims mismatch ⇒ full rebuild."""
+        Model-tag / id-set / dims mismatch ⇒ full rebuild.
+
+        ``extra_meta`` is merged into the persisted meta on every call (so
+        derived metadata such as ``note_ranges`` updates even when zero
+        vector rows changed)."""
         emb = np.ascontiguousarray(embeddings, dtype=np.float32)
         if emb.ndim != 2 or emb.shape[0] != len(ids):
             raise ValueError(f"embeddings {emb.shape} does not match {len(ids)} ids")
         if not self.meta_path.exists() or not self.matrix_path.exists():
-            return self.build(ids, emb, model)
+            return self.build(ids, emb, model, extra_meta=extra_meta)
         meta = jsonio.loads(self.meta_path.read_text())
         if (
             meta.get("model") != model
             or meta.get("ids") != list(ids)
             or meta.get("dims") != emb.shape[1]
         ):
-            return self.build(ids, emb, model)
+            return self.build(ids, emb, model, extra_meta=extra_meta)
         stride, dims = int(meta["stride"]), int(meta["dims"])
         hashes = meta["row_hashes"]
         changed = [i for i in range(len(ids)) if _row_hash(emb[i]) != hashes[i]]
@@ -180,6 +197,9 @@ class EmbedMatrixStore:
                 mm.flush()
                 del mm
             meta["row_hashes"] = hashes
+        if extra_meta:
+            meta.update(extra_meta)
+        if changed or extra_meta:
             self.meta_path.write_text(json.dumps(meta))
         return {
             "count": len(ids),
@@ -235,6 +255,53 @@ def matrix_from_rows(rows: list[tuple[str, Any]]) -> tuple[list[str], np.ndarray
             f"matrix_from_rows: 0 usable vectors ({len(rows)} rows — embedding storage changed?)"
         )
     return out_ids, np.array(vecs, dtype=np.float32)
+
+
+def group_note_ranges(
+    ids: list[str],
+    meta_by_id: dict[str, tuple[str, str | None, str | None]],
+) -> list[list[Any]]:
+    """Group section matrix rows into contiguous per-note ranges.
+
+    The note matrix is ordered by ``file_path, anchor`` (see
+    ``rebuild_note_search._refresh_embed_matrix``), so a note's sections are
+    contiguous. Returns ``[[start, end, file_path, doc_type, title], ...]``
+    in first-seen order, where ``[start, end)`` indexes matrix rows.
+
+    ``meta_by_id`` maps a matrix id (``file_path#anchor`` or bare
+    ``file_path``) to ``(file_path, doc_type, title)``. Rows whose id is
+    absent are skipped from grouping (they still occupy matrix rows, so the
+    range boundaries are computed from the id sequence itself — callers
+    must only use ranges whose ``[start, end)`` covers real rows).
+    """
+    ranges: list[list[Any]] = []
+    cur_path: str | None = None
+    start = 0
+    cur_doc: str | None = None
+    cur_title: str | None = None
+
+    def _flush(end: int) -> None:
+        if cur_path is not None:
+            ranges.append([start, end, cur_path, cur_doc, cur_title])
+
+    for i, mid in enumerate(ids):
+        meta = meta_by_id.get(mid)
+        path = meta[0] if meta else (mid.rsplit("#", 1)[0] if "#" in mid else mid)
+        doc = meta[1] if meta else None
+        title = meta[2] if meta else None
+        if path != cur_path:
+            _flush(i)
+            cur_path = path
+            start = i
+            cur_doc = doc
+            cur_title = title
+        else:
+            if cur_doc is None and doc is not None:
+                cur_doc = doc
+            if cur_title is None and title is not None:
+                cur_title = title
+    _flush(len(ids))
+    return ranges
 
 
 def from_note_search(

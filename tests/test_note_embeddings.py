@@ -682,3 +682,153 @@ class TestNearDuplicateNumerics:
         dist_sq = sum((a - b) ** 2 for a, b in zip(u, v))
         assert sim == pytest.approx(dot)
         assert sim == pytest.approx(1 - dist_sq / 2)
+
+
+class TestNoteMatrixLane:
+    """#450 condition (b): the materialized section-matrix lane reproduces
+    the path-level (best-section, mean-reference) SQL semantics.
+
+    The lane is the default; ``NOTE_KNN=sql`` forces the SQL lane. These tests
+    build a tmp matrix from the SAME materialized vectors the SQL lane reads,
+    so parity is exact-vector, not just geometric.
+    """
+
+    @staticmethod
+    def _install_matrix(con, tmp_path, monkeypatch):
+        import numpy as np
+
+        import helpers.core.embed_matrix as em
+        from helpers.core.embed_matrix import EmbedMatrixStore, group_note_ranges
+        import helpers.graph.query as gq
+
+        rows = con.execute(
+            "SELECT file_path, doc_type, title, emb FROM v_note_embeddings "
+            "ORDER BY file_path, title"
+        ).fetchall()
+        ids: list[str] = []
+        vecs: list[np.ndarray] = []
+        meta_by_id: dict[str, tuple] = {}
+        for fp, dt, title, emb in rows:
+            ids.append(fp)  # fixture: one section per note -> bare path key
+            vecs.append(np.asarray(emb, dtype=np.float32))
+            meta_by_id[fp] = (fp, dt, title)
+        emb_mat = np.vstack(vecs)
+        ranges = group_note_ranges(ids, meta_by_id)
+        mp = tmp_path / "embed_matrix.f32"
+        jp = tmp_path / "embed_matrix.json"
+        monkeypatch.setattr(em, "_MATRIX_PATH", mp)
+        monkeypatch.setattr(em, "_META_PATH", jp)
+        EmbedMatrixStore(matrix_path=mp, meta_path=jp).build(
+            ids,
+            emb_mat,
+            model="test",
+            extra_meta={"note_ranges_version": 1, "note_ranges": ranges},
+        )
+        gq._NOTE_MATRIX_CACHE["sig"] = None
+        gq._NOTE_MATRIX_CACHE["matrix"] = None
+        gq._QUERY_CACHE.clear()
+        return gq
+
+    def test_matrix_lane_matches_sql(self, note_con, tmp_path, monkeypatch):
+        con, _ = note_con
+        gq = self._install_matrix(con, tmp_path, monkeypatch)
+        ref = "findata/Companies/Banking/Hdfc_Bank.md"
+
+        monkeypatch.setenv("NOTE_KNN", "sql")
+        sql_all = gq.similar_notes.__wrapped__(con, ref, 10)
+        sql_co = gq.similar_notes.__wrapped__(con, ref, 10, "company")
+
+        monkeypatch.setenv("NOTE_KNN", "matrix")
+        mx_all = gq.similar_notes.__wrapped__(con, ref, 10)
+        mx_co = gq.similar_notes.__wrapped__(con, ref, 10, "company")
+
+        # The synthetic fixture has an exactly-orthogonal note (Infosys).
+        # DuckDB's `1 - dist^2/2` emits ~1 ulp of POSITIVE noise (~6e-8) so
+        # the SQL `sim > 0` keeps it; the matrix dot is exactly 0 and the
+        # lane drops it. The established suite convention (see
+        # test_self_excluded_and_ranked) is to ignore sub-1e-6 noise, so
+        # compare the meaningful ranking after that filter. Live vectors
+        # have no exact-zero boundary (live parity: identical sets).
+        def meaningful(rows):
+            return [(p, t, s) for p, t, s in rows if s > 1e-6]
+
+        sql_all, mx_all = meaningful(sql_all), meaningful(mx_all)
+        sql_co, mx_co = meaningful(sql_co), meaningful(mx_co)
+        assert [p for p, _t, _s in mx_all] == [p for p, _t, _s in sql_all]
+        assert [p for p, _t, _s in mx_co] == [p for p, _t, _s in sql_co]
+        for (pa, _ta, sa), (pb, _tb, sb) in zip(sql_all, mx_all):
+            assert pa == pb
+            assert sa == pytest.approx(sb, abs=1e-5)
+
+    def test_decorated_wiring_and_default_on(self, note_con, tmp_path, monkeypatch):
+        con, _ = note_con
+        gq = self._install_matrix(con, tmp_path, monkeypatch)
+        ref = "findata/Companies/Banking/Hdfc_Bank.md"
+        live_n = con.execute("SELECT COUNT(*) FROM v_note_embeddings").fetchone()[0]
+
+        # Default (unset) selector is the matrix lane when the matrix is fresh.
+        monkeypatch.delenv("NOTE_KNN", raising=False)
+        assert gq._note_matrix_lane_for_path(con, ref, 4, 10, live_count=live_n) is not None
+
+        # SQL selector forces the SQL lane even with a fresh matrix present.
+        monkeypatch.setenv("NOTE_KNN", "sql")
+        assert gq._note_matrix_lane_for_path(con, ref, 4, 10, live_count=live_n) is None
+
+        # Decorated path with the matrix selector returns the same ranking.
+        monkeypatch.setenv("NOTE_KNN", "matrix")
+        gq._QUERY_CACHE.clear()
+        out = similar_notes(con, ref, 10)
+        assert out is not None
+        assert out[0][0] == "findata/Companies/Banking/Hdfc_Bank_Old.md"
+
+    def test_stale_count_falls_back_to_none(self, note_con, tmp_path, monkeypatch):
+        con, _ = note_con
+        gq = self._install_matrix(con, tmp_path, monkeypatch)
+        ref = "findata/Companies/Banking/Hdfc_Bank.md"
+        monkeypatch.setenv("NOTE_KNN", "matrix")
+        # Matrix says 999 sections, graph projection has 5 -> stale.
+        assert gq._note_matrix_lane_for_path(con, ref, 4, 10, live_count=999) is None
+
+    def test_best_section_semantics_and_reference_mean(self):
+        """Multi-section notes: query = renorm mean of ref sections; each
+        candidate scores by its BEST section (MAX cosine), not its mean."""
+        import numpy as np
+
+        from helpers.graph.query import _path_level_knn_matrix
+
+        # rows: R0 R1 | A0 A1 | B0 | C0  (dims=2)
+        vecs = np.array(
+            [
+                [1.0, 0.0],  # R0
+                [0.0, 1.0],  # R1 -> ref mean (0.5,0.5) renorm (1/sqrt2,1/sqrt2)
+                [1.0, 0.0],  # A0 near: dot 0.7071
+                [0.0, -1.0],  # A1 far:  dot -0.7071 (best stays A0)
+                [0.70710678, 0.70710678],  # B0 parallel to ref mean -> 1.0
+                [-0.70710678, 0.70710678],  # C0 orthogonal -> 0 (filtered)
+            ],
+            dtype=np.float32,
+        )
+        ranges = [
+            [0, 2, "R", "company", "R"],
+            [2, 4, "A", "company", "A"],
+            [4, 5, "B", "company", "B"],
+            [5, 6, "C", "company", "C"],
+        ]
+
+        class _M:
+            meta = {"dims": 2, "count": 6, "note_ranges": ranges}
+            matrix = vecs
+
+        out = _path_level_knn_matrix(_M(), "R", 2, 10)
+        assert out is not None
+        by = {p: s for p, _t, s in out}
+        # C is exactly orthogonal geometrically; f32 distance noise can leave
+        # it at ~+1 ulp, so it may survive the raw `sim > 0` guard (the SQL
+        # lane has the same ulp behavior). It must be noise-level and drop
+        # under the suite's 1e-6 convention.
+        assert abs(by.get("C", 0.0)) < 1e-6
+        meaningful = [p for p, _t, s in out if s > 1e-6]
+        assert meaningful == ["B", "A"]  # C noise-dropped, R self-excluded
+        assert by["B"] == pytest.approx(1.0, abs=1e-5)
+        # A scores by best section A0 (0.7071), NOT the mean of A0/A1 (~0).
+        assert by["A"] == pytest.approx(1 / math.sqrt(2), abs=1e-5)

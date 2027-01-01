@@ -719,6 +719,13 @@ commit, referenced by nothing). Entry numbers point at
 
 ## database/ — Databases — DuckDB/SQLite engine and SQL query improvements
 
+- [`materialized_note_embedding_matrix_2027_01_01.md`](database/materialized_note_embedding_matrix_2027_01_01.md) —
+  materialized note-embedding matrix lane: `note_ranges` grouping metadata
+  over the 19,601-section / 1,437-note `embed_matrix.f32`, best-section
+  candidate scoring + renormalized-mean reference, section-count staleness
+  gate with SQL fallback, default flipped to the matrix (`NOTE_KNN=sql`
+  forces SQL), live wire A/B 105.2→41.9 ms and 85.4→20.8 ms, parity 1.29e-7;
+  Rust NO-GO — completed.md #633
 - [`range_4b6f5091_review_remediation.md`](database/range_4b6f5091_review_remediation.md) —
   range 4b6f50912..424994921 review remediation: S1 graph_edges UNIQUE
   restore + S2–S10 fixes; S11 no-go; YAGNI Cluster A retirements;

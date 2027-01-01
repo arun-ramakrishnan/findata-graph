@@ -5707,6 +5707,193 @@ def _note_ref_vector(
     return [v / norm for v in mean]
 
 
+# --------------------------------------------------------------------------- #
+# Matrix lane for path-level note KNN (#450 condition b, 2027-01-01).
+#
+# The SQL lane scores each candidate NOTE by its best SECTION (MIN
+# array_distance == MAX cosine on unit vectors) while the query is the
+# renormalized mean of the reference note's sections (_note_ref_vector).
+# The aligned section matrix (memory/embed_matrix.f32, built by
+# rebuild_note_search) removes the 1.7 s fetch+decode wall that blocked the
+# #450 Rust port; note_ranges in its meta carry the contiguous
+# section->note grouping + doc_type/title. Enabled by default; force the
+# SQL lane with NOTE_KNN=sql (or off/0/false). The staleness gate falls
+# back to SQL whenever the matrix is absent or out of sync with the graph.
+# --------------------------------------------------------------------------- #
+
+_NOTE_MATRIX_CACHE: dict[str, Any] = {"sig": None, "matrix": None, "norms2": None}
+
+
+def _note_matrix_cached() -> tuple[Any, Any] | None:
+    """Load the section matrix once per file signature (mmap + JSON meta),
+    along with its per-section squared norms (cached O(N*d) pass).
+
+    Returns ``(matrix, norms2)`` or None when the derived matrix is absent or
+    unreadable — a normal cold state (the matrix is derived state, never
+    load-bearing)."""
+    import numpy as np
+
+    from helpers.core.embed_matrix import EmbedMatrixStore
+
+    store = EmbedMatrixStore()
+    try:
+        sm = store.matrix_path.stat()
+        sj = store.meta_path.stat()
+    except OSError:
+        return None
+    sig = (sm.st_mtime_ns, sm.st_size, sj.st_mtime_ns, sj.st_size)
+    if _NOTE_MATRIX_CACHE["sig"] == sig and _NOTE_MATRIX_CACHE["matrix"] is not None:
+        return _NOTE_MATRIX_CACHE["matrix"], _NOTE_MATRIX_CACHE["norms2"]
+    try:
+        matrix = store.load()
+        norms2 = np.asarray(
+            (np.asarray(matrix.matrix, dtype=np.float64) ** 2).sum(axis=1),
+            dtype=np.float64,
+        )
+    except Exception:  # noqa: BLE001  # derived matrix: any load failure -> SQL lane
+        return None
+    _NOTE_MATRIX_CACHE["sig"] = sig
+    _NOTE_MATRIX_CACHE["matrix"] = matrix
+    _NOTE_MATRIX_CACHE["norms2"] = norms2
+    return matrix, norms2
+
+
+def _path_level_knn_matrix(
+    matrix: Any,
+    ref_path: str,
+    dim: int,
+    k: int,
+    *,
+    doc_types: tuple[str, ...] | list[str] | set[str] | None = None,
+    exclude_ref: bool = True,
+    min_sim: float = 0.0,
+    norms2: Any | None = None,
+) -> list[tuple[str, str, float]] | None:
+    """Path-level best-section KNN over the aligned section matrix.
+
+    Pure (no DB): reproduces the SQL semantics of similar_notes — query is
+    the renormalized mean of the ref note's sections; each candidate note
+    scores by its best section (MAX cosine); outer filter ``sim > min_sim``;
+    deterministic order ``sim DESC, path ASC``. Returns None when the matrix
+    has no usable ``note_ranges`` or ``ref_path`` is absent (caller falls
+    back to SQL)."""
+    import numpy as np
+
+    meta = matrix.meta
+    ranges = meta.get("note_ranges")
+    if not ranges or int(meta.get("dims", 0)) != int(dim):
+        return None
+    n_rows = int(meta["count"])
+    # Ranges must be contiguous and cover the whole matrix (the rebuild
+    # orders sections by file_path, anchor). A malformed/stale meta falls
+    # back rather than silently scoring a partial grouping.
+    if ranges[0][0] != 0 or ranges[-1][1] != n_rows:
+        return None
+    for prev, nxt in zip(ranges, ranges[1:]):
+        if prev[1] != nxt[0]:
+            return None
+    ref_i = next((i for i, r in enumerate(ranges) if r[2] == ref_path), None)
+    if ref_i is None:
+        return None
+    s, e = int(ranges[ref_i][0]), int(ranges[ref_i][1])
+    mat = matrix.matrix
+    # Query = renormalized mean of the ref note's sections (the exact
+    # _note_ref_vector contract). Compute the mean/norm in float64 like the
+    # Python reference, then round to f32 — the SQL inlines the vector as a
+    # literal and CASTs it to FLOAT[dims], so the server-side query is the
+    # same f32 rounding.
+    ref_mean = np.asarray(mat[s:e], dtype=np.float64).mean(axis=0)
+    norm = float(np.linalg.norm(ref_mean))
+    q64 = (ref_mean / norm) if norm > 0.0 else np.asarray(mat[s], dtype=np.float64)
+    q = q64.astype(np.float32)
+    # Reproduce the SQL score EXACTLY, including on non-unit fixture vectors:
+    #   sim = 1 - array_distance(v, q)^2 / 2
+    # and best note = MIN distance over its sections. The squared Euclidean
+    # distance expands to ||q||^2 + ||v||^2 - 2 q.v (no sqrt). On the
+    # production unit-norm corpus this collapses to q.v (cosine); keeping
+    # the distance form preserves the SQL value/order on any non-unit rows.
+    q_norm2 = float((q.astype(np.float64) ** 2).sum())
+    dots = np.asarray(mat @ q, dtype=np.float64)
+    if norms2 is None:
+        # Direct/test callers: one O(N*d) pass. The production lane passes
+        # the process-cached norms (see _note_matrix_cached) so this runs
+        # once per matrix signature, not once per query.
+        norms2 = np.asarray((mat * mat).sum(axis=1), dtype=np.float64)
+    else:
+        norms2 = np.asarray(norms2, dtype=np.float64)
+    dist2 = q_norm2 + norms2 - 2.0 * dots
+    np.maximum(dist2, 0.0, out=dist2)
+    starts = np.asarray([int(r[0]) for r in ranges], dtype=np.int64)
+    best_dist2 = np.minimum.reduceat(dist2, starts)
+    best_sim = 1.0 - best_dist2 / 2.0
+    allowed = set(doc_types) if doc_types is not None else None
+    out: list[tuple[str, str, float]] = []
+    for i, r in enumerate(ranges):
+        path, doc, title = r[2], r[3], r[4]
+        if exclude_ref and path == ref_path:
+            continue
+        if allowed is not None and doc not in allowed:
+            continue
+        sim = float(best_sim[i])
+        if not sim > float(min_sim):  # mirrors SQL `sim > 0` (drops NaN too)
+            continue
+        out.append((path, title or path, sim))
+    # SQL orders by distance ASC, file_path ASC; sim is monotone decreasing
+    # in distance, so (-sim, path) is the same total order.
+    out.sort(key=lambda t: (-t[2], t[0]))
+    return out[: max(0, int(k))]
+
+
+def _note_matrix_lane_for_path(
+    con: duckdb.DuckDBPyConnection,
+    ref_path: str,
+    dim: int,
+    k: int,
+    *,
+    doc_types: tuple[str, ...] | None = None,
+    min_sim: float = 0.0,
+    live_count: int | None = None,
+) -> list[tuple[str, str, float]] | None:
+    """Selector + staleness gate for the matrix lane.
+
+    The matrix lane is the default; ``NOTE_KNN=sql`` (or ``off``/``0``/
+    ``false``) forces the DuckDB SQL lane. The matrix section count must
+    equal the graph projection's (the matrix is built from note_search;
+    v_note_embeddings is the graph projection — a graph rebuild gap means
+    drift, and SQL stays authoritative). ``live_count`` (optional) lets a
+    caller pass an already-fetched count; when omitted the lane runs one
+    lightweight ``COUNT(*)`` gate statement."""
+    mode = os.environ.get("NOTE_KNN", "matrix").strip().lower()
+    if mode in ("sql", "off", "0", "false"):
+        return None
+    loaded = _note_matrix_cached()
+    if loaded is None:
+        return None
+    matrix, norms2 = loaded
+    if live_count is None:
+        try:
+            row = con.execute("SELECT COUNT(*) FROM v_note_embeddings").fetchone()
+        except Exception:  # noqa: BLE001
+            return None
+        if row is None:
+            return None
+        live_count = int(row[0])
+    if int(live_count) != int(matrix.meta.get("count", -1)):
+        return None
+    try:
+        return _path_level_knn_matrix(
+            matrix,
+            ref_path,
+            dim,
+            k,
+            doc_types=doc_types,
+            min_sim=min_sim,
+            norms2=norms2,
+        )
+    except Exception:  # noqa: BLE001  # lane is an accelerator, never the contract
+        return None
+
+
 @_with_generation_cache
 def similar_notes(
     con: duckdb.DuckDBPyConnection,
@@ -5733,6 +5920,17 @@ def similar_notes(
     dim = _note_emb_dims(con)
     if dim == 0:
         return None
+    # Matrix lane (#450 condition b): enabled by default; returns None on
+    # any staleness/absence and we fall through to the SQL lane.
+    lane = _note_matrix_lane_for_path(
+        con,
+        file_path,
+        dim,
+        k,
+        doc_types=(doc_type,) if doc_type is not None else None,
+    )
+    if lane is not None:
+        return lane
     ref_vec = _note_ref_vector(con, file_path, dim)
     if ref_vec is None:
         return None
@@ -5791,6 +5989,9 @@ def notes_like_entity(
     if ref is None:
         return None
     ref_path = ref[0]
+    lane = _note_matrix_lane_for_path(con, ref_path, dim, k, doc_types=doc_types)
+    if lane is not None:
+        return lane
     ref_vec = _note_ref_vector(con, ref_path, dim)
     if ref_vec is None:
         return None
@@ -5924,6 +6125,9 @@ def edition_companies(
     if ref is None:
         return None
     ref_path = ref[0]
+    lane = _note_matrix_lane_for_path(con, ref_path, dim, k, doc_types=("company",))
+    if lane is not None:
+        return lane
     ref_vec = _note_ref_vector(con, ref_path, dim)
     if ref_vec is None:
         return None

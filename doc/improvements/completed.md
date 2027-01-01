@@ -18630,3 +18630,35 @@ remote compute), then "proceed" and "if done archive the proposal".
 `schema_dump --check` → **18 DBs match their tracked DDL**;
 `make search-fresh APPLY=1 ARGS=--allow-stale` → rc=0, all 7 indexes fresh
 (1m28.141s total; paper 1.6 s, run_memory 34.2 s).
+
+## 633. Materialized note-embedding matrix — `similar_notes` over the mmap section matrix
+
+**Date:** filed + executed 2027-01-01 ·
+**Proposal:** `doc/improvements/archive/database/materialized_note_embedding_matrix_2027_01_01.md`
+
+`similar_notes`, `notes_like_entity`, and `edition_companies` now default
+to the aligned per-section embedding matrix (`memory/embed_matrix.f32`,
+19,601 sections / 1,437 notes, 512 dims) instead of the DuckDB SQL
+`array_distance` scan. `rebuild_note_search` writes contiguous
+`note_ranges` grouping metadata (`[start, end, file_path, doc_type, title]`)
+into `memory/embed_matrix.json`; the lane reproduces the exact path-level
+semantics (renormalized-mean reference, best-section candidate score,
+`sim > 0`, `(-sim, path)` order) and falls back to SQL whenever the matrix
+is absent or its section count differs from `v_note_embeddings`.
+`NOTE_KNN=sql` (or `off`/`0`/`false`) forces the SQL lane.
+
+**Measured** (live quack wire, 3 refs × 25 reps, per-call cache clear):
+SQL median 105.2 ms → matrix 41.9 ms (2.51×); default-vs-SQL
+85.4 ms → 20.8 ms (4.10×); identical order, worst score drift 1.29e-7
+(real-vector parity: 1.78e-7 embedded). Rust `cosine_knn` remains NO-GO
+(numpy BLAS matvec ~1.3 ms; old Rust full-ranking leg 8.25 ms).
+Graph rebuild cycle (quack stop → graph-rebuild → stamp-centrality →
+quack start) brought `v_note_embeddings` to 19,601 sections / 1,437 notes,
+matching the matrix.
+
+**Validation:** `tests/test_note_embeddings.py` 35 passed (4 new
+`TestNoteMatrixLane` tests: SQL parity, default-on + `NOTE_KNN=sql`,
+stale-count fallback, best-section semantics); related embed/graph suites
+63 passed; `test_api_graph_unit.py` (note/edition/similar/semantic) 17
+passed; `test_note_query.py` 15 passed; ruff check/format clean;
+`make static-checks` passed; `markdown_lint` clean; search indexes fresh.
