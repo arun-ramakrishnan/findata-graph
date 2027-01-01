@@ -79,10 +79,10 @@ def _arxiv_versionless(arxiv_id: str) -> str:
 
 def parse_arxiv(xml_text: str) -> list[dict]:
     """Parse an arXiv Atom API response into normalized work records."""
-    root = ET.fromstring(xml_text)
+    root = ET.fromstring(xml_text)  # noqa: S314  # arXiv Atom API is trusted fetch-side (keyless GET); defusedxml absent
     out: list[dict] = []
     for entry in root.findall(f"{_ATOM}entry"):
-        raw_url = _clean((entry.findtext(f"{_ATOM}id") or ""))
+        raw_url = _clean(entry.findtext(f"{_ATOM}id") or "")
         m = re.search(r"arxiv\.org/abs/([^/?#]+)", raw_url)
         arxiv_full = m.group(1) if m else raw_url.rsplit("/", 1)[-1]
         arxiv_id = _arxiv_versionless(arxiv_full)

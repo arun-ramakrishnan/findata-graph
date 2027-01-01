@@ -10,7 +10,7 @@ import json
 import os
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -58,7 +58,7 @@ def _paper_topics(work_id: str):
     finally:
         try:
             con.close()
-        except Exception:
+        except Exception:  # noqa: S110  # best-effort close of the research store
             pass
 
 
@@ -94,14 +94,14 @@ def _runs_for_paper(work_id: str):
         return []
 
 
-def _render(paper: dict) -> str:
+def _render(paper: dict) -> str:  # noqa: C901  # flat section builder; one branch per section family
     work_id = paper["work_id"]
     title = paper.get("title") or work_id
     year = paper.get("year")
     slug = _slug(title, work_id)
     fname = f"{year or 'nd'}-{slug}.md" if year else f"nd-{slug}.md"
-    today = datetime.now(timezone.utc).date().isoformat()
-    now = STAMP or datetime.now(timezone.utc).isoformat()
+    today = datetime.now(UTC).date().isoformat()
+    now = STAMP or datetime.now(UTC).isoformat()
     topics = _paper_topics(work_id)
     identifiers = {}
     for kind, col in (("doi", "doi"), ("arxiv", "arxiv_id"), ("pmid", "pmid"), ("openalex", "openalex_id")):

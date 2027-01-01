@@ -10,7 +10,7 @@ import argparse
 import json
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -104,8 +104,8 @@ def plan(papers, topics):
 
 def apply(papers, topics, *, dry_run: bool = True) -> dict:
     topic_nodes, edges, paper_identifiers = plan(papers, topics)
-    now = datetime.now(timezone.utc).isoformat()
-    today = datetime.now(timezone.utc).date().isoformat()
+    now = datetime.now(UTC).isoformat()
+    today = datetime.now(UTC).date().isoformat()
     stats = {
         "papers": len(papers),
         "paper_nodes": len(papers),

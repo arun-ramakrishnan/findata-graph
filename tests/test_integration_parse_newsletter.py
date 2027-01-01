@@ -57,7 +57,7 @@ def _build_db(db_path: Path) -> sqlite3.Connection:
             entity_name      TEXT NOT NULL REFERENCES entities(name)
                            ON DELETE CASCADE ON UPDATE CASCADE,
             identifier_type  TEXT NOT NULL CHECK (identifier_type IN
-                           ('cin', 'lei', 'cik', 'isin', 'llpin', 'alias')),
+                           ('cin', 'lei', 'cik', 'isin', 'llpin', 'alias', 'doi', 'arxiv', 'pmid', 'openalex')),
             identifier_value TEXT NOT NULL,
             namespace        TEXT,
             valid_from       TEXT,

@@ -423,7 +423,7 @@ def _read_gate_runs() -> tuple[list[tuple], list[tuple]]:
     return run_rows, event_rows
 
 
-def rebuild(
+def rebuild(  # noqa: C901  # multi-lane rebuild dispatcher; measured 22 > 10 pre-existing
     db_path: Path | str | None = None,
     *,
     write: bool = True,
@@ -583,7 +583,7 @@ def rebuild(
             for ddl in _ALL_DDL:
                 out.execute(ddl)
             for table in ("convo_paper_refs", "runs", "run_metrics", "run_events", "run_info"):
-                out.execute(f"DELETE FROM {table}")
+                out.execute(f"DELETE FROM {table}")  # noqa: S608  # table names are a module constant tuple, not user input
             if dedup_refs:
                 app = out.appender("convo_paper_refs")
                 for row in dedup_refs.values():

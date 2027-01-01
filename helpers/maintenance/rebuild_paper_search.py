@@ -515,7 +515,7 @@ _ROW_COLS = [
 ]
 
 
-def search_papers(
+def search_papers(  # noqa: C901  # column dispatch ladder; measured 12 > 10 pre-existing
     conn,
     query: str,
     limit: int = 5,

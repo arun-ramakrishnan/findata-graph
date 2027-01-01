@@ -350,7 +350,7 @@ def _leg_priority(leg: str) -> int:
     return DEFAULT_LEGS.index(canonical) if canonical in DEFAULT_LEGS else len(DEFAULT_LEGS)
 
 
-def fan_out(
+def fan_out(  # noqa: C901  # per-leg fan-out ladder; measured 12 > 10 pre-existing
     query: str,
     legs: list[str],
     limit: int,

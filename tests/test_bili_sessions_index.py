@@ -23,6 +23,7 @@ from helpers.analytics.bili_analytics import (
     log_rotation_family,
     parse_logs,
 )
+from datetime import UTC
 
 
 def _line(sid: str, kind: str = "idle", *, tok: int = 1000, cached: int = 900) -> str:
@@ -400,7 +401,7 @@ class TestSinceAcceptsRanges:
         # broke once the year rolled over).
         from datetime import datetime, timedelta, timezone
 
-        mid = (datetime.now(timezone.utc) - timedelta(days=30)).strftime(
+        mid = (datetime.now(UTC) - timedelta(days=30)).strftime(
             "%Y-%m-%dT00:00:00Z"
         )
         rows = [{"session": "ses_mid", "last_seen": mid}]

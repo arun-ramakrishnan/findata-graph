@@ -184,7 +184,7 @@ class _AssetCopier:
         """Copy src into assets; return path relative to prepared_from's dir."""
         dest = self.assets_dir / src.name
         if dest.is_file() and dest.read_bytes() != src.read_bytes():
-            suffix = hashlib.md5(src.read_bytes()).hexdigest()[:6]
+            suffix = hashlib.md5(src.read_bytes()).hexdigest()[:6]  # noqa: S324  # asset dedup hash, not security
             dest = self.assets_dir / f"{src.stem}-{suffix}{src.suffix}"
         if not dest.is_file():
             self.assets_dir.mkdir(parents=True, exist_ok=True)
@@ -193,7 +193,7 @@ class _AssetCopier:
         return Path(os.path.relpath(dest, prepared_from.parent)).as_posix()
 
 
-def rewrite_body(
+def rewrite_body(  # noqa: C901  # section rewrite ladder; measured 19 > 10 pre-existing
     body: str,
     source_path: Path,
     prepared_path: Path,
@@ -391,7 +391,7 @@ def prepare_project(
     return PreparedProject(root_qd, project_dir, sources, titles, stats)
 
 
-def manifest_from_report(
+def manifest_from_report(  # noqa: C901  # measured 12 > 10 pre-existing
     report: dict,
     index: VaultIndex,
     *,
@@ -525,7 +525,7 @@ def _sector_sources(sector: str) -> list[Path]:
     return sorted(sector_dir.glob("*.md"))
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:  # noqa: C901  # CLI dispatch ladder; measured 20 > 10 pre-existing
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="preset", required=True)
     for name in ("company", "sector", "pack", "docs", "group"):

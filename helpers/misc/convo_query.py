@@ -1215,7 +1215,7 @@ def render_hits(results: list[dict]) -> None:
         print(f"    {r['pointer']}")
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:  # noqa: C901  # CLI dispatch ladder; measured 11 > 10 pre-existing
     from helpers.maintenance.rebuild_common import positive_int
 
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
