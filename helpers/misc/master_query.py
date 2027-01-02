@@ -378,12 +378,32 @@ def fan_out(  # noqa: C901  # per-leg fan-out ladder; measured 12 > 10 pre-exist
     bm25 mode embeds nothing (as before — no vector is needed)."""
     from helpers.maintenance import rebuild_common as rbc
 
+    import os
+
+    os.environ.setdefault("MASTER_QUERY_INPROCESS", "1")
     runner = lane_runner or st.run_lane
     ordered: list[str] = []
     for leg in legs:
         if leg not in ordered:
             ordered.append(leg)
     shared_vec = rbc.make_query_vector(query) if mode != "bm25" and query.strip() else None
+    gemma_search_vec = (
+        rbc.make_gemma_query_vector(query, task="search")
+        if mode != "bm25" and query.strip()
+        else None
+    )
+    gemma_code_vec = (
+        rbc.make_gemma_query_vector(query, task="code")
+        if mode != "bm25" and query.strip()
+        else None
+    )
+
+    def _vec_for(leg: str):
+        if leg in ("docs", "git"):
+            return gemma_search_vec if gemma_search_vec is not None else shared_vec
+        if leg in ("scripts", "notes", "memory"):
+            return gemma_code_vec if gemma_code_vec is not None else shared_vec
+        return shared_vec
 
     def _one(leg: str) -> tuple[str, tuple[list, str]]:
         skip = _age_guard_skip(leg, age_guard_hours)
@@ -401,7 +421,7 @@ def fan_out(  # noqa: C901  # per-leg fan-out ladder; measured 12 > 10 pre-exist
             if leg == "runs":
                 hits, status = _run_runs(query, limit, mode, shared_vec)
                 return leg, (hits, status)
-            hits, status = runner(_LEGS[leg], query, limit, mode, query_vec=shared_vec)
+            hits, status = runner(_LEGS[leg], query, limit, mode, query_vec=_vec_for(leg))
             return leg, (hits, status)
         except Exception as exc:  # noqa: BLE001  # one leg must not fail the fan-out
             return leg, ([], f"error: {type(exc).__name__}: {exc}")

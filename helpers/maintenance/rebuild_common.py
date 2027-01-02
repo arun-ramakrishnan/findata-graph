@@ -503,6 +503,24 @@ class QueryVector:
         return json.dumps({"model": self.model, "dims": self.dims, "vector": list(self.vector)})
 
 
+def make_gemma_query_vector(text: str, *, task: str = "search") -> QueryVector | None:
+    """Shared gemma query vector (S8): embed once in the parent and fan it
+    out to the gemma-stamped legs instead of each leg loading the GGUF."""
+    if not text or not text.strip():
+        return None
+    try:
+        from helpers.core import gemma_embedder as ge
+
+        if not ge.available():
+            return None
+        vec = ge.embed_query(text, task=task)
+        if not vec:
+            return None
+        return QueryVector(tuple(vec), ge.MODEL_LABEL, len(vec))
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def make_query_vector(text: str) -> QueryVector | None:
     """Embed once for the fan-out (parent side). None when there is
     nothing to embed (empty text) or the embed raises — legs then fall

@@ -1445,15 +1445,22 @@ def _cosine_leg(
     q_vec = _cosine_query_vector(conn, q, query_vec)
     if q_vec is None:
         return [], {}, set()
+    import numpy as np
+
+    q_arr = np.asarray(q_vec, dtype=np.float64)
+    norm_q = float(np.linalg.norm(q_arr)) or 1.0
+    qn = q_arr / norm_q
     sims: dict[int, float] = {}
     from_body: set[int] = set()
-    norm_q = sum(x * x for x in q_vec) ** 0.5 or 1.0
 
     def _consider(rid: int, vec: list[float], body: bool) -> None:
         if not vec or len(vec) != len(q_vec):
             return
-        norm_v = sum(x * x for x in vec) ** 0.5 or 1.0
-        sim = sum(a * b for a, b in zip(q_vec, vec)) / (norm_q * norm_v)
+        v = np.asarray(vec, dtype=np.float64)
+        nv = float(np.linalg.norm(v))
+        if nv == 0.0:
+            return
+        sim = float(np.dot(qn, v) / nv)
         prev = sims.get(rid)
         if prev is None or sim > prev:
             sims[rid] = sim

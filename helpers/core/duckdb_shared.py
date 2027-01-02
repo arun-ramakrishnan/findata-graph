@@ -741,11 +741,11 @@ def fts_topk(  # noqa: C901  # native-FTS top-k: stem-guess ladder + SQL assembl
                 if rows:
                     resolved = [r[0] for r in rows]
             if resolved is None:
-                return None, "macro"
+                continue  # unresolved token contributes 0 (OR semantics); skip
         termids.extend(resolved)
     termids = list(dict.fromkeys(termids))
     if not termids:
-        return None, "macro"
+        return [], "topk"
 
     tlist = ", ".join("?" for _ in termids)
     params: list[Any] = list(termids)
@@ -840,7 +840,7 @@ def fts_topk_count(  # noqa: C901  # native-FTS count: same stem-guess ladder
         termids.extend(resolved)
     termids = list(dict.fromkeys(termids))
     if not termids:
-        return None
+        return 0
 
     tlist = ", ".join("?" for _ in termids)
     params: list[Any] = list(termids)

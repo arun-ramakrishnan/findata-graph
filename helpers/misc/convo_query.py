@@ -505,6 +505,17 @@ def _load_matrix(con: ConvoConnections, dims: int, *, cache_only: bool = False) 
         import pyarrow.compute  # noqa: F401
     except ImportError:  # pragma: no cover - both are declared runtime deps
         return None
+    # Persisted matrix (mmap + sidecar arrays): the one-shot unlock. Available
+    # even when cache_only is set, because opening it costs ~15-30 ms instead
+    # of the ~971 ms Arrow transfer. Staleness-gated against the live store.
+    try:
+        from helpers.core import convo_matrix as _cm
+
+        persisted = _cm.load_convo_matrix(con, dims)
+    except Exception:  # noqa: BLE001  # any failure -> fall through to legacy paths
+        persisted = None
+    if persisted is not None:
+        return persisted
     key = _matrix_cache_key(con, dims)
     if key is None:
         # No stable identity for this store (in-memory / served attach) — we
@@ -709,8 +720,12 @@ def _cos_hits_numpy(
         return []
     dist = 1.0 - scores[sel]  # array_cosine_distance for unit vectors
     out: list[tuple[Key, float]] = []
-    harnesses = entry["harness"].take(_pa_indices(sel)).to_pylist()
-    part_ids = entry["part_id"].take(_pa_indices(sel)).to_pylist()
+    if hasattr(entry["harness"], "take") and hasattr(entry["harness"], "to_pylist"):
+        harnesses = entry["harness"].take(_pa_indices(sel)).to_pylist()
+        part_ids = entry["part_id"].take(_pa_indices(sel)).to_pylist()
+    else:
+        harnesses = [str(x) for x in entry["harness"][sel].tolist()]
+        part_ids = [str(x) for x in entry["part_id"][sel].tolist()]
     for h, pid, d in zip(harnesses, part_ids, dist, strict=True):
         out.append(((h, pid), 1.0 - float(d) * float(d) / 2.0))
     return out

@@ -18662,3 +18662,12 @@ stale-count fallback, best-section semantics); related embed/graph suites
 63 passed; `test_api_graph_unit.py` (note/edition/similar/semantic) 17
 passed; `test_note_query.py` 15 passed; ruff check/format clean;
 `make static-checks` passed; `markdown_lint` clean; search indexes fresh.
+
+## 634. master_query latency slices (convo mmap matrix, FTS unresolved-token skip, per-leg cosine vectorization, in-process legs, shared gemma vector)
+
+- Persisted convo mmap matrix (`helpers/core/convo_matrix.py`) + staleness gate; convo `search()` one-shot 2703 ms → 590 ms.
+- FTS `fts_topk`/`fts_topk_count` skip unresolved tokens (OR parity) instead of forcing macro fallback.
+- git/memory cosine vectorized with `np.dot`.
+- In-process legs in search_tui (env-gated) + mtime-keyed report line cache.
+- Shared gemma query vectors in master_query fan-out.
+- Proposal: `doc/improvements/archive/maintenance/master_query_latency_slices_2027_01_02.md`.

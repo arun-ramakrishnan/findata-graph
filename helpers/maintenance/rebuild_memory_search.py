@@ -1933,7 +1933,11 @@ def _cosine_leg_memory_duckdb(conn, q: str, hybrid: bool, query_vec: rbc.QueryVe
         if q_vec is not None:
             from helpers.core.vec_codec import load_vec
 
-            norm_q = sum(x * x for x in q_vec) ** 0.5 or 1.0
+            import numpy as np
+
+            q_arr = np.asarray(q_vec, dtype=np.float64)
+            norm_q = float(np.linalg.norm(q_arr)) or 1.0
+            qn = q_arr / norm_q
             for rid, emb in conn.execute(
                 "SELECT id, embedding FROM memory_search "
                 "WHERE embedding IS NOT NULL AND embedding != ''"
@@ -1941,8 +1945,11 @@ def _cosine_leg_memory_duckdb(conn, q: str, hybrid: bool, query_vec: rbc.QueryVe
                 vec = load_vec(emb)
                 if not vec or len(vec) != len(q_vec):
                     continue
-                norm_v = sum(x * x for x in vec) ** 0.5 or 1.0
-                sim = sum(a * b for a, b in zip(q_vec, vec)) / (norm_q * norm_v)
+                v = np.asarray(vec, dtype=np.float64)
+                nv = float(np.linalg.norm(v))
+                if nv == 0.0:
+                    continue
+                sim = float(np.dot(qn, v) / nv)
                 scored.append((rid, sim))
                 sims[rid] = sim
             scored.sort(key=lambda t: t[1], reverse=True)

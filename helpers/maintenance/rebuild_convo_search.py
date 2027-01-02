@@ -1370,6 +1370,14 @@ def rebuild(
         "stale_changed": diff["changed"],
         "stale_deleted": diff["deleted"],
     }
+    # Persisted matrix for the one-shot mmap KNN lane (convo_matrix.*). Built
+    # from the freshly written store; safe to delete, rebuilt on next run.
+    try:
+        from helpers.core import convo_matrix as _cm
+
+        _cm.refresh_convo_matrix(db_path, model_label=model_label, dims=dims)
+    except Exception:  # noqa: BLE001  # matrix refresh must not fail the rebuild
+        pass
     if "timing" in cstats:
         result["embed_cache_timing"] = cstats["timing"]
     return result

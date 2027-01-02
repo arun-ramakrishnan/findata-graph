@@ -407,7 +407,105 @@ def _query_vector_arg(query_vec) -> list[str]:
     return ["--query-vector", query_vec.to_json()]
 
 
+
+def _inproc_enabled() -> bool:
+    return os.environ.get("MASTER_QUERY_INPROCESS", "0") == "1"
+
+
+def _run_docs_inproc(q, limit, mode, query_vec=None):
+    from helpers.maintenance import rebuild_doc_search as rds
+    import json as _json
+
+    db = rds.DOC_DB
+    if not db.exists():
+        return [], "doc_search sidecar missing/stale — refresh from the index monitor (i)"
+    try:
+        conn = rds.connect_doc_db(db)
+        try:
+            if not rds.doc_index_ready(conn):
+                return [], "doc_search sidecar missing/stale — refresh from the index monitor (i)"
+            res = rds.search_docs(conn, q, limit=limit, hybrid=(mode != "bm25"), query_vec=query_vec)
+        finally:
+            conn.close()
+    except Exception as e:  # pragma: no cover - defensive
+        return [], f"doc_search error: {e}"
+    hits = parse_doc_json(_json.dumps(res), limit) if res.get("results") else []
+    if not hits and not res.get("results"):
+        return [], "doc_search sidecar missing/stale — refresh from the index monitor (i)"
+    return hits, f"{len(hits)} hits · doc_search {mode}"
+
+
+def _run_scripts_inproc(q, limit, mode, query_vec=None):
+    from helpers.maintenance import rebuild_script_search as rss
+    import json as _json
+
+    db = rss.SCRIPT_DB
+    if not db.exists():
+        return [], "script_search sidecar missing/stale — refresh from the index monitor (i)"
+    try:
+        conn = rss.connect_script_db(db)
+        try:
+            res = rss.search_scripts(conn, q, limit=limit, hybrid=(mode != "bm25"), query_vec=query_vec)
+        finally:
+            conn.close()
+    except Exception as e:  # pragma: no cover - defensive
+        return [], f"script_search error: {e}"
+    hits = parse_script_json(_json.dumps(res), limit) if res.get("results") else []
+    if not hits and not res.get("results"):
+        return [], "script_search sidecar missing/stale — refresh from the index monitor (i)"
+    return hits, f"{len(hits)} hits · script_search {mode}"
+
+
+def _run_git_inproc(q, limit, mode, query_vec=None):
+    from helpers.maintenance import rebuild_git_search as rgs
+    import json as _json
+
+    db = rgs.GIT_DB
+    if not db.exists():
+        return [], "git_search index missing/stale — rebuild_git_search.py"
+    try:
+        conn = rgs.connect_git_db(db)
+        try:
+            res = rgs.search_commits(conn, q, limit=limit, hybrid=(mode != "bm25"), query_vec=query_vec)
+        finally:
+            conn.close()
+    except Exception as e:  # pragma: no cover - defensive
+        return [], f"git_search error: {e}"
+    hits = parse_git_json(_json.dumps(res), limit) if res.get("results") else []
+    if not hits and not res.get("results"):
+        return [], "git_search index missing/stale — rebuild_git_search.py"
+    return hits, f"{len(hits)} hits · git_search {mode}"
+
+
+def _run_convo_inproc(q, limit, mode, query_vec=None):
+    from helpers.misc import convo_query as cq
+    import json as _json
+
+    from pathlib import Path
+
+    db = Path("memory/convo_search.duckdb")
+    if not db.exists():
+        return [], "convo_search index missing/stale — make convo-fresh APPLY=1"
+    try:
+        con = cq.connect(db)
+        try:
+            res = cq.search(con, q, limit=limit, hybrid=(mode != "bm25"), query_vec=query_vec)
+        finally:
+            con.ddb.close()
+    except Exception as e:  # pragma: no cover - defensive
+        return [], f"convo_search error: {e}"
+    hits = parse_convo_json(_json.dumps(res), limit) if res.get("results") else []
+    if not hits and not res.get("results"):
+        return [], "convo_search index missing/stale — make convo-fresh APPLY=1"
+    return hits, f"{len(hits)} hits · convo_search {mode}"
+
+
 def _run_docs(q: str, limit: int, mode: str = "hybrid", query_vec=None) -> tuple[list[Hit], str]:
+    if _inproc_enabled():
+        try:
+            return _run_docs_inproc(q, limit, mode, query_vec)
+        except Exception:
+            pass
     # hybrid blends the embedding cosine: sections that never contain the
     # query word can rank (semantic recall). --bm25 = lexical leg only —
     # every hit contains the word (operator toggle, key m).
@@ -427,6 +525,11 @@ def _run_docs(q: str, limit: int, mode: str = "hybrid", query_vec=None) -> tuple
 
 
 def _run_scripts(q: str, limit: int, mode: str = "hybrid", query_vec=None) -> tuple[list[Hit], str]:
+    if _inproc_enabled():
+        try:
+            return _run_scripts_inproc(q, limit, mode, query_vec)
+        except Exception:
+            pass
     argv = [sys.executable, "helpers/misc/script_query.py", q, "--limit", str(limit)]
     if mode == "bm25":
         argv.append("--bm25")
@@ -590,6 +693,11 @@ def parse_convo_json(raw: str, limit: int) -> list[Hit]:
 
 
 def _run_convo(q: str, limit: int, mode: str = "hybrid", query_vec=None) -> tuple[list[Hit], str]:
+    if _inproc_enabled():
+        try:
+            return _run_convo_inproc(q, limit, mode, query_vec)
+        except Exception:
+            pass
     argv = [sys.executable, "helpers/misc/convo_query.py", q, "--limit", str(limit)]
     if mode == "bm25":
         argv.append("--bm25")
@@ -629,6 +737,11 @@ def parse_git_json(raw: str, limit: int) -> list[Hit]:
 
 
 def _run_git(q: str, limit: int, mode: str = "hybrid", query_vec=None) -> tuple[list[Hit], str]:
+    if _inproc_enabled():
+        try:
+            return _run_git_inproc(q, limit, mode, query_vec)
+        except Exception:
+            pass
     argv = [sys.executable, "helpers/misc/git_query.py", q, "--limit", str(limit)]
     if mode == "bm25":
         argv.append("--bm25")
@@ -1792,6 +1905,26 @@ def _run_verify_hits(
     )
 
 
+
+_REPORT_LINE_CACHE: dict[tuple[str, int], list[str]] = {}
+
+
+def _cached_report_lines(rel: str) -> list[str]:
+    """Mtime-keyed cache of report file lines (S7): avoids re-reading the
+    59.8 MB report corpus on every query in a long-lived process."""
+    p = REPO_ROOT / rel
+    try:
+        mtime = int(p.stat().st_mtime_ns)
+    except OSError:
+        return p.read_text(encoding="utf-8", errors="replace").splitlines()
+    key = (rel, mtime)
+    cached = _REPORT_LINE_CACHE.get(key)
+    if cached is None:
+        cached = p.read_text(encoding="utf-8", errors="replace").splitlines()
+        _REPORT_LINE_CACHE[key] = cached
+    return cached
+
+
 def _run_reports(q: str, limit: int, mode: str = "hybrid", query_vec=None) -> tuple[list[Hit], str]:
     """Reports lane: verbs select a file, text filters rows, empty = overview."""
     verb, text = _split_report_verb(q)
@@ -1803,7 +1936,7 @@ def _run_reports(q: str, limit: int, mode: str = "hybrid", query_vec=None) -> tu
     for name, rel, kind in files:
         disp = _report_display(name, rel)
         p = REPO_ROOT / rel
-        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = _cached_report_lines(rel)
         if verb is None and not text:
             # Comprehensive view: one overview row per report copy.
             summary = parse_report_summary(p)
