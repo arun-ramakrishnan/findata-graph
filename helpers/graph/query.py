@@ -5758,7 +5758,7 @@ def _note_matrix_cached() -> tuple[Any, Any] | None:
     return matrix, norms2
 
 
-def _path_level_knn_matrix(
+def _path_level_knn_matrix(  # noqa: C901  # SQL-distance parity + best-section reduction
     matrix: Any,
     ref_path: str,
     dim: int,

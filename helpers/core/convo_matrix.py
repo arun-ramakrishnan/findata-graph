@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Persisted float32 embedding matrix for convo_search (S-convo-matrix).
 
 Mirrors helpers.core.embed_matrix.EmbedMatrixStore but tailored to the
@@ -44,7 +45,9 @@ def _maxlen(xs: list[str]) -> int:
 def refresh_convo_matrix(db_path, model_label=None, dims=None) -> dict:
     """Rebuild the persisted matrix from the live convo_search store."""
     db_path = Path(db_path)
-    con = duckdb.connect(str(db_path), read_only=True)
+    from helpers.core.duckdb_shared import memory_cap_config
+
+    con = duckdb.connect(str(db_path), read_only=True, **memory_cap_config())
     try:
         rows = con.execute(
             "SELECT harness, part_id, provenance, agent, part_type, "
@@ -52,14 +55,10 @@ def refresh_convo_matrix(db_path, model_label=None, dims=None) -> dict:
             "WHERE embedding IS NOT NULL ORDER BY rowid"
         ).fetchall()
         if model_label is None:
-            mr = con.execute(
-                "SELECT value FROM convo_meta WHERE key = 'embed_model'"
-            ).fetchall()
+            mr = con.execute("SELECT value FROM convo_meta WHERE key = 'embed_model'").fetchall()
             model_label = mr[0][0] if mr else None
         if dims is None:
-            dr = con.execute(
-                "SELECT value FROM convo_meta WHERE key = 'embed_dims'"
-            ).fetchall()
+            dr = con.execute("SELECT value FROM convo_meta WHERE key = 'embed_dims'").fetchall()
             dims = int(dr[0][0]) if dr else None
     finally:
         con.close()
@@ -76,9 +75,7 @@ def refresh_convo_matrix(db_path, model_label=None, dims=None) -> dict:
         [1 if r[5] is True else (0 if r[5] is False else -1) for r in rows],
         dtype=np.int8,
     )
-    bili_tier = np.array(
-        [int(r[6]) if r[6] is not None else -128 for r in rows], dtype=np.int8
-    )
+    bili_tier = np.array([int(r[6]) if r[6] is not None else -128 for r in rows], dtype=np.int8)
     emb = np.array([list(r[7]) for r in rows], dtype=np.float32)
     if dims is None:
         dims = int(emb.shape[1])
@@ -118,7 +115,7 @@ def refresh_convo_matrix(db_path, model_label=None, dims=None) -> dict:
     return {"count": int(emb.shape[0]), "dims": int(dims), "rebuilt": True}
 
 
-def load_convo_matrix(con, dims):
+def load_convo_matrix(con, dims):  # noqa: C901  # six independent staleness gates before mmap load
     """Return an entry dict compatible with convo_query._load_matrix's output,
     or None if the persisted matrix is missing/stale/unusable."""
     import json as _json
@@ -133,7 +130,7 @@ def load_convo_matrix(con, dims):
         return None
     try:
         meta = _json.loads(paths["meta"].read_text())
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return None
     if int(meta.get("dims", -1)) != int(dims):
         return None
@@ -144,9 +141,7 @@ def load_convo_matrix(con, dims):
 
     # model staleness
     try:
-        rows = con.ddb.execute(
-            "SELECT value FROM convo_meta WHERE key = 'embed_model'"
-        ).fetchall()
+        rows = con.ddb.execute("SELECT value FROM convo_meta WHERE key = 'embed_model'").fetchall()
         stored_model = rows[0][0] if rows else None
     except Exception:
         stored_model = None
@@ -187,7 +182,7 @@ def load_convo_matrix(con, dims):
         bili_active_arr = np.load(paths["bili_active"], allow_pickle=False)
         bili_tier_arr = np.load(paths["bili_tier"], allow_pickle=False)
         norms = np.load(paths["norms"], allow_pickle=False)
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return None
 
     # Keep metadata as numpy arrays; pyarrow compute converts on demand and

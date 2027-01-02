@@ -1442,9 +1442,14 @@ class DatabaseIntegrityChecker:
             # Editions follow the OCR filename convention, not the entity-
             # naming one (5 live stems legitimately break PascalCase — same
             # rationale as the filename exemption in validate_file_path).
+            # Paper trial nodes follow the brief-note URL-slug convention
+            # (kebab-case; paper_graph_nodes_prov_briefs_trial S2 sets
+            # normalized_name = slug, matching References/Papers/<slug>.md
+            # and the /references/papers/<slug> permalink), so the
+            # underscore/PascalCase entity regex does not apply to them.
             if (
                 nn
-                and etype != "edition"
+                and etype not in ("edition", "paper")
                 and (not name_ok.match(nn) or "__" in nn or nn.endswith("_"))
             ):
                 bad_format.append({"name": name, "normalized_name": nn})

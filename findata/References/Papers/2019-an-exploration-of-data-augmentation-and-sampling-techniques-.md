@@ -6,8 +6,8 @@ paper_id: arxiv:1912.02145
 tags:
 - entity_type/paper
 - topic/knowledge_graph_qa
-created: '2027-01-01'
-last_modified: '2027-01-01'
+created: '2027-01-02'
+last_modified: '2027-01-02'
 generated:
   by: helpers/misc/paper_briefs.py/trial-1
   at: '2027-01-01T00:00:00+00:00'

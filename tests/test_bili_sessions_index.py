@@ -399,11 +399,9 @@ class TestSinceAcceptsRanges:
         # Use a date ~30 days ago so the row stays "older than 1d but inside
         # 1y" regardless of when the test runs (hardcoding a calendar date
         # broke once the year rolled over).
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta
 
-        mid = (datetime.now(UTC) - timedelta(days=30)).strftime(
-            "%Y-%m-%dT00:00:00Z"
-        )
+        mid = (datetime.now(UTC) - timedelta(days=30)).strftime("%Y-%m-%dT00:00:00Z")
         rows = [{"session": "ses_mid", "last_seen": mid}]
         _, short = self._run(monkeypatch, capsys, ["--since", "1d"], rows)
         _, long = self._run(monkeypatch, capsys, ["--since", "1y"], rows)

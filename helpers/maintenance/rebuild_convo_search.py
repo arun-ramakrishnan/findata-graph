@@ -1239,7 +1239,7 @@ def _apply_write_window(
             con.close()
 
 
-def rebuild(
+def rebuild(  # noqa: C901  # incremental/full/check windows + embed/meta/matrix phases
     db_path: Path, write: bool = True, incremental: bool = False, compact: bool = False
 ) -> dict:
     """The S2 core. ``--check`` (write=False) never resolves the embedder.
@@ -1376,7 +1376,7 @@ def rebuild(
         from helpers.core import convo_matrix as _cm
 
         _cm.refresh_convo_matrix(db_path, model_label=model_label, dims=dims)
-    except Exception:  # noqa: BLE001  # matrix refresh must not fail the rebuild
+    except Exception:  # noqa: BLE001, S110  # matrix refresh must not fail the rebuild
         pass
     if "timing" in cstats:
         result["embed_cache_timing"] = cstats["timing"]

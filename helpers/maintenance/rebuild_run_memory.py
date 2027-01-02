@@ -47,7 +47,9 @@ GATE_RUNS_DB = _REPO_ROOT / "outputs" / "gate_runs.duckdb"
 PAPER_ARCHIVE_DIR = _REPO_ROOT / "memory" / "data" / "literature"
 # Bump when extraction rules or the normalized row shape change, so --check
 # notices a code-only change without waiting for the corpus mtime to move.
-EXTRACTOR_VERSION = 1
+# v2: gate-run freshness no longer follows gate_runs.duckdb's file mtime,
+# which maintenance timing (maint_runs/maint_phases) rewrites on every CLI.
+EXTRACTOR_VERSION = 2
 
 _WS = re.compile(r"\s+")
 
@@ -164,15 +166,46 @@ def _source_signature() -> str:
     h = hashlib.sha256()
     h.update(f"extractor:v{EXTRACTOR_VERSION}\n".encode())
     paths = [*_corpus_files(), *_archive_files()]
-    gate = Path(GATE_RUNS_DB)
-    if gate.exists():
-        paths.append(gate)
     for p in sorted(set(paths)):
         try:
             st = p.stat()
         except OSError:
             continue
         h.update(f"{p}|{st.st_size}|{st.st_mtime_ns}\n".encode())
+
+    # Gate-run summaries are read from outputs/gate_runs.duckdb, but that DB
+    # is also the maint_timing ledger: every timed maintenance CLI appends to
+    # maint_runs/maint_phases and rewrites the file mtime even when the gate
+    # runs themselves are unchanged. Hash the gate-run rows' content instead
+    # of the file mtime so a maintenance check cannot invalidate itself.
+    gate = Path(GATE_RUNS_DB)
+    if gate.exists():
+        try:
+            from helpers.core.duckdb_shared import memory_cap_config
+
+            con = duckdb.connect(str(gate), read_only=True, **memory_cap_config())
+            try:
+                tables = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
+                if "runs" in tables:
+                    rows = con.execute(
+                        "SELECT run_id, src_rel, wt, gate, started_at, generated_at, "
+                        "elapsed_s, exit_code, commit_sha, summary, complete "
+                        "FROM runs ORDER BY run_id"
+                    ).fetchall()
+                    h.update(f"gate_runs={len(rows)}\n".encode())
+                    for row in rows:
+                        h.update(repr(row).encode() + b"\\n")
+                else:
+                    st = gate.stat()
+                    h.update(f"{gate}|{st.st_size}|{st.st_mtime_ns}\n".encode())
+            finally:
+                con.close()
+        except Exception:  # noqa: S110  # best-effort signature; fall back to file stat
+            try:
+                st = gate.stat()
+                h.update(f"{gate}|{st.st_size}|{st.st_mtime_ns}\n".encode())
+            except OSError:
+                pass
     return h.hexdigest()
 
 

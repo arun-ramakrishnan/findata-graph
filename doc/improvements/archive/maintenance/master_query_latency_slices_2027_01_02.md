@@ -95,3 +95,42 @@ Key FTS finding: an unresolved token contributes zero to `match_bm25` (OR semant
 - Persisted matrix is derived state; staleness gate must reject any mismatch or the lane silently searches a stale space.
 - FTS skip changes a long-standing "any unresolvable → macro" contract; callers' total-count semantics rely on OR equivalence (verified for match_bm25).
 - In-process legs (S6) touch thread-safety of DuckDB connections; keep subprocess default until measured.
+
+## 6. Gate convergence addendum (2027-01-02)
+
+Full `make qa` run 5365 (started 09:08, commit `9c82346e7`, stack top the operator-created empty `blnk` patch) ran after S1–S8. It reported 10 failed pytest nodes plus red lint / md-lint / types / integrity_check / snapshot_check legs. Fixes stayed in the working tree per the paper-trial proposal's operator decision (leave `blnk` untouched; operator owns staging/commit/patch distribution).
+
+### FTS leg audit (the requested detailed check)
+
+The S2 change gave unresolved/all-unresolved tokens a concrete empty result, `([], "topk")` / `0`, instead of forcing the macro fallback. Every `fts_topk` caller was audited for the empty-page contract:
+
+- `helpers/maintenance/rebuild_doc_search.py`: initializes `page = []` before the id fetch; empty top-k proceeds to the cosine union. OK.
+- `helpers/maintenance/rebuild_script_search.py`: initialized `page = None`; an empty top-k list left it `None`, and `if page is None: return bm25-empty` fired before cosine extras. This was the `tests/test_script_query_duckdb.py::test_kind_and_area_filters` regression. Fixed by initializing `page = []` in the top-k branch with an explanatory comment.
+- `helpers/maintenance/rebuild_git_search.py` and `helpers/maintenance/rebuild_memory_search.py`: their `_*_topk_page` helpers explicitly return `([], "topk")` on zero ids; callers invoke the macro only when mode is not `topk`, then continue to cosine. OK.
+- `helpers/misc/note_query.py`: empty `nids` produces an empty lexical row set while its count/blend path remains intact; `tests/test_note_query_duckdb.py` passed.
+- `helpers/misc/convo_query.py`: the FTS helper returns an empty lexical-leg list independently; fusion still receives the cosine leg. OK.
+
+Conclusion: no additional FTS slice was needed; the only caller defect was the script empty-page initialization.
+
+### Other QA fixes
+
+- Ruff: formatted the ten files flagged by the footprint gate; removed unused imports (`timezone`, `os`, `json`, `plan`), added E402 noqa to repo-root bootstrap imports, and removed an unused `topic_labels` local. `ruff check .` and `ruff format --check .` are clean.
+- Types: corrected `paper_briefs._render` to `-> tuple[str, str]`; fixed the in-process git lane's constant (`rgs.GIT_SEARCH_DB`, not nonexistent `rgs.GIT_DB`). `ty` on `helpers app.py` and `make types-tests` both exit 0.
+- Centrality parity: the paper trial had added `studies` only to `algorithms.EDGE_TYPES_EXCLUDED_FROM_CENTRALITY`; mirrored it into `scipy_bridge.PAPER_HUB_EDGE_TYPES` / `LANE_EXCLUDED_EDGE_TYPES`, `l1_betweenness.INDEX_NOISE`, and `l1_mst.INDEX_NOISE`; updated the pinned default tuple in `tests/test_centrality_projection.py`.
+- Paper frontmatter/template pairing: added `x-template` to `doc/okf/frontmatter.paper.v1.json`, created `doc/templates/paper_note.yaml`, registered it in `tests/test_templates.py` `PAIRINGS` and `doc/templates/README.md`, added the missing OKF `status` / `verified` properties and `stale_after` annotation, and regenerated `doc/okf/frontmatter_keys.md`.
+- Integrity: paper entities use the proposal-prescribed kebab URL slug as `normalized_name`; `check_normalization` now exempts `entity_type='paper'` from the underscore/PascalCase regex under the existing edition-filename precedent. Integrity exit 0 (22 bad-format rows cleared).
+- Answerability bank: the provenance pin for distinct `graph_edges.agent_id` values moved `11 → 12` because `derive_paper_graph_trial` became the twelfth writing agent (38 `studies` edges).
+- Convo matrix guard: switched its raw DuckDB connect to `**memory_cap_config()` and added the missing helper shebang.
+- Snapshot: `make snapshot` re-captured the live derived state. The QA-visible row drift was `v_note_embeddings` / `note_search` 19,447 → 19,601 and `note_search_meta` 1,415 → 1,437 (the #633 graph/note rebuild); the full DuckDB parquet export also captured same-count graph/centrality content from the preceding paper-trial and #633 rebuilds. `snapshot_db.py --check` now exits 0 (80 parquet tables + 9 source tables + 3 note tables OK).
+
+### Advisory run 5368 and lint-audit follow-up
+
+Advisory run 5368 initially failed `ty-tests`, `doc/script/note-search-check`, `convo-fresh-check`, and `lint-audit`; `live-invariants`, `frontend-check`, `graph-algos`, `analytics`, `perf-smoke`, `csr-fresh`, and `hyper-*` passed. After the run, the new C901/S110 audit findings were resolved with scoped `noqa: C901` / `noqa: S110` annotations (all flagged functions are genuinely over threshold) and the test typing/import issues were fixed; `ruff check --select S,UP,C901 .` and `make types-tests` now pass. The doc/script/note search-check reds are the expected mid-arc staleness from fixing docs/code after the Phase-0 APPLY and are closed by the Phase-3 second APPLY. `convo-fresh-check` is the documented chronic live-harness/bili-index drift and is PARKED, not chased.
+
+Validation after the fix loop: the ten originally failed nodes were rerun (the only follow-up was formatting, then `tests/test_lint_gates.py` 5/5); a broader targeted batch covering paper briefs/trial, bili sessions, master/search/TUI, script, convo, doc, git, memory, and note DuckDB suites passed 289 tests; static checks, integrity, snapshot check, md-lint, default ruff, audit ruff, helper `ty`, and `types-tests` all exit 0.
+
+Perf ran once as perf run 5371 (started 10:47:43, wall 255.5 s). Its correctness/preflight legs all passed (`integrity_check` 4.27 s, `verify_notes` 0.75 s, `sync_tags` 1.59 s, `static_checks` 4.75 s, `snapshot_check` 4.14 s, plus graph pagerank/L1/louvain/betweenness/eigenvector/link/graph-rebuild). The runner then printed `⚠ contention mid-run: load1 4.01 > 4 cores (box saturated)` and marked every row from `graph_mst` onward `WARN(contended)`: final table 12/38 passed, 26 contended warns; `make perf` exited through `make: *** [Makefile:265: perf] Error 3` (make shell status 2). Per gates.md these timing numbers are PARKED and were not rerun; no non-timing perf assertion/crash failed.
+
+### Close-out index ordering
+
+The Phase-3 convergence APPLYs both exited 0: `make search-fresh APPLY=1 ARGS=--allow-stale` at 10:56 and `make convo-fresh APPLY=1 ARGS=--allow-stale` at 10:58 (incremental convo rebuild: 19/19 parts embedded, 289,933 total). The subsequent plain `make search-fresh` check still exited 1 for two index-state/ordering reasons, not product failures. First, the operator folded the working tree into the top StGit collector `qa_runs` after the search APPLY, so `rebuild_git_search --check` saw the rewritten commit as `1 new, 1 deleted`; every later `stg refresh`/`stg edit` rewrites HEAD and the git-search leg must reconcile once more after the final message edit. Second, `rebuild_run_memory._source_signature()` hashes the harvested conversation parquets (`_corpus_files()`) plus `outputs/gate_runs.duckdb`; the `search-fresh` run-memory leg therefore ran before `convo-fresh` rewrote five conversation parquets, leaving its stored signature stale. The final close-out sequence is: finish the collector contents/message, run the final git-search APPLY, run the run-memory write leg after convo harvest, then prove the plain seven-leg search check exits 0. `convo-fresh-check` itself remains PARKED because this live session continues to drift after its one close-out APPLY.

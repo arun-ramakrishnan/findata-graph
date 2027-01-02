@@ -38,7 +38,7 @@ from helpers.graph.edge_projection import edge_rows  # noqa: E402
 # the backbone. Mirrors algorithms.EDGE_TYPES_EXCLUDED_FROM_CENTRALITY
 # (a parity test pins the sets equal).
 # `cited_in` joined the same day (co-citation stars): one set, four homes.
-INDEX_NOISE = frozenset({"listed_on_index", "listed_in", "home_country", "cited_in"})
+INDEX_NOISE = frozenset({"listed_on_index", "listed_in", "home_country", "cited_in", "studies"})
 
 
 def load_projection(db_path=str(DEFAULT_DB_PATH)):

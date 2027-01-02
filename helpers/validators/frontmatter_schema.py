@@ -498,7 +498,7 @@ def _okf_newsletter_shape(fm: dict, rel: str, root: Path) -> list[str]:
 
 def _okf_group(p, findata) -> str:
     """Census group for a note: derived tree, OCR-source tree, or other."""
-    rel_parts = p.parts[len(findata.parts):]
+    rel_parts = p.parts[len(findata.parts) :]
     top = rel_parts[0] if rel_parts else ""
     nested = "/".join(rel_parts[:2]) if len(rel_parts) >= 2 else top
     if top in ("Companies", "Sectors", "Super_Sectors", "References"):
@@ -524,7 +524,7 @@ def _okf_visit_note(p, findata, root, rel, fatal, advisory, tiers, stale, pre_ro
         # Raw PyYAML loads ISO timestamps as datetime OBJECTS (even the
         # Z-suffixed form) — normalize to strings before any inspection.
         fm = _normalize(fm)
-    rel_parts = p.parts[len(findata.parts):]
+    rel_parts = p.parts[len(findata.parts) :]
     # DIR_TO_TYPE keys may be nested (e.g. "References/Papers"); try the
     # longest matching prefix first so nested trees win over their parent.
     top_type = None
@@ -533,10 +533,7 @@ def _okf_visit_note(p, findata, root, rel, fatal, advisory, tiers, stale, pre_ro
         if key in DIR_TO_TYPE:
             top_type = DIR_TO_TYPE[key]
             break
-    in_schema_tree = (
-        p.parts[: len(findata.parts)] == findata.parts
-        and top_type is not None
-    )
+    in_schema_tree = p.parts[: len(findata.parts)] == findata.parts and top_type is not None
     if fm is None:
         if in_schema_tree:
             # B1 hard contract (the schema check above already fatals on

@@ -110,6 +110,12 @@ PLACE_HUB_EDGE_TYPES = ("listed_in", "home_country")
 # carries 401 edges (12 with a quote count) and ranked betweenness #1 at
 # 9x the top company. Notes are attributes (D21), not brokers.
 NOTE_HUB_EDGE_TYPES = ("cited_in",)
+# Literature trial lane (paper_graph_nodes_prov_briefs_trial S1/S2):
+# `studies` edges are paper -> research_topic metadata links. They join the
+# same ranking-isolation family so trial nodes cannot reshape company
+# centrality; the centrality parity test mirrors this tuple into
+# algorithms/l1_betweenness/l1_mst.
+PAPER_HUB_EDGE_TYPES = ("studies",)
 # The served closeness/harmonic lane's exclusion, and the default of
 # load_centrality_projection. The lane kept `listed_on_index` through
 # 2026-12-05 (scipy_routing_dispatch, 2026-10-02 ruling; unifying was
@@ -118,7 +124,9 @@ NOTE_HUB_EDGE_TYPES = ("cited_in",)
 # the widened contract 9 of the top-10 closeness scores were indices
 # (`Nifty 1000` 0.429). One rule for every dyadic centrality — a parity
 # test pins this set equal to algorithms.EDGE_TYPES_EXCLUDED_FROM_CENTRALITY.
-LANE_EXCLUDED_EDGE_TYPES = ("listed_on_index",) + PLACE_HUB_EDGE_TYPES + NOTE_HUB_EDGE_TYPES
+LANE_EXCLUDED_EDGE_TYPES = (
+    ("listed_on_index",) + PLACE_HUB_EDGE_TYPES + NOTE_HUB_EDGE_TYPES + PAPER_HUB_EDGE_TYPES
+)
 # PPR-specific projection exclusions (operator: "yes it is producing noise.
 # Drop listed_in and lets see", 2026-11-06): the baseline
 # load_centrality_projection exclusion set plus the place hubs — a country

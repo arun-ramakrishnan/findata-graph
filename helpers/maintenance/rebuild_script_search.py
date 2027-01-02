@@ -2275,9 +2275,15 @@ def _search_scripts_duckdb(  # noqa: C901  # search: topk/macro/fallback ladder
         where_extra=where_extra,
         params_extra=params_extra,
     )
-    page = None
+    page: list | None = None
     if topk_mode == "topk" and rows is not None:
         ids = [rid for rid, _s in rows]
+        # An empty top-k (all tokens unresolved, or zero postings after a
+        # filter) is a valid empty PAGE, not "top-k unavailable": leaving
+        # page=None makes the guard below return before the cosine extras
+        # can answer (regression from the unresolved-token macro skip,
+        # caught by test_kind_and_area_filters 2027-01-02).
+        page = []
         if ids:
             ph = ", ".join("?" for _ in ids)
             by_id = {

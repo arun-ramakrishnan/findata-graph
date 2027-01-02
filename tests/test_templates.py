@@ -60,6 +60,10 @@ PAIRINGS = {
         "doc/okf/frontmatter.newsletter.v1.json",
         "doc/templates/newsletter_note.yaml",
     ),
+    "paper": (
+        "doc/okf/frontmatter.paper.v1.json",
+        "doc/templates/paper_note.yaml",
+    ),
     "proposal": ("doc/okf/frontmatter.proposal.v1.json", "doc/templates/proposal.md"),
 }
 

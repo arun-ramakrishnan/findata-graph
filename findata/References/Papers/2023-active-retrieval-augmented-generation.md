@@ -5,8 +5,8 @@ paper_id: doi:10.18653/v1/2023.emnlp-main.495
 tags:
 - entity_type/paper
 - topic/retrieval_augmented_generation
-created: '2027-01-01'
-last_modified: '2027-01-01'
+created: '2027-01-02'
+last_modified: '2027-01-02'
 generated:
   by: helpers/misc/paper_briefs.py/trial-1
   at: '2027-01-01T00:00:00+00:00'

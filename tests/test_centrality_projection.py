@@ -149,4 +149,5 @@ def test_exclusion_mirrors_are_pinned_equal():
         "listed_on_index",
         *scipy_bridge.PLACE_HUB_EDGE_TYPES,
         *scipy_bridge.NOTE_HUB_EDGE_TYPES,
+        *scipy_bridge.PAPER_HUB_EDGE_TYPES,
     )

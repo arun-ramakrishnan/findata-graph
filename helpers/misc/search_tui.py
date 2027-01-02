@@ -407,7 +407,6 @@ def _query_vector_arg(query_vec) -> list[str]:
     return ["--query-vector", query_vec.to_json()]
 
 
-
 def _inproc_enabled() -> bool:
     return os.environ.get("MASTER_QUERY_INPROCESS", "0") == "1"
 
@@ -424,7 +423,9 @@ def _run_docs_inproc(q, limit, mode, query_vec=None):
         try:
             if not rds.doc_index_ready(conn):
                 return [], "doc_search sidecar missing/stale — refresh from the index monitor (i)"
-            res = rds.search_docs(conn, q, limit=limit, hybrid=(mode != "bm25"), query_vec=query_vec)
+            res = rds.search_docs(
+                conn, q, limit=limit, hybrid=(mode != "bm25"), query_vec=query_vec
+            )
         finally:
             conn.close()
     except Exception as e:  # pragma: no cover - defensive
@@ -445,7 +446,9 @@ def _run_scripts_inproc(q, limit, mode, query_vec=None):
     try:
         conn = rss.connect_script_db(db)
         try:
-            res = rss.search_scripts(conn, q, limit=limit, hybrid=(mode != "bm25"), query_vec=query_vec)
+            res = rss.search_scripts(
+                conn, q, limit=limit, hybrid=(mode != "bm25"), query_vec=query_vec
+            )
         finally:
             conn.close()
     except Exception as e:  # pragma: no cover - defensive
@@ -460,13 +463,15 @@ def _run_git_inproc(q, limit, mode, query_vec=None):
     from helpers.maintenance import rebuild_git_search as rgs
     import json as _json
 
-    db = rgs.GIT_DB
+    db = rgs.GIT_SEARCH_DB
     if not db.exists():
         return [], "git_search index missing/stale — rebuild_git_search.py"
     try:
         conn = rgs.connect_git_db(db)
         try:
-            res = rgs.search_commits(conn, q, limit=limit, hybrid=(mode != "bm25"), query_vec=query_vec)
+            res = rgs.search_commits(
+                conn, q, limit=limit, hybrid=(mode != "bm25"), query_vec=query_vec
+            )
         finally:
             conn.close()
     except Exception as e:  # pragma: no cover - defensive
@@ -504,7 +509,7 @@ def _run_docs(q: str, limit: int, mode: str = "hybrid", query_vec=None) -> tuple
     if _inproc_enabled():
         try:
             return _run_docs_inproc(q, limit, mode, query_vec)
-        except Exception:
+        except Exception:  # noqa: S110  # subprocess fallback is intentional
             pass
     # hybrid blends the embedding cosine: sections that never contain the
     # query word can rank (semantic recall). --bm25 = lexical leg only —
@@ -528,7 +533,7 @@ def _run_scripts(q: str, limit: int, mode: str = "hybrid", query_vec=None) -> tu
     if _inproc_enabled():
         try:
             return _run_scripts_inproc(q, limit, mode, query_vec)
-        except Exception:
+        except Exception:  # noqa: S110  # subprocess fallback is intentional
             pass
     argv = [sys.executable, "helpers/misc/script_query.py", q, "--limit", str(limit)]
     if mode == "bm25":
@@ -696,7 +701,7 @@ def _run_convo(q: str, limit: int, mode: str = "hybrid", query_vec=None) -> tupl
     if _inproc_enabled():
         try:
             return _run_convo_inproc(q, limit, mode, query_vec)
-        except Exception:
+        except Exception:  # noqa: S110  # subprocess fallback is intentional
             pass
     argv = [sys.executable, "helpers/misc/convo_query.py", q, "--limit", str(limit)]
     if mode == "bm25":
@@ -740,7 +745,7 @@ def _run_git(q: str, limit: int, mode: str = "hybrid", query_vec=None) -> tuple[
     if _inproc_enabled():
         try:
             return _run_git_inproc(q, limit, mode, query_vec)
-        except Exception:
+        except Exception:  # noqa: S110  # subprocess fallback is intentional
             pass
     argv = [sys.executable, "helpers/misc/git_query.py", q, "--limit", str(limit)]
     if mode == "bm25":
@@ -1903,7 +1908,6 @@ def _run_verify_hits(
         f"{name} {d.get('total_files', 0)} files · "
         f"{d.get('errors', 0)} errors · {d.get('warnings', 0)} warnings"
     )
-
 
 
 _REPORT_LINE_CACHE: dict[tuple[str, int], list[str]] = {}

@@ -720,7 +720,7 @@
         "sql": "SELECT COUNT(DISTINCT agent_id) AS n FROM sqlite__graph_edges WHERE agent_id IS NOT NULL"
       },
       "expected": [
-        "11"
+        "12"
       ]
     },
     {

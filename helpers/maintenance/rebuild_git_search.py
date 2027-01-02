@@ -1433,7 +1433,7 @@ def _cosine_query_vector(conn: sqlite3.Connection, q: str, query_vec: object) ->
         return None
 
 
-def _cosine_leg(
+def _cosine_leg(  # noqa: C901  # head/body-chunk max scoring, embedder/dim degradation
     conn: sqlite3.Connection, q: str, query_vec: object = None
 ) -> tuple[list[tuple[int, float]], dict[int, float], set[int]]:
     """Cosine ranking over head + body-chunk vectors: a row's score is

@@ -81,7 +81,7 @@ BETWEENNESS_METRIC = "betweenness_centrality"
 #: algorithms.EDGE_TYPES_EXCLUDED_FROM_CENTRALITY — a parity test pins
 #: the two sets equal.
 # `cited_in` joined the same day (co-citation stars): one set, four homes.
-INDEX_NOISE = frozenset({"listed_on_index", "listed_in", "home_country", "cited_in"})
+INDEX_NOISE = frozenset({"listed_on_index", "listed_in", "home_country", "cited_in", "studies"})
 
 
 def load_projection(db_path: str | Path = DEFAULT_DB_PATH):

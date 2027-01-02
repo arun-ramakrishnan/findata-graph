@@ -75,6 +75,7 @@ def test_fts_topk_skips_unresolved_token(tmp_path):
         id_column="id",
     )
     assert mode == "topk"
+    assert rows is not None
     assert {r[0] for r in rows} == {1, 2}
 
     # all-unresolved returns empty topk (not macro)
@@ -103,16 +104,13 @@ def test_make_gemma_query_vector_returns_none_when_unavailable(monkeypatch):
     from helpers.maintenance import rebuild_common as rbc
 
     # Force gemma unavailable
-    try:
-        import helpers.core.gemma_embedder as ge
-        monkeypatch.setattr(ge, "available", lambda: False)
-    except Exception:
-        pass
+    import helpers.core.gemma_embedder as ge
+
+    monkeypatch.setattr(ge, "available", lambda: False)
     assert rbc.make_gemma_query_vector("hello") is None
 
 
 def test_inproc_env_flag_gates_search_tui(monkeypatch):
-    import os
     from helpers.misc import search_tui as st
 
     monkeypatch.setenv("MASTER_QUERY_INPROCESS", "0")

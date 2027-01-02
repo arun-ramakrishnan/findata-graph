@@ -1,0 +1,38 @@
+# schema: doc/okf/frontmatter.paper.v1.json
+# Seed for findata/References/Papers/<year>-<slug>.md frontmatter. The
+# paper brief producer (helpers/misc/paper_briefs.py) renders this shape;
+# this seed exists so the schema has a paired, gate-checked example.
+# Structural contract: the JSON Schema above (additionalProperties: false),
+# enforced by helpers/validators/frontmatter_schema.py under make
+# static-checks. This seed's keys are a SUBSET of the schema's properties —
+# a rogue key in a seed is a bug in the seed (tests/test_templates.py).
+---
+title: "{paper_title}"
+type: paper                    # const 'paper' in References/Papers/
+paper_id: "arxiv:YYYY.NNNNN"    # work_id from memory/papers.duckdb
+tags:
+- "entity_type/paper"
+- "topic/{topic_slug}"
+created: "YYYY-MM-DD"           # quoted — unquoted YAML parses dates into date objects
+last_modified: "YYYY-MM-DD"
+permalink: "/references/papers/{paper_slug}"
+authors:
+- "{author_name}"
+year: 2026
+venue: "{venue}"
+doi: "10.0000/{doi}"
+arxiv_id: "YYYY.NNNNN"
+url: "https://arxiv.org/abs/YYYY.NNNNN"
+status: "draft"                 # draft | stable | deprecated; absent = stable
+stale_after: "YYYY-MM-DD"       # OKF v0.2 absolute stale date
+generated:
+  by: "helpers/misc/paper_briefs.py/trial-1"
+  at: "YYYY-MM-DDTHH:MM:SS+00:00"
+sources:
+- id: "paper-record"
+  resource: "{paper_url_or_archive_path}"
+  title: "{source_title}"
+verified:
+- by: "human:{reviewer_id}"
+  at: "YYYY-MM-DDTHH:MM:SS+00:00"
+---

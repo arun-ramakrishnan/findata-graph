@@ -20,6 +20,7 @@ pairing is a conscious, reviewable edit.
 | sector_note.yaml | doc/okf/frontmatter.sector.v1.json | frontmatter_schema | make static-checks |
 | super_sector_note.yaml | doc/okf/frontmatter.super_sector.v1.json | frontmatter_schema | make static-checks |
 | newsletter_note.yaml | doc/okf/frontmatter.newsletter.v1.json | frontmatter_schema | make static-checks |
+| paper_note.yaml | doc/okf/frontmatter.paper.v1.json | frontmatter_schema | make static-checks |
 | python_module.py | pyproject.toml [tool.ruff] | tests/test_templates.py | make lint + lint-audit (qa) |
 | test_module.py | pytest.ini + ruff S101 ignore | tests/test_templates.py | default pytest (qa) |
 | ts_module.ts | tsconfig + esbuild bundle doctrine | tests/test_templates.py | advisory (frontend-check) |

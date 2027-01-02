@@ -3,22 +3,25 @@
 
 Default dry-run prints the plan; --apply writes (and regenerates) the notes.
 """
+
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import re
 import sys
-from datetime import datetime, timezone, UTC
+from datetime import datetime, UTC
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from helpers.core.db import connect as connect_research
-from helpers.maintenance.rebuild_paper_search import connect_paper_db, PAPER_DB
+from helpers.core.db import connect as connect_research  # noqa: E402  (repo-root sys.path bootstrap above)
+from helpers.maintenance.rebuild_paper_search import (  # noqa: E402
+    PAPER_DB,
+    connect_paper_db,
+)
 
 OUT_DIR = _REPO_ROOT / "findata" / "References" / "Papers"
 GENERATED_BY = "helpers/misc/paper_briefs.py/trial-1"
@@ -66,7 +69,10 @@ def _convo_refs(work_id: str):
     try:
         import duckdb
         from helpers.core.duckdb_shared import memory_cap_config
-        con = duckdb.connect(str(_REPO_ROOT / "memory" / "run_memory.duckdb"), read_only=True, **memory_cap_config())
+
+        con = duckdb.connect(
+            str(_REPO_ROOT / "memory" / "run_memory.duckdb"), read_only=True, **memory_cap_config()
+        )
         rows = con.execute(
             "SELECT ref_id, part_id, snippet, status FROM convo_paper_refs WHERE work_id=?",
             (work_id,),
@@ -82,7 +88,10 @@ def _runs_for_paper(work_id: str):
     try:
         import duckdb
         from helpers.core.duckdb_shared import memory_cap_config
-        con = duckdb.connect(str(_REPO_ROOT / "memory" / "run_memory.duckdb"), read_only=True, **memory_cap_config())
+
+        con = duckdb.connect(
+            str(_REPO_ROOT / "memory" / "run_memory.duckdb"), read_only=True, **memory_cap_config()
+        )
         rows = con.execute(
             "SELECT run_id, kind, command, status, commit_sha FROM runs "
             "WHERE outcome_summary LIKE ? LIMIT 5",
@@ -94,7 +103,7 @@ def _runs_for_paper(work_id: str):
         return []
 
 
-def _render(paper: dict) -> str:  # noqa: C901  # flat section builder; one branch per section family
+def _render(paper: dict) -> tuple[str, str]:  # noqa: C901  # flat section builder; one branch per section family
     work_id = paper["work_id"]
     title = paper.get("title") or work_id
     year = paper.get("year")
@@ -104,7 +113,12 @@ def _render(paper: dict) -> str:  # noqa: C901  # flat section builder; one bran
     now = STAMP or datetime.now(UTC).isoformat()
     topics = _paper_topics(work_id)
     identifiers = {}
-    for kind, col in (("doi", "doi"), ("arxiv", "arxiv_id"), ("pmid", "pmid"), ("openalex", "openalex_id")):
+    for kind, col in (
+        ("doi", "doi"),
+        ("arxiv", "arxiv_id"),
+        ("pmid", "pmid"),
+        ("openalex", "openalex_id"),
+    ):
         if paper.get(col):
             identifiers[kind] = paper[col]
 
@@ -121,7 +135,11 @@ def _render(paper: dict) -> str:  # noqa: C901  # flat section builder; one bran
         "last_modified": today,
         "generated": {"by": GENERATED_BY, "at": now},
         "sources": [
-            {"id": "archive", "resource": paper.get("raw_path") or "", "title": "harvested archive JSON"},
+            {
+                "id": "archive",
+                "resource": paper.get("raw_path") or "",
+                "title": "harvested archive JSON",
+            },
         ],
     }
     if paper.get("doi"):
@@ -143,7 +161,10 @@ def _render(paper: dict) -> str:  # noqa: C901  # flat section builder; one bran
     fm["permalink"] = f"/references/papers/{slug}"
 
     import yaml
-    fm_text = yaml.safe_dump(fm, sort_keys=False, allow_unicode=True, default_flow_style=False).strip()
+
+    fm_text = yaml.safe_dump(
+        fm, sort_keys=False, allow_unicode=True, default_flow_style=False
+    ).strip()
 
     # Body
     lines = []
@@ -205,7 +226,7 @@ def _render(paper: dict) -> str:  # noqa: C901  # flat section builder; one bran
     refs = _convo_refs(work_id)
     if refs:
         for r in refs:
-            lines.append(f"- `{r[1]}` ({r[3]}) — { (r[2] or '')[:120]}")
+            lines.append(f"- `{r[1]}` ({r[3]}) — {(r[2] or '')[:120]}")
     else:
         lines.append("_(no conversation references)_")
     lines.append("")

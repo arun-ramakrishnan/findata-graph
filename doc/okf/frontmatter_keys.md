@@ -140,3 +140,30 @@ Source: [`frontmatter.concept.v1.json`](frontmatter.concept.v1.json)
 | `title` | yes | string | min length 1 | Human-readable label; the registry value with underscores expanded. |
 | `type` | yes | string | always `concept` | Note type discriminator — always 'concept'. |
 | `verified` | no | array | items: string | OKF v0.2 §5.2/§5.3 — independent confirmations. Array (never bare map) at write time. |
+
+## paper
+
+Source: [`frontmatter.paper.v1.json`](frontmatter.paper.v1.json)
+
+| key | required | type | constraint | description |
+|---|---|---|---|---|
+| `arxiv_id` | no | string | min length 1 |  |
+| `authors` | no | array | items: min length 1 |  |
+| `created` | yes | string | pattern `^\d{4}-\d{2}-\d{2}$` | ISO calendar date (YYYY-MM-DD); PyYAML date objects are normalized to ISO strings before checking. |
+| `doi` | no | string | min length 1 |  |
+| `generated` | yes | object | — | OKF v0.2 §5.2 — who wrote this content and when (provenance). |
+| `last_modified` | yes | string | pattern `^\d{4}-\d{2}-\d{2}$` | ISO calendar date (YYYY-MM-DD); PyYAML date objects are normalized to ISO strings before checking. |
+| `openalex_id` | no | string | min length 1 |  |
+| `paper_id` | yes | string | min length 1 | work_id from papers.duckdb (e.g. arxiv:2506.06962). |
+| `permalink` | no | string | pattern `^/references/papers/[a-z0-9_-]+$` |  |
+| `pmid` | no | string | min length 1 |  |
+| `sources` | yes | array | items: string | OKF v0.2 §5.1 — materials this concept derives from. |
+| `stale_after` | no | string | pattern `^\d{4}-\d{2}-\d{2}$` | OKF v0.2 §5.5 — absolute stale date (YYYY-MM-DD). |
+| `status` | no | string | one of `draft`, `stable`, `deprecated` | OKF v0.2 §5.4 — lifecycle state; absent = stable. |
+| `tags` | yes | array | items: pattern `^[a-z0-9_]+/[a-z0-9_]+$`; min 1 item(s) | Namespaced lowercase tags (entity_type/paper, topic/<slug>, ...). |
+| `title` | yes | string | min length 1 | Paper title (display). |
+| `type` | yes | string | always `paper` | Note type discriminator — always 'paper'. |
+| `url` | no | string | min length 1 |  |
+| `venue` | no | string | min length 1 |  |
+| `verified` | no | array | items: string | OKF v0.2 §5.2/§5.3 — independent confirmations. Array (never bare map) at write time. |
+| `year` | no | integer | — |  |

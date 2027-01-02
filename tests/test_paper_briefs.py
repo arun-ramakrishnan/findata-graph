@@ -1,4 +1,5 @@
 """Tests for paper brief generation (S4)."""
+
 from __future__ import annotations
 
 import sys
@@ -47,6 +48,7 @@ def test_regenerate_byte_stable(tmp_path):
     # snapshot one file
     sample = sorted(OUT.glob("*.md"))[0]
     import os
+
     env = dict(os.environ)
     env["PAPER_BRIEFS_STAMP"] = "2027-01-01T00:00:00+00:00"
     subprocess.run(

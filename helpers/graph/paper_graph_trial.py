@@ -4,21 +4,25 @@
 Default dry-run; --apply writes through helpers.core.db.connect().
 Rollback: see proposal paper_graph_nodes_prov_briefs_trial_2027_01_01.md §6.
 """
+
 from __future__ import annotations
 
 import argparse
 import json
 import re
 import sys
-from datetime import datetime, timezone, UTC
+from datetime import datetime, UTC
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from helpers.core.db import connect
-from helpers.maintenance.rebuild_paper_search import connect_paper_db, PAPER_DB
+from helpers.core.db import connect  # noqa: E402  (repo-root sys.path bootstrap above)
+from helpers.maintenance.rebuild_paper_search import (  # noqa: E402
+    PAPER_DB,
+    connect_paper_db,
+)
 
 AGENT_ID = "derive_paper_graph_trial"
 AGENT_NAME = "derive_paper_graph_trial (paper graph trial S2/S3)"
@@ -82,7 +86,12 @@ def _topics_for_paper(paper: dict, topics: list[dict]) -> list[str]:
 
 def _identifiers(paper: dict) -> list[tuple[str, str]]:
     out = []
-    for kind, col in (("doi", "doi"), ("arxiv", "arxiv_id"), ("pmid", "pmid"), ("openalex", "openalex_id")):
+    for kind, col in (
+        ("doi", "doi"),
+        ("arxiv", "arxiv_id"),
+        ("pmid", "pmid"),
+        ("openalex", "openalex_id"),
+    ):
         v = paper.get(col)
         if v:
             out.append((kind, str(v)))
@@ -125,7 +134,9 @@ def apply(papers, topics, *, dry_run: bool = True) -> dict:
     try:
         _ensure_agent(conn)
         # Scoped full-replace of this agent's studies edges
-        conn.execute("DELETE FROM graph_edges WHERE agent_id = ? AND edge_type = 'studies'", (AGENT_ID,))
+        conn.execute(
+            "DELETE FROM graph_edges WHERE agent_id = ? AND edge_type = 'studies'", (AGENT_ID,)
+        )
         # Mint paper entities
         for p in papers:
             pn = _paper_node(p["work_id"])
@@ -136,7 +147,6 @@ def apply(papers, topics, *, dry_run: bool = True) -> dict:
                 (pn, now, p.get("raw_path"), now, _slug(p.get("title") or p["work_id"])),
             )
         # Mint topic entities
-        topic_labels = {t["topic_id"]: t["label"] for t in topics}
         for tid in topic_nodes:
             tn = _topic_node(tid)
             conn.execute(
@@ -157,17 +167,19 @@ def apply(papers, topics, *, dry_run: bool = True) -> dict:
                 )
         # Studies edges
         for pn, tn, tid in edges:
-            props = json.dumps({
-                "match": "curated_keyword",
-                "topic": tid,
-                "evidence": tid,
-                "matcher_version": "trial-1",
-                "paper_work_id": pn.split(":", 1)[1],
-                "run_id": None,
-            })
+            props = json.dumps(
+                {
+                    "match": "curated_keyword",
+                    "topic": tid,
+                    "evidence": tid,
+                    "matcher_version": "trial-1",
+                    "paper_work_id": pn.split(":", 1)[1],
+                    "run_id": None,
+                }
+            )
             conn.execute(
                 "INSERT INTO graph_edges (source, target, edge_type, weight, properties, "
-                "valid_from, source_ref, \"symmetric\", created_at, agent_id, source_tier) "
+                'valid_from, source_ref, "symmetric", created_at, agent_id, source_tier) '
                 "VALUES (?, ?, 'studies', 1.0, ?, ?, ?, FALSE, ?, ?, ?)",
                 (pn, tn, props, today, pn, now, AGENT_ID, SOURCE_TIER),
             )

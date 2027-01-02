@@ -491,7 +491,9 @@ def _matrix_entry(tbl, mat, n_rows: int, dims: int, key) -> dict | None:
     }
 
 
-def _load_matrix(con: ConvoConnections, dims: int, *, cache_only: bool = False) -> dict | None:
+def _load_matrix(  # noqa: C901  # persisted mmap + legacy Arrow build + cache windows
+    con: ConvoConnections, dims: int, *, cache_only: bool = False
+) -> dict | None:
     """Whole-store embedding matrix + row keys, Arrow -> numpy (cached).
 
     Returns None when numpy/pyarrow is unavailable or the store cannot be
@@ -667,7 +669,7 @@ def _argsort_topk_desc(x, k: int):
     return cand[np.argsort(-x[cand], kind="stable")[:k]]
 
 
-def _cos_hits_numpy(
+def _cos_hits_numpy(  # noqa: C901  # persisted/Arrow matrix legs plus bili/filter masks
     con: ConvoConnections,
     qv: list[float],
     limit: int,
